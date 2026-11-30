@@ -61,6 +61,28 @@ chat. The toolbar still opens a status message while imports are in progress. If
 the dock names a missing or failed asset, restore it or reimport it in Godot's
 FileSystem dock. Orca retries when the editor detects the change.
 
+### macOS Finder metadata blocks an update
+
+The **next release** recognizes bounded `.DS_Store` files with Finder's database
+signature, empty `.localized` markers and metadata-only AppleDouble `._<name>`
+sidecars alongside release-listed files or release-owned directories. AppleDouble
+headers/entries are checked; nonempty resource forks, unknown records, malformed
+or orphan sidecars, unrelated files/directories and symlinks still block replacement.
+Finder and Godot `.import` metadata share a 128 KiB/file and 8 MiB/aggregate limit,
+and every entry counts toward the existing tree limit.
+
+Installation retains the original directory, including these files, in rollback
+storage. Rollback restores its original metadata bytes and retains the newer
+addon's metadata with the newer staged copy. Manifest-listed addon bytes and hashes
+remain exact; official release ZIPs still reject hidden metadata paths.
+
+Already-installed **1.9.0/1.10.0** run their old verifier, so this correction takes
+effect after installing the corrected addon. For a `.DS_Store`-only block, close
+the editor, move the reported file outside `addons/orca/`, then retry the update.
+Keep AppleDouble files with the old addon when installing manually: they can contain
+resource-fork data or extended attributes. Actual Finder/copied-volume acceptance
+on macOS remains a platform check. See [issue #12](https://github.com/cold-atom/Orca/issues/12).
+
 ## Native credential helper
 
 Plugin ZIPs contain **no compiled executables**. Cloud account connections use a
@@ -269,8 +291,9 @@ meet the updater's deliberately narrow archive contract.
   directories, symlinks, traversal, overlap and unsupported formats. Validate file
   hashes and plugin metadata before installation.
 - Installed/staged/rollback addons must match complete manifest file sets and
-  hashes. Added/changed bytes block replacement; bounded generated `.import`
-  sidecars are handled separately. Legacy manifests may describe bundled helpers
+  hashes. Added/changed addon bytes block replacement; bounded generated `.import`
+  sidecars and recognized Finder/metadata-only AppleDouble files are handled
+  separately as described above. Legacy manifests may describe bundled helpers
   for exact old-addon inspection/rollback; newly produced packages are binary-free.
 - `res://.orca-update/` is import/Git-isolated and protected from agent tools. It
   contains project ownership, lock, staging, download, trusted copied installer,
@@ -318,6 +341,9 @@ coordination, background startup/retries, saved-account restoration, sign-in
 cancellation without cancelling preparation, narrow inline Account status, private vault
 round-trip/locking and separate-Godot-process persistence. Updater tests exercise
 independent wait/replace/reopen, failure/rollback and local-change protections.
+The 17 updater/package cases include root/nested Finder metadata, paired and
+malformed AppleDouble records, resource-fork preservation, shared byte/count caps,
+metadata symlinks, strict ZIP exclusions and byte-preserving installation/rollback.
 
 Linux/Godot 4.7.2 isolated acceptance and the 1.4.1 GitHub publication/full native CI
 are verified. Asset Store ZIP/snapshot acceptance, graphical full-project update/relaunch,

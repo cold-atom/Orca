@@ -6,6 +6,7 @@ All notable changes to Orca are documented in this file.
 
 ### Fixed
 
+- [#12](https://github.com/cold-atom/Orca/issues/12): Bounded Finder `.DS_Store` files, empty `.localized` markers and validated metadata-only AppleDouble sidecars no longer block addon verification. Metadata stays with the retained addon through installation and rollback; local changes, unknown files, symlinks and resource-fork content remain protected.
 - [#13](https://github.com/cold-atom/Orca/issues/13): After an update, Orca waits for Godot to import its icons and logo before opening the chat UI. If an asset cannot be imported, the dock names it and retries after repair instead of opening blank.
 
 ## 1.10.0 - 2026-11-26

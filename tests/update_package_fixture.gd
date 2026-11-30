@@ -25,10 +25,28 @@ func check(value: bool, label: String) -> void:
 
 func _run() -> void:
 	var setup = JSON.parse_string(OS.read_string_from_stdin())
+	if typeof(setup) == TYPE_DICTIONARY and setup.has("setup_path"):
+		setup = Package.read_json(setup["setup_path"], 64 * 1024)
 	if typeof(setup) != TYPE_DICTIONARY:
 		quit(1)
 		return
 	var project: String = setup["project"]
+	if setup.get("operation") == "inspect-trees":
+		for item in setup["cases"]:
+			var inspected := Package.inspect_tree(item["tree"], item.get("hash", ""))
+			check(inspected.get("success", false) == item["success"], "tree inspection: " + item["label"] + " — " + str(inspected.get("error", "")))
+			if item.get("success", false):
+				check(inspected.get("hash") == item["hash"], "metadata does not change release identity: " + item["label"])
+			if item.has("error"):
+				check(str(inspected.get("error", "")).contains(item["error"]), "bounded failure reason: " + item["label"])
+		print("Update tree inspection: " + ("PASS" if failures == 0 else "FAIL"))
+		quit(0 if failures == 0 else 1)
+		return
+	if setup.get("operation") == "metadata-roundtrip":
+		_metadata_roundtrip(setup)
+		print("Update metadata round trip: " + ("PASS" if failures == 0 else "FAIL"))
+		quit(0 if failures == 0 else 1)
+		return
 	if setup.get("operation") in ["validate", "workspace-validation"]:
 		var workspace := Package.owned_workspace(project, true)
 		var result := Package.extract_archive(setup["archive"], workspace["root"].path_join("staged"), setup["version"], setup["digest"], "4.7.2")
@@ -138,6 +156,83 @@ func _run() -> void:
 		check(not Package.inspect_tree(project.path_join("addons/orca")).get("success", false), "modified installation refused")
 	print("Update package fixture: " + ("PASS" if failures == 0 else "FAIL"))
 	quit(0 if failures == 0 else 1)
+
+
+func _metadata_roundtrip(setup: Dictionary) -> void:
+	var project: String = setup["project"]
+	var target := project.path_join("addons/orca")
+	var old := Package.inspect_tree(target)
+	check(old.get("success", false), "Finder metadata does not block the original addon")
+	var workspace := Package.owned_workspace(project, true)
+	check(workspace.get("success", false), "metadata fixture owns its workspace")
+	if not old.get("success", false) or not workspace.get("success", false):
+		return
+	var stage: String = workspace["root"].path_join("staged")
+	var backup: String = workspace["root"].path_join("backup")
+	var new := Package.extract_archive(setup["archive"], stage, "1.4.0", setup["digest"], "4.7.2")
+	check(new.get("success", false), "strict archive extracts before local metadata appears")
+	if not new.get("success", false):
+		return
+	_put_metadata(stage, setup["stage_metadata"])
+	check(Package.inspect_tree(stage, new["hash"]).get("success", false), "staging accepts bounded local Finder metadata without changing its hash")
+	check(not Package.install(project, "0".repeat(64), new["hash"]).get("success", false), "metadata cannot bypass stale installation identity")
+	for path in [target, stage]:
+		_write(path.path_join("owner-notes.txt"), "unrelated user work\n")
+		check(not Package.install(project, old["hash"], new["hash"]).get("success", false), "unknown current/staged files block install despite valid Finder metadata")
+		check(FileAccess.get_file_as_string(path.path_join("owner-notes.txt")) == "unrelated user work\n", "refused install preserves the unknown file")
+		DirAccess.remove_absolute(path.path_join("owner-notes.txt"))
+	_assert_metadata(target, setup["old_metadata"], "pre-install original")
+	_assert_metadata(stage, setup["stage_metadata"], "pre-install stage")
+	var installed := Package.install(project, old["hash"], new["hash"])
+	check(installed.get("success", false), "Finder metadata permits verified installation")
+	if not installed.get("success", false):
+		return
+	_assert_metadata(backup, setup["old_metadata"], "backup retains original metadata")
+	_assert_metadata(target, setup["stage_metadata"], "new addon retains its own metadata")
+	_put_metadata(target, setup["post_metadata"])
+	var current_metadata: Dictionary = setup["stage_metadata"].duplicate()
+	current_metadata.merge(setup["post_metadata"], true)
+	for path in [target, backup]:
+		_write(path.path_join("owner-notes.txt"), "unrelated user work\n")
+		check(not Package.recover(project).get("success", false), "unknown current/backup files block rollback despite valid Finder metadata")
+		check(FileAccess.get_file_as_string(path.path_join("owner-notes.txt")) == "unrelated user work\n", "refused rollback preserves the unknown file")
+		DirAccess.remove_absolute(path.path_join("owner-notes.txt"))
+		var fork_data := {"._plugin.cfg": setup["resource_fork"]}
+		_put_metadata(path, fork_data)
+		check(not Package.recover(project).get("success", false), "resource-fork content blocks rollback")
+		_assert_metadata(path, fork_data, "resource-fork data is preserved")
+		DirAccess.remove_absolute(path.path_join("._plugin.cfg"))
+		if OS.get_name() in ["Linux", "macOS"]:
+			var directory := DirAccess.open(path)
+			check(directory.create_link(project.path_join("user-game.txt"), "._plugin.cfg") == OK, "create paired metadata symlink control")
+			check(not Package.recover(project).get("success", false), "metadata symlink blocks rollback")
+			check(directory.is_link("._plugin.cfg"), "refused rollback preserves the symbolic link")
+			DirAccess.remove_absolute(path.path_join("._plugin.cfg"))
+		var original := FileAccess.get_file_as_string(path.path_join("orca.gd"))
+		_write(path.path_join("orca.gd"), "# user's local script modification\n")
+		check(not Package.recover(project).get("success", false), "modified current/backup scripts remain protected with metadata present")
+		check(FileAccess.get_file_as_string(path.path_join("orca.gd")) == "# user's local script modification\n", "refused rollback preserves local script bytes")
+		_write(path.path_join("orca.gd"), original)
+	_assert_metadata(backup, setup["old_metadata"], "conflict controls preserve original metadata")
+	_assert_metadata(target, current_metadata, "conflict controls preserve current metadata")
+	check(Package.recover(project).get("success", false), "Finder changes after installation permit guarded rollback")
+	_assert_metadata(target, setup["old_metadata"], "rollback restores original metadata bytes")
+	_assert_metadata(stage, current_metadata, "rollback retains the newer addon and its metadata")
+	check(Package.recover(project).get("success", false), "metadata-aware recovery remains idempotent")
+
+
+func _put_metadata(path: String, files: Dictionary) -> void:
+	for name in files:
+		var file := FileAccess.open(path.path_join(name), FileAccess.WRITE)
+		check(file != null, "write fixture metadata " + name)
+		if file != null:
+			file.store_buffer(str(files[name]).hex_decode())
+			file.close()
+
+
+func _assert_metadata(path: String, files: Dictionary, label: String) -> void:
+	for name in files:
+		check(FileAccess.get_file_as_bytes(path.path_join(name)) == str(files[name]).hex_decode(), label + ": " + name)
 
 
 func _collect_preparation(service, terminal: Dictionary) -> void:

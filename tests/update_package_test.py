@@ -46,16 +46,36 @@ def install_archive(archive: Path, project: Path) -> None:
         reader.extractall(project)
 
 
+def finder_store(size: int = 32) -> bytes:
+    # Synthetic Finder signature; the updater does not decode the directory DB.
+    return struct.pack(">I4s", 1, b"Bud1") + bytes(size - 8)
+
+
+def apple_double(entries: tuple[tuple[int, bytes], ...] = ((9, bytes(32)), (2, b""))) -> bytes:
+    # Independently constructed RFC 1740 Appendix A/B header/entry records.
+    offset = 26 + 12 * len(entries)
+    descriptors, payload = bytearray(), bytearray()
+    for entry_id, data in entries:
+        descriptors.extend(struct.pack(">III", entry_id, offset, len(data)))
+        payload.extend(data)
+        offset += len(data)
+    return struct.pack(">II16sH", 0x00051607, 0x00020000, b"Mac OS X        ", len(entries)) + descriptors + payload
+
+
 class UpdateTests(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory(prefix="orca-update-test-", dir=os.environ.get("ORCA_TEST_TMPDIR"))
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
-    def archives(self, marker: bool = False) -> tuple[Path, Path, Path, dict]:
+    def archives(self, marker: bool = False, *, assets: bool = False) -> tuple[Path, Path, Path, dict]:
         old, new = self.root / "old", self.root / "new"
         addon(old, "1.3.0")
         addon(new, "1.4.0", marker)
+        if assets:
+            for source in (old, new):
+                (source / "assets").mkdir()
+                (source / "assets/reference.txt").write_bytes(b"release-owned asset\n")
         a, b = self.root / "old.zip", self.root / "new.zip"
         packaging.build(old, a)
         result = packaging.build(new, b)
@@ -76,13 +96,196 @@ class UpdateTests(unittest.TestCase):
         # A mistakenly graphical relaunch must fail rather than masking the bug.
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
+        setup_path = self.root / "fixture-setup.json"
+        setup_path.write_text(json.dumps(setup), encoding="utf-8")
         result = subprocess.run(
             [binary, "--headless", "--path", str(ROOT), "--script", "res://tests/update_package_fixture.gd"],
-            input=json.dumps(setup) + "\n", text=True, capture_output=True, timeout=120, env=env,
+            input=json.dumps({"setup_path": str(setup_path)}) + "\n", text=True, capture_output=True, timeout=120, env=env,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertNotIn("SCRIPT ERROR", result.stdout + result.stderr)
+        self.assertNotRegex(result.stdout + result.stderr, r"(?m)^(?:SCRIPT ERROR|ERROR|WARNING):")
         return result
+
+    def inspect_trees(self, project: Path, cases: list[dict]) -> None:
+        self.godot({"operation": "inspect-trees", "project": str(project), "cases": cases})
+
+    def tree_case(self, tree: Path, label: str, success: bool, **extra) -> dict:
+        return {"tree": str(tree), "label": label, "success": success,
+                "hash": hashlib.sha256((tree / "update_manifest.json").read_bytes()).hexdigest(), **extra}
+
+    def test_finder_metadata_preserves_release_identity(self) -> None:
+        project, _, _, _ = self.archives(assets=True)
+        tree = project / "addons/orca"
+        files = {
+            ".DS_Store": finder_store(), ".localized": b"",
+            "._orca.gd": apple_double(), "._assets": apple_double(((2, b""), (9, bytes(32)))),
+            "._update_manifest.json": apple_double(),
+            "assets/.DS_Store": finder_store(64), "assets/.localized": b"",
+            "assets/._reference.txt": apple_double(((9, bytes(32)),)),
+            "assets/reference.txt.import": b"generated Godot import metadata",
+        }
+        before_hash = hashlib.sha256((tree / "update_manifest.json").read_bytes()).hexdigest()
+        for name, data in files.items():
+            (tree / name).write_bytes(data)
+        self.inspect_trees(project, [self.tree_case(tree, "root and nested Finder metadata with paired AppleDouble files/directories", True),
+                                     self.tree_case(tree, "metadata cannot bypass a stale manifest hash", False, hash="0" * 64)])
+        self.assertEqual(hashlib.sha256((tree / "update_manifest.json").read_bytes()).hexdigest(), before_hash)
+        for name, data in files.items():
+            self.assertEqual((tree / name).read_bytes(), data)
+
+    def test_metadata_names_do_not_hide_local_additions(self) -> None:
+        project, _, _, _ = self.archives(assets=True)
+        source = project / "addons/orca"
+        cases = []
+        additions = {
+            "owner-notes.txt": b"user work", ".hidden": b"user work",
+            ".ds_store": finder_store(), ".DS_Store.gd": b"user work",
+            ".localized.gd": b"user work", "._owner-notes.txt": apple_double(),
+            "._native": apple_double(), "._.DS_Store": apple_double(),
+            "assets/._missing.txt": apple_double(), "orca.gd.import.backup": b"user work",
+            "missing.txt.import": b"unpaired import sidecar",
+        }
+        for name, data in additions.items():
+            tree = self.root / f"addition-{len(cases)}"
+            shutil.copytree(source, tree)
+            (tree / name).write_bytes(data)
+            cases.append(self.tree_case(tree, name, False))
+        for name in ("local-folder", ".DS_Store", ".localized", "._assets"):
+            tree = self.root / f"directory-{len(cases)}"
+            shutil.copytree(source, tree)
+            (tree / name).mkdir()
+            (tree / name / ".DS_Store").write_bytes(finder_store())
+            cases.append(self.tree_case(tree, "metadata cannot authorize directory " + name, False))
+        self.inspect_trees(project, cases)
+        for case, (name, data) in zip(cases, additions.items()):
+            self.assertEqual((Path(case["tree"]) / name).read_bytes(), data)
+
+    def test_apple_double_and_finder_content_is_validated(self) -> None:
+        project, _, _, _ = self.archives(assets=True)
+        source = project / "addons/orca"
+        variants = {
+            "arbitrary filename disguise": b"owner's source code",
+            "truncated header": apple_double()[:25],
+            "data fork": apple_double(((1, b"user data"), (9, bytes(32)))),
+            "nonempty resource fork": apple_double(((9, bytes(32)), (2, b"user resource data"))),
+            "unknown entry": apple_double(((9, bytes(32)), (42, b"user data"))),
+            "duplicate entry": apple_double(((9, bytes(32)), (9, bytes(32)))),
+            "missing Finder info": apple_double(((2, b""),)),
+            "short Finder info": apple_double(((9, bytes(31)),)),
+            "too many entries": apple_double(((9, bytes(32)), (2, b""), (3, b"name"))),
+        }
+        for label, offset, value in (("wrong magic", 0, 0x00051600), ("wrong version", 4, 0x00010000),
+                                     ("entry overlaps header", 30, 0), ("entry outside file", 30, 0xFFFFFFFF),
+                                     ("entry size outside file", 34, 0xFFFFFFFF)):
+            data = bytearray(apple_double())
+            struct.pack_into(">I", data, offset, value)
+            variants[label] = bytes(data)
+        cases = []
+        for label, data in variants.items():
+            tree = self.root / f"apple-{len(cases)}"
+            shutil.copytree(source, tree)
+            (tree / "._orca.gd").write_bytes(data)
+            cases.append(self.tree_case(tree, label, False))
+        for name, data in ((".DS_Store", b"local data"), (".DS_Store", finder_store()[:7]),
+                           (".localized", b"local data")):
+            tree = self.root / f"finder-{len(cases)}"
+            shutil.copytree(source, tree)
+            (tree / name).write_bytes(data)
+            cases.append(self.tree_case(tree, "invalid " + name, False))
+        self.inspect_trees(project, cases)
+
+    def test_metadata_symlinks_remain_rejected(self) -> None:
+        if os.name == "nt":
+            self.skipTest("Symbolic-link fixture requires Unix link permissions")
+        project, _, _, _ = self.archives(assets=True)
+        source = project / "addons/orca"
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "reference.txt").write_bytes(b"outside user work")
+        cases = []
+        for name in (".DS_Store", ".localized", "._orca.gd", "assets/._reference.txt"):
+            tree = self.root / f"link-{len(cases)}"
+            shutil.copytree(source, tree)
+            (tree / name).symlink_to(outside / "reference.txt")
+            cases.append(self.tree_case(tree, "metadata symlink " + name, False))
+        tree = self.root / "linked-assets"
+        shutil.copytree(source, tree)
+        shutil.rmtree(tree / "assets")
+        (tree / "assets").symlink_to(outside, target_is_directory=True)
+        cases.append(self.tree_case(tree, "release directory symlink", False))
+        self.inspect_trees(project, cases)
+        self.assertEqual((outside / "reference.txt").read_bytes(), b"outside user work")
+
+    def test_generated_metadata_shares_byte_limits(self) -> None:
+        project, _, _, _ = self.archives(assets=True)
+        source = project / "addons/orca"
+        cases = []
+        for name, data in ((".DS_Store", finder_store(128 * 1024 + 1)),
+                           ("._orca.gd", apple_double(((9, bytes(128 * 1024)),))),
+                           ("orca.gd.import", bytes(128 * 1024 + 1))):
+            tree = self.root / f"oversized-{len(cases)}"
+            shutil.copytree(source, tree)
+            (tree / name).write_bytes(data)
+            cases.append(self.tree_case(tree, "per-file cap " + name, False, error="metadata exceeds its limit"))
+        folders = self.root / "aggregate-source"
+        addon(folders, "1.3.0")
+        for index in range(33):
+            directory = folders / f"folder-{index}"
+            directory.mkdir()
+            (directory / "reference.txt").write_bytes(b"release-owned file")
+        archive = self.root / "aggregate.zip"
+        packaging.build(folders, archive)
+        limit_project = self.root / "aggregate-project"
+        limit_project.mkdir()
+        install_archive(archive, limit_project)
+        tree = limit_project / "addons/orca"
+        for index in range(32):
+            (tree / f"folder-{index}/.DS_Store").write_bytes(finder_store(128 * 1024))
+            (tree / f"folder-{index}/reference.txt.import").write_bytes(bytes(128 * 1024))
+        cases.append(self.tree_case(tree, "Finder and import metadata fit exactly 8 MiB together", True))
+        overflow = self.root / "aggregate-overflow"
+        shutil.copytree(tree, overflow)
+        (overflow / "folder-32/.DS_Store").write_bytes(finder_store())
+        cases.append(self.tree_case(overflow, "Finder and import metadata share the 8 MiB aggregate cap", False, error="aggregate limit"))
+        self.inspect_trees(project, cases)
+
+    def test_metadata_does_not_bypass_tree_entry_limit(self) -> None:
+        source = self.root / "entry-source"
+        addon(source, "1.3.0")
+        for index in range(1100):
+            directory = source / f"folder-{index}"
+            directory.mkdir()
+            (directory / "reference.txt").write_bytes(b"release-owned file")
+        archive = self.root / "entries.zip"
+        packaging.build(source, archive)
+        project = self.root / "entry-project"
+        project.mkdir()
+        install_archive(archive, project)
+        tree = project / "addons/orca"
+        for index in range(1100):
+            (tree / f"folder-{index}/.DS_Store").write_bytes(finder_store())
+            (tree / f"folder-{index}/.localized").write_bytes(b"")
+        self.inspect_trees(project, [self.tree_case(tree, "recognized metadata still counts toward 4096 tree entries", False, error="unrecognized")])
+
+    def test_macos_metadata_install_and_rollback_preserve_bytes(self) -> None:
+        project, _, archive, result = self.archives(assets=True)
+        old_metadata = {".DS_Store": finder_store(), ".localized": b"", "._orca.gd": apple_double(),
+                        "._assets": apple_double(), "assets/.DS_Store": finder_store(48),
+                        "assets/._reference.txt": apple_double(), "assets/reference.txt.import": b"old Godot import"}
+        stage_metadata = {".DS_Store": finder_store(40), "assets/.DS_Store": finder_store(56), ".localized": b""}
+        post_metadata = {".DS_Store": finder_store(96), "._orca.gd": apple_double(), "assets/.DS_Store": finder_store(64)}
+        for name, data in old_metadata.items():
+            (project / "addons/orca" / name).write_bytes(data)
+        self.godot({"operation": "metadata-roundtrip", "project": str(project), "archive": str(archive), "digest": result["sha256"],
+                    "old_metadata": {name: data.hex() for name, data in old_metadata.items()},
+                    "stage_metadata": {name: data.hex() for name, data in stage_metadata.items()},
+                    "post_metadata": {name: data.hex() for name, data in post_metadata.items()},
+                    "resource_fork": apple_double(((9, bytes(32)), (2, b"user-owned resource fork"))).hex()})
+        for name, data in old_metadata.items():
+            self.assertEqual((project / "addons/orca" / name).read_bytes(), data)
+        for name, data in (stage_metadata | post_metadata).items():
+            self.assertEqual((project / ".orca-update/staged" / name).read_bytes(), data)
+        self.assertEqual((project / "user-game.txt").read_bytes(), b"unrelated project work")
 
     def test_deterministic_addon_manifest_and_permissions(self) -> None:
         source = self.root / "addon"
@@ -113,6 +316,11 @@ class UpdateTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             packaging.build(source, self.root / "link.zip")
         (source / "linked.gd").unlink()
+        for name in (".DS_Store", ".localized", "._orca.gd"):
+            (source / name).write_bytes(finder_store() if name == ".DS_Store" else apple_double())
+            with self.assertRaises(ValueError):
+                packaging.build(source, self.root / "metadata.zip")
+            (source / name).unlink()
         packaging.build(source, self.root / "good.zip")
         with self.assertRaises(ValueError):
             packaging.build(source, self.root / "good.zip")
@@ -197,7 +405,8 @@ class UpdateTests(unittest.TestCase):
     def test_real_godot_archive_install_and_rollback(self) -> None:
         project, _, archive, result = self.archives()
         bad = []
-        for name in ["addons/orca/../../user-game.txt", "addons/orca/NUL.gd", "other/file.gd"]:
+        for name in ["addons/orca/../../user-game.txt", "addons/orca/NUL.gd", "other/file.gd",
+                     "addons/orca/.DS_Store", "addons/orca/.localized", "addons/orca/._orca.gd", "__MACOSX/._orca.gd"]:
             path = self.root / f"bad-{len(bad)}.zip"
             with zipfile.ZipFile(path, "w") as writer:
                 writer.writestr(name, b"bad")
@@ -305,6 +514,9 @@ class UpdateTests(unittest.TestCase):
 
     def test_real_download_handoff_wait_exit_replace_restart(self) -> None:
         project, _, archive, package = self.archives(marker=True)
+        metadata = {".DS_Store": finder_store(), ".localized": b"", "._orca.gd": apple_double()}
+        for name, data in metadata.items():
+            (project / "addons/orca" / name).write_bytes(data)
         events = []
         release = {
             "draft": False, "prerelease": False, "tag_name": "v1.4.0",
@@ -351,6 +563,9 @@ class UpdateTests(unittest.TestCase):
             self.assertEqual(manifest["version"], "1.4.0")
             self.assertEqual(backup["version"], "1.3.0")
             self.assertEqual((project / "user-game.txt").read_bytes(), b"unrelated project work")
+            for name, data in metadata.items():
+                self.assertEqual((project / ".orca-update/backup" / name).read_bytes(), data)
+                self.assertFalse((project / "addons/orca" / name).exists())
             self.assertFalse((project / "addons/orca/native/credential_helper_linux.x86_64").exists())
             self.assertEqual([path for path, _ in events], ["/latest", "/download", "/cdn"])
             self.assertTrue(all("Authorization" not in headers for _, headers in events))

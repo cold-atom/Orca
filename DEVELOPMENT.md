@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-11-27
+Last updated: 2026-11-30
 
 ## Purpose
 
@@ -1066,6 +1066,7 @@ The plugin has public GitHub releases and remains a functional development-stage
 - Update action rows use natural caption minimum sizes so flow layout wraps labeled buttons instead of shrinking them to empty padding-only blocks. Full-width column actions retain clipping when needed. Editor regressions independently measure caption width and containment in both General Settings/up-to-date and available-update notice states, with normal/1.5×/2× fonts, and verify action wiring without opening a real browser or installing an update.
 - Settings uses 7-unit editor-scaled side padding to retain room for those full captions beside a vertical scrollbar. The complete General Settings page is checked at 300-unit width and both 850- and 600-unit heights, including the Script edits help text and visible scrollbar, rather than measuring the update card alone. The updater editor case runs through the isolated normal-editor runner with strict completion/exit/diagnostic checks.
 - `update_package.gd` verifies the official SHA-256 ZIP, bounded central/local headers and file spans before decompression, a strict version/Godot/file manifest, per-file hashes, native helper permissions and complete installed/staged/backup file sets. Local changes, unknown files, symlinks, stale hashes and unsafe/unsupported archives block installation. Read-only checks and staged extraction never load downloaded scripts. Primary hashing/extraction runs on a background thread.
+- **Unreleased, [#12](https://github.com/cold-atom/Orca/issues/12):** installed/staged/backup tree inspection separately recognizes exact `.DS_Store` files with the Finder database signature, empty `.localized` markers and metadata-only AppleDouble v2 sidecars paired with a manifest-listed file or release-owned directory. AppleDouble recognition independently implements the [RFC 1740 Appendix A/B](https://www.rfc-editor.org/rfc/rfc1740#appendix-A) header/descriptor format: at most two unique records, required bounded FinderInfo (possibly containing opaque extended attributes), an optional empty resource fork, confined offsets and no trailing payload outside FinderInfo. Data/nonempty resource forks, unsupported records, malformed files, orphan sidecars, unknown directories and links still fail. All generated metadata shares the existing 128 KiB/file, 8 MiB/aggregate and 4,096 tree-entry limits. Metadata is excluded only from release identity checks; whole-directory moves retain it in backup and restore it on rollback, keeping newer metadata with the staged newer addon. ZIP/manifest path rules stay strict, and recognition works on any OS for copied addon trees. Previously installed 1.9.0/1.10.0 still use their old verifier until the corrected addon is installed.
 - Explicit confirmation precedes download/install. The current editor must have no dirty scenes/scripts, active Orca requests/approvals, game run, account transition or composer draft, and conversation saving must succeed before handoff. A project-scoped lock serializes cooperating updater instances. Other editors of the same project must be closed; public dirty-state checks cover only the current editor.
 - The trusted copied `update_runner.gd` runs under the current Godot executable in `res://.orca-update/runner/`, a private minimal project outside the loaded addon. It waits for the initiating editor's exit before transactional directory replacement, retains one verified rollback copy and reopens the same project. Unix uses a fixed signal-0 process-existence probe because Godot's process API only tracks child PIDs, and a fixed positional-argument `exec` wrapper detaches closed installer pipes. Windows uses native Godot process APIs. This is never exposed as executable/argument/PID authority to the model.
 - **Unreleased, [#13](https://github.com/cold-atom/Orca/issues/13):** the incoming `orca.gd` registers a dock and toolbar independent of imported textures. After `EditorFileSystem` is idle it checks only the fixed UI texture paths for valid, loadable imports, then loads the chat scene at runtime. Coalesced filesystem notifications retry after repair. Missing assets get localized path-specific guidance; incomplete `chat_window._ready()` leaves guidance instead of a partial UI. The dock preserves explicit opens while waiting. No extra editor process, forced project scan or updater format change is needed, including when the previous release performs the swap. Tests and release preparation exercise the first post-swap launch with a real enabled, ZIP-installed addon (`plugin_lifecycle_test.gd --post-update`).
@@ -2324,6 +2325,26 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-11-30 — Bounded Finder metadata during update/rollback (#12, unreleased)
+
+- Reproduced the metadata-only update block on Godot 4.7.2 with independently
+  constructed Finder/AppleDouble fixtures. Added narrow signature/entry checks
+  and release-owned companion binding, sharing the existing generated-metadata
+  budgets. Whole-directory installation/rollback preserves metadata bytes;
+  nonempty resource forks and unrelated local content retain manual preservation.
+- All **17** updater/package tests pass without skips, including actual-source
+  ZIP validation, shared per-file/aggregate/count bounds, root/nested metadata,
+  malformed/orphan sidecars, strict archive exclusions, stale hashes, current/
+  backup script and unknown-file conflicts, metadata symlinks, byte-preserving
+  install/rollback and the actual independent download/wait/replace/restart flow.
+  Larger fixture descriptions use bounded private JSON files rather than oversized
+  stdin lines; the suite rejects Godot warning/error output.
+- Actual-workspace headless editor/plugin initialization, update-service components
+  and the isolated normal-editor updater case pass with clean exits. Tests suppress
+  account restore/update checks/helper downloads and isolate XDG state; disposable
+  projects and verification helpers are removed. Actual macOS Finder/AppleDouble
+  and reporter-environment acceptance remain manual; no release has shipped this fix.
 
 ### 2026-11-27 — First restart after replacing the addon (#13, unreleased)
 

@@ -9,6 +9,8 @@ const MAX_TOTAL := 128 * 1024 * 1024
 const MAX_FILE := 8 * 1024 * 1024
 const MAX_MANIFEST := 512 * 1024
 const MAX_FILES := 2048
+const MAX_METADATA_FILE := 128 * 1024
+const MAX_METADATA_TOTAL := 8 * 1024 * 1024
 const WORKSPACE := ".orca-update"
 const FORMAT := "orca-update-v1"
 
@@ -138,6 +140,42 @@ static func valid_manifest(value: Dictionary, expected_version: String = "") -> 
 	return seen.has("plugin.cfg") and seen.has("orca.gd")
 
 
+static func _valid_macos_metadata(file: FileAccess, name: String) -> bool:
+	if name == ".localized":
+		return file.get_length() == 0
+	file.big_endian = true
+	if name == ".DS_Store":
+		# Recognize Finder's database, without decoding its private records.
+		return file.get_length() >= 8 and file.get_32() == 1 and file.get_32() == 0x42756431 # Bud1
+	# AppleDouble v2 (RFC 1740, Appendix A/B), not an arbitrary ._* exemption.
+	# FinderInfo may include extended attributes; resource/data forks are user
+	# content and must never become disposable generated metadata.
+	if file.get_length() < 26 or file.get_32() != 0x00051607 or file.get_32() != 0x00020000:
+		return false
+	file.seek(24) # Filler differs between RFC and macOS writers.
+	var count := file.get_16()
+	var header_end := 26 + count * 12
+	if count not in [1, 2] or header_end > file.get_length():
+		return false
+	var seen := {}
+	var finder_end := 0
+	for index in count:
+		var id := file.get_32()
+		var offset := file.get_32()
+		var size := file.get_32()
+		if id not in [2, 9] or seen.has(id) or offset > file.get_length() or size > file.get_length() - offset or (size > 0 and offset < header_end):
+			return false
+		seen[id] = true
+		if id == 2:
+			if size != 0:
+				return false
+		else:
+			if size < 32:
+				return false
+			finder_end = offset + size
+	return seen.has(9) and finder_end == file.get_length()
+
+
 static func inspect_tree(root: String, expected_hash: String = "") -> Dictionary:
 	if not no_links(root):
 		return failure("Addon and update paths must not traverse symbolic links.")
@@ -148,15 +186,20 @@ static func inspect_tree(root: String, expected_hash: String = "") -> Dictionary
 	if not expected_hash.is_empty() and hash != expected_hash:
 		return failure("The addon release manifest changed. The update was stopped.")
 	var listed := {MANIFEST: true}
+	var listed_directories := {}
 	for entry in manifest["files"]:
 		var path := root.path_join(entry["path"])
 		var file := FileAccess.open(path, FileAccess.READ) if no_links(path) else null
 		if file == null or file.get_length() != int(entry["size"]) or FileAccess.get_sha256(path) != entry["sha256"]:
 			return failure("Addon files differ from their release manifest. Preserve local changes and install manually.")
 		listed[entry["path"]] = true
+		var parent: String = entry["path"].get_base_dir()
+		while not parent.is_empty():
+			listed_directories[parent] = true
+			parent = parent.get_base_dir()
 	var pending := [""]
 	var count := 0
-	var import_bytes := 0
+	var metadata_bytes := 0
 	while not pending.is_empty():
 		var relative: String = pending.pop_back()
 		var directory := DirAccess.open(root.path_join(relative))
@@ -166,26 +209,28 @@ static func inspect_tree(root: String, expected_hash: String = "") -> Dictionary
 		for name in directory.get_files():
 			count += 1
 			var item := relative.path_join(name)
-			if count > MAX_FILES * 2 or not no_links(root.path_join(item)) or (not listed.has(item) and not (item.ends_with(".import") and listed.has(item.trim_suffix(".import")))):
+			if count > MAX_FILES * 2 or not no_links(root.path_join(item)):
 				return failure("The addon contains unrecognized or locally added files. Install manually to preserve them.")
 			if not listed.has(item):
+				var import_sidecar := item.ends_with(".import") and listed.has(item.trim_suffix(".import"))
+				var companion := relative.path_join(name.trim_prefix("._"))
+				var macos_metadata := name in [".DS_Store", ".localized"] or (name.begins_with("._") and (listed.has(companion) or listed_directories.has(companion)))
+				if not import_sidecar and not macos_metadata:
+					return failure("The addon contains unrecognized or locally added files. Install manually to preserve them.")
 				var metadata := FileAccess.open(root.path_join(item), FileAccess.READ)
-				if metadata == null or metadata.get_length() > 128 * 1024:
-					return failure("Generated addon import metadata exceeds its limit.")
-				import_bytes += metadata.get_length()
-				if import_bytes > 8 * 1024 * 1024:
-					return failure("Generated addon import metadata exceeds its aggregate limit.")
+				if metadata == null or metadata.get_length() > MAX_METADATA_FILE:
+					return failure("Generated addon metadata exceeds its limit.")
+				metadata_bytes += metadata.get_length()
+				if metadata_bytes > MAX_METADATA_TOTAL:
+					return failure("Generated addon metadata exceeds its aggregate limit.")
+				if macos_metadata and not _valid_macos_metadata(metadata, name):
+					return failure("The addon contains unsupported macOS metadata or resource-fork data. Install manually to preserve it.")
 		for name in directory.get_directories():
 			count += 1
 			var item := relative.path_join(name)
 			if count > MAX_FILES * 2 or not safe_path(item) or not no_links(root.path_join(item)):
 				return failure("Unsupported addon directory or symbolic link.")
-			var expected_directory := false
-			for listed_path in listed:
-				if str(listed_path).begins_with(item + "/"):
-					expected_directory = true
-					break
-			if not expected_directory:
+			if not listed_directories.has(item):
 				return failure("The addon contains locally added directories. Install manually to preserve them.")
 			pending.append(item)
 	var config := ConfigFile.new()

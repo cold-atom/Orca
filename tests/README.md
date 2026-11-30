@@ -623,6 +623,18 @@ parent exit, and observes a new editor load the new fixture addon. Actual-source
 release ZIPs are validated without executing their scripts. These tests use no
 live model, account or payment; set `ORCA_TEST_TMPDIR` to select a temporary parent.
 
+The **17** updater/package cases also cover root/nested `.DS_Store` signatures,
+empty `.localized`, metadata-only AppleDouble companions for release files and
+directories, malformed/orphan/unsupported records and protected resource-fork
+content. Finder and import metadata share per-file/aggregate limits and every
+metadata entry counts toward traversal bounds. Installation/rollback preserve
+original and newer metadata bytes, including Finder changes after installation;
+current/backup unknown files, modified scripts and metadata symlinks remain denied.
+The real independent installer/restart case begins with Finder metadata present.
+Release manifests, source packaging and ZIP paths retain their strict metadata
+exclusions. Bounded fixture descriptions use a private JSON file to avoid Godot
+stdin-line truncation; the suite rejects any Godot warning/error output.
+
 Graphical user-project relaunch, real release publication, other active editors,
 OS-level power-loss at every boundary and macOS/Windows remain manual checks.
 See [update/release/recovery documentation](../docs/UPDATES.md).
