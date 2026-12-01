@@ -75,6 +75,45 @@ msgstr "켜기"
 msgid "Off"
 msgstr "끄기"
 
+msgid "Startup check"
+msgstr "시작 확인"
+
+msgid "Final startup check"
+msgstr "최종 시작 확인"
+
+msgid "Not tested"
+msgstr "미검사"
+
+msgid "Inconclusive"
+msgstr "판정 불가"
+
+msgid "Skipped"
+msgstr "건너뜀"
+
+msgid "Startup only; gameplay is not verified."
+msgstr "시작만 확인하며 게임플레이는 검증하지 않습니다."
+
+msgid "Historical result; current saved version is not verified."
+msgstr "이전 결과입니다. 현재 저장된 버전은 검증되지 않았습니다."
+
+msgid "After runtime-affecting Work edits, check the latest saved game version once before finishing. Unsaved work is never saved automatically. Startup checks do not verify gameplay. Changes apply to the next turn."
+msgstr "작업 모드에서 실행에 영향을 주는 변경을 마친 후, 완료 전에 최신 저장 버전을 한 번 확인합니다. 저장하지 않은 작업은 자동으로 저장하지 않습니다. 시작 확인은 게임플레이를 검증하지 않습니다. 설정 변경은 다음 턴부터 적용됩니다."
+
+msgid "Assign Sprite2D Texture"
+msgstr "Sprite2D 텍스처 지정"
+
+msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
+msgstr "대상      %s\n노드      %s\n이전      %s\n텍스처    %s\n크기      %s × %s\n\n저장된 텍스처 참조 하나만 변경합니다. 씬 스크립트와 관련 없는 리소스는 로드하거나 실행하지 않습니다."
+
+msgid "Find project files"
+msgstr "프로젝트 파일 찾기"
+
+msgid "Read skill supporting file"
+msgstr "스킬 참조 파일 읽기"
+
+msgid "Prepare Sprite2D texture change"
+msgstr "Sprite2D 텍스처 변경 준비"
+
 msgid "Include Blender workspace operations"
 msgstr "Blender 작업 공간 작업 포함"
 

@@ -150,7 +150,7 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 	_validation_note.visible = _tool_name in ["blender_workspace", "blender_session"] and data.get("failure_phase") == "argument_validation" and data.get("dispatched") == false
 	if _validation_note.visible:
 		_validation_note.text = "Command rejected locally; Auto apply remains enabled." if data.get("auto_apply_retained") == true else "Command rejected before sending to Blender."
-	if _tool_name in ["search_files", "find_project_symbols", "find_symbol_references"]:
+	if _tool_name in ["search_files", "find_project_files", "find_project_symbols", "find_symbol_references"]:
 		_open_path = ""
 		_open_button.hide()
 		_has_match_results = typeof(data.get("matches")) == TYPE_ARRAY
@@ -171,7 +171,11 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 		_help_topic = help_topic
 		_help_button.visible = true
 	_duration_ms = maxi(0, duration_ms)
-	CardHeader.set_status(_status_label, outcome)
+	var display_outcome := outcome
+	if _tool_name == "verify_game_run" and outcome == "completed" and str(data.get("status", "")) in ["passed", "failed", "pending", "inconclusive"]:
+		display_outcome = "startup_" + str(data["status"])
+	elif _tool_name == "verify_game_run" and outcome == "completed": display_outcome = "startup_pending"
+	CardHeader.set_status(_status_label, display_outcome)
 	Localization.bind(_duration_label, &"text", "Duration: %s", [_format_duration(_duration_ms)])
 	var tooltip_parts: Array = _status_label.get_meta(Localization.BINDINGS)[&"tooltip_text"]["parts"].duplicate(true)
 	tooltip_parts.append(["\n", []])
@@ -214,6 +218,8 @@ func _display_name(tool_name: String) -> String:
 			return "List directory"
 		"search_files":
 			return "Search project"
+		"find_project_files":
+			return "Find project files"
 		"inspect_scene":
 			return "Inspect scene"
 		"inspect_animation":
@@ -224,6 +230,8 @@ func _display_name(tool_name: String) -> String:
 			return "Inspect project settings"
 		"read_project_skill":
 			return "Read project skill"
+		"read_project_skill_file":
+			return "Read skill supporting file"
 		"inspect_godot_api":
 			return "Inspect Godot API"
 		"read_gdscript_function":
@@ -262,6 +270,8 @@ func _display_name(tool_name: String) -> String:
 			return "Prepare Project Settings changes"
 		"propose_scene_changes":
 			return "Prepare scene changes"
+		"propose_sprite_texture_change":
+			return "Prepare Sprite2D texture change"
 		_:
 			return tool_name.replace("_", " ").capitalize()
 
@@ -272,6 +282,8 @@ func _target_from_arguments(arguments: Dictionary) -> String:
 		return str(arguments.get("server_id", "")) + " · " + str(arguments.get("operation", ""))
 	if _tool_name == "find_symbol_references":
 		return str(arguments.get("symbol", ""))
+	if _tool_name == "find_project_files": return str(arguments.get("pattern", ""))
+	if _tool_name == "read_project_skill_file": return str(arguments.get("name", "")) + " :: " + str(arguments.get("relative_path", ""))
 	if _tool_name == "inspect_editor_scene":
 		var scope := str(arguments.get("scope", "selection"))
 		return "Selected nodes" if scope == "selection" else (str(arguments.get("node_path", ".")) if scope == "subtree" else "Scene hierarchy")
@@ -342,7 +354,9 @@ func _set_navigation_matches(raw) -> void:
 		button.clip_text = true
 		button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		button.text = "%s:%d · %s" % [path.trim_prefix("res://"), line, str(entry.get("preview", "") if _tool_name == "search_files" else entry.get("name", "")).left(128)]
+		if _tool_name == "find_project_files": button.text = path.trim_prefix("res://")
 		button.tooltip_text = "%s:%d:%d\n%s" % [path, line, column, str(entry.get("preview", "")).left(240)] if _tool_name == "search_files" else "%s:%d:%d\n%s · %s\n%s" % [path, line, column, str(entry.get("kind", "identifier")).left(32), str(entry.get("role", "reference_candidate")).left(32), str(entry.get("preview", "")).left(240)]
+		if _tool_name == "find_project_files": button.tooltip_text = path
 		button.pressed.connect(_request_open.bind(path, line, column))
 		_match_list.add_child(button)
 	_match_scroll.visible = _expanded and _match_list.get_child_count() > 0
@@ -351,13 +365,13 @@ func _set_navigation_matches(raw) -> void:
 func _request_open(path: String, line: int, column: int) -> void:
 	if path.length() > 512 or not path.begins_with("res://") or not Tools._validate_path(path, false).is_empty() or not FileAccess.file_exists(path):
 		return
-	if _tool_name in ["search_files", "find_project_symbols", "find_symbol_references"] and (not _safe_match_path(path) or not FileAccess.file_exists(path)):
+	if _tool_name in ["search_files", "find_project_files", "find_project_symbols", "find_symbol_references"] and (not _safe_match_path(path) or not FileAccess.file_exists(path)):
 		return
 	open_requested.emit(path, line, column)
 
 
 func _safe_match_path(path: String) -> bool:
-	if _tool_name != "search_files": return _safe_navigation_path(path)
+	if _tool_name not in ["search_files", "find_project_files"]: return _safe_navigation_path(path)
 	return path.length() <= 512 and path.begins_with("res://") and not path.to_utf8_buffer().has(0) and ProjectSettings.localize_path(ProjectSettings.globalize_path(path).simplify_path()) == path and Tools._validate_path(path, false).is_empty()
 
 

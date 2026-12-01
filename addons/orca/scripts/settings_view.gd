@@ -727,6 +727,17 @@ func _build_system_view() -> ScrollContainer:
 	language_help.add_theme_color_override("font_color", Color(0.66, 0.69, 0.74))
 	content.add_child(language_help)
 	content.add_child(HSeparator.new())
+	var startup_toggle := CheckButton.new()
+	startup_toggle.name = "FinalStartupCheck"
+	startup_toggle.text = "Final startup check"
+	startup_toggle.button_pressed = Config.final_startup_check_enabled()
+	startup_toggle.toggled.connect(Config.set_final_startup_check_enabled)
+	content.add_child(startup_toggle)
+	var startup_help := Label.new()
+	startup_help.text = "After runtime-affecting Work edits, check the latest saved game version once before finishing. Unsaved work is never saved automatically. Startup checks do not verify gameplay. Changes apply to the next turn."
+	startup_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(startup_help)
+	content.add_child(HSeparator.new())
 	content.add_child(_field_label("Script edits"))
 	script_edit_default_selector = OptionButton.new()
 	script_edit_default_selector.name = "ScriptEditDefault"

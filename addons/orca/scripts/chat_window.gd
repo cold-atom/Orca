@@ -33,6 +33,7 @@ const ConnectionSetupPanel = preload("res://addons/orca/scripts/connection_setup
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
 const SupportReminder = preload("res://addons/orca/scripts/support_reminder.gd")
 const SupportCard = preload("res://addons/orca/scripts/support_card.gd")
+const StartupCheckCard = preload("res://addons/orca/scripts/startup_check_card.gd")
 const SUPPORT_QUIET_MSEC := 30000
 const PROMPT_MIN_LINES := 2
 const PROMPT_MAX_LINES := 7
@@ -47,11 +48,13 @@ const GROUPABLE_TOOL_NAMES := {
 	"list_directory": true,
 	"read_file": true,
 	"search_files": true,
+	"find_project_files": true,
 	"inspect_scene": true,
 	"inspect_animation": true,
 	"inspect_editor_scene": true,
 	"inspect_project_settings": true,
 	"read_project_skill": true,
+	"read_project_skill_file": true,
 	"inspect_godot_api": true,
 	"read_gdscript_function": true,
 	"discover_dependencies": true,
@@ -137,6 +140,8 @@ var _active_tool_group
 var _tool_groups_by_call_id: Dictionary = {}
 var _task_tool_arguments: Dictionary = {}
 var _change_cards: Dictionary = {}
+var _startup_cards: Dictionary = {}
+var _startup_event_indices: Dictionary = {}
 var _change_origin_turns: Dictionary = {}
 var _mode_items: Array[Button] = []
 var _mode_panels: Array[PanelContainer] = []
@@ -317,6 +322,7 @@ func _ready() -> void:
 	agent_controller.model_metadata_requested.connect(model_catalog_service.refresh)
 	agent_controller.tasks_changed.connect(_on_tasks_changed)
 	agent_controller.workflow_state_changed.connect(_on_turn_workflow_state_changed)
+	agent_controller.startup_check_updated.connect(_on_startup_check_updated)
 	agent_controller.work_mode_requested.connect(_on_turn_work_mode_requested)
 	_setup_mode_menu()
 
@@ -1288,6 +1294,29 @@ func _on_turn_workflow_state_changed(turn_id: int, state: String, details: Dicti
 		_on_workflow_state_changed(state, details)
 
 
+func _on_startup_check_updated(turn_id: int, check: Dictionary) -> void:
+	if turn_id != _active_turn_id: return
+	if check.get("assessment_pending") == true: _finish_stream_before_activity()
+	if not _startup_cards.has(turn_id) or not is_instance_valid(_startup_cards[turn_id]):
+		_finish_stream_before_activity()
+		_close_active_tool_group()
+		var card := StartupCheckCard.new()
+		chat_feed.add_child(card)
+		_startup_cards[turn_id] = card
+		_startup_event_indices[turn_id] = _session.get("events", []).size()
+		_append_session_event({"type": "startup_check", "timestamp": Time.get_unix_time_from_system()})
+	_startup_cards[turn_id].configure(check)
+	if check.get("status") == "running": chat_feed.move_child(_startup_cards[turn_id], chat_feed.get_child_count() - 1)
+	var events: Array = _session.get("events", [])
+	var index := int(_startup_event_indices.get(turn_id, -1))
+	if index >= 0 and index < events.size():
+		for field in ["status", "reason", "scene_path", "changed_file_count", "scope"]:
+			events[index][field] = check.get(field, "")
+		_session["events"] = events
+	_save_current_session()
+	_scroll_to_bottom()
+
+
 func _on_turn_work_mode_requested(turn_id: int, request: Dictionary) -> void:
 	if turn_id == _active_turn_id:
 		_on_work_mode_requested(request, turn_id)
@@ -1502,6 +1531,8 @@ func _proposal_summary(proposal: Dictionary) -> String:
 		var root: Dictionary = proposal.get("scene_summary", {})
 		var target := str(proposal.get("filepath", ""))
 		match str(root.get("operation", "create_scene")):
+			"assign_sprite_texture":
+				return ("Assign Sprite2D texture: %s at %s - %s" % [target, str(root.get("node_path", "")), str(root.get("texture_path", ""))]).left(512)
 			"attach_script", "detach_script":
 				var verb := "Attach" if str(root.get("operation", "")) == "attach_script" else "Detach"
 				var script_path := str(root.get("script_path", ""))
@@ -2278,6 +2309,8 @@ func _start_new_session() -> void:
 	_response_attribution.clear()
 	_tool_cards.clear()
 	_change_cards.clear()
+	_startup_cards.clear()
+	_startup_event_indices.clear()
 	_tool_event_indices.clear()
 	_task_tool_arguments.clear()
 	_turn_had_tools = false
@@ -2349,6 +2382,8 @@ func _restore_session(session: Dictionary) -> bool:
 	_session_resume_tainted = not resumable
 	_tool_cards.clear()
 	_change_cards.clear()
+	_startup_cards.clear()
+	_startup_event_indices.clear()
 	_tool_event_indices.clear()
 	_clear_chat_feed()
 	for event in _session.get("events", []):
@@ -2549,9 +2584,10 @@ func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dict
 		if typeof(arguments.get("include_properties")) == TYPE_BOOL:
 			result["include_properties"] = arguments["include_properties"]
 		return result
-	if tool_name == "read_project_skill":
+	if tool_name in ["read_project_skill", "read_project_skill_file"]:
 		if typeof(arguments.get("name")) == TYPE_STRING:
 			result["name"] = str(arguments["name"]).left(128)
+		if tool_name == "read_project_skill_file" and typeof(arguments.get("relative_path")) == TYPE_STRING: result["relative_path"] = str(arguments["relative_path"]).left(256)
 		return result
 	if tool_name == "inspect_godot_api":
 		for key in ["class_name", "member_name"]:
@@ -2588,7 +2624,7 @@ func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dict
 		if typeof(arguments.get("scope")) == TYPE_STRING and arguments["scope"] in ["scene", "node", "subtree"]: result["scope"] = arguments["scope"]
 		if typeof(arguments.get("max_depth")) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(arguments["max_depth"])) and float(arguments["max_depth"]) == floorf(float(arguments["max_depth"])): result["max_depth"] = int(clampf(float(arguments["max_depth"]), 0, 16))
 	if tool_name == "list_directory" and typeof(arguments.get("include_sidecars")) == TYPE_BOOL: result["include_sidecars"] = arguments["include_sidecars"]
-	var keys := ["filepath", "path", "scene_path", "setting_path", "query", "file_glob", "start_line", "end_line", "case_sensitive", "max_results", "include_properties", "max_nodes", "max_properties_per_node"]
+	var keys := ["filepath", "path", "scene_path", "setting_path", "query", "pattern", "file_glob", "start_line", "end_line", "case_sensitive", "max_results", "include_properties", "max_nodes", "max_properties_per_node"]
 	for key in keys:
 		if arguments.has(key):
 			result[key] = arguments[key]
@@ -2620,8 +2656,13 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 			event["summary"] = "Live editor inspection did not complete."
 	elif str(event.get("name", "")) in ["find_project_symbols", "find_symbol_references"] and outcome == "completed":
 		event["summary"] = "Historical saved-code search: %d match(es)%s. Search again for current source." % [clampi(int(data.get("returned_match_count", 0)), 0, 100), " (incomplete)" if data.get("truncation", {}).get("truncated", false) else ""]
+	elif str(event.get("name", "")) == "find_project_files" and outcome == "completed":
+		event["summary"] = "Historical filename search: %d match(es). Search again for current files." % clampi(int(data.get("returned_match_count", 0)), 0, 100)
+	elif str(event.get("name", "")) == "read_project_skill_file" and outcome == "completed":
+		event["summary"] = "Historical skill supporting-file read. Load the skill again for current reference text."
 	elif str(event.get("name", "")) == "verify_game_run" and outcome == "completed":
 		event["summary"] = "Verification %s." % str(data.get("status", "unverified")).replace("_", " ")
+		if data.get("status") in ["passed", "failed", "pending", "inconclusive", "unverified"]: event["verification_status"] = data["status"]
 	elif str(event.get("name", "")) in ["run_current_scene", "run_main_scene", "stop_game"] and outcome == "completed":
 		event["summary"] = "Game process: " + str(data.get("state", "updated")).replace("_", " ")
 	else:
@@ -2637,7 +2678,7 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 			event["summary"] = "Applied in the editor only; saving and startup verification are separate."
 		else:
 			event["summary"] = "Completed successfully."
-	if data.has("open_path"):
+	if data.has("open_path") and str(event.get("name", "")) != "read_project_skill_file":
 		event["open_path"] = str(data.get("open_path", ""))
 		event["open_line"] = maxi(1, int(data.get("open_line", 1)))
 		event["open_column"] = maxi(1, int(data.get("open_column", 1)))
@@ -2705,6 +2746,11 @@ func _rebuild_tool_event_indices() -> void:
 
 func _render_session_event(event: Dictionary) -> void:
 	match str(event.get("type", "")):
+		"startup_check":
+			_close_active_tool_group()
+			var card := StartupCheckCard.new()
+			chat_feed.add_child(card)
+			card.configure(event, true)
 		"message":
 			var kind := str(event.get("kind", "status"))
 			var color := Color(0.5, 0.53, 0.58)
@@ -2746,6 +2792,8 @@ func _render_session_event(event: Dictionary) -> void:
 			if outcome == "running":
 				outcome = "interrupted"
 			var data := {}
+			if tool_name == "verify_game_run" and event.get("verification_status") in ["passed", "failed", "pending", "inconclusive", "unverified"]:
+				data["status"] = event["verification_status"]
 			if not str(event.get("open_path", "")).is_empty():
 				data = {"open_path": str(event.get("open_path", "")), "open_line": int(event.get("open_line", 1)), "open_column": int(event.get("open_column", 1))}
 			if ToolActivityCard.is_safe_help_topic(str(event.get("help_topic", ""))):

@@ -6,6 +6,7 @@ const ResponseAttribution = preload("res://addons/orca/scripts/response_attribut
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
 const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_transform_transaction.gd")
+const StartupVerification = preload("res://addons/orca/scripts/startup_verification.gd")
 
 signal message_received(turn_id: int, role: String, content: String, attribution: Dictionary)
 signal error_occurred(turn_id: int, message: String)
@@ -28,6 +29,7 @@ signal work_mode_requested(turn_id: int, request: Dictionary)
 signal work_mode_decision_received(resolution: Dictionary)
 signal mcp_read_requested(turn_id: int, request: Dictionary)
 signal mcp_read_decision_received
+signal startup_check_updated(turn_id: int, check: Dictionary)
 
 const MAX_TOOL_ROUNDS := 24
 const MAX_TOOL_CALLS_PER_RESPONSE := 16
@@ -40,7 +42,8 @@ const REVIEWED_MUTATION_TOOLS := {
 	"propose_input_map_changes": true,
 	"propose_main_scene_change": true,
 	"propose_project_settings_changes": true,
-	"propose_scene_changes": true
+	"propose_scene_changes": true,
+	"propose_sprite_texture_change": true
 }
 const WORK_OPERATION_TOOLS := {
 	"run_current_scene": true,
@@ -51,6 +54,7 @@ const BATCHABLE_READ_ONLY_TOOLS := {
 	"list_directory": true,
 	"read_file": true,
 	"search_files": true,
+	"find_project_files": true,
 	"inspect_scene": true,
 	"inspect_animation": true,
 	"inspect_editor_scene": true,
@@ -90,7 +94,7 @@ const TOOL_BATCH_CORRECTION_NOTICE := "ORCA TOOL CALL CORRECTION: The previous a
 const ROUND_BUDGET_WARNING_THRESHOLD := 8
 const EDITOR_SCENE_GUIDANCE := " Node2D transforms: saved local/instance-root provenance, non-@tool GDScript/resources/signals, live unsaved baseline. Do not ask to save before or between these transforms. Read saved base_hash; exact Apply in editor (also under Auto apply), native Undo, keep open. Control layout: clean, scriptless/resource-free/connection-free, non-Container. Attachment: clean scene, Trust then Apply. Save before run; distinguish editor-only/save-pending from saved/verified. Other operations need closed tabs; never bypass with raw .tscn."
 const MAX_EDITOR_SAVE_RECEIPTS := 8
-const REQUEST_CONTEXT_INDEX_FIELDS := ["_context_message_index", "_task_context_message_index", "_runtime_context_message_index", "_loop_notice_message_index", "_tool_batch_correction_message_index", "_round_budget_message_index", "_loop_cleanup_message_index"]
+const REQUEST_CONTEXT_INDEX_FIELDS := ["_context_message_index", "_task_context_message_index", "_runtime_context_message_index", "_loop_notice_message_index", "_tool_batch_correction_message_index", "_round_budget_message_index", "_loop_cleanup_message_index", "_startup_context_message_index"]
 
 enum AgentMode {
 	PLAN,
@@ -129,6 +133,13 @@ var _run_attempts := 0
 var _turn_run_ids: Dictionary = {}
 var _baseline_criteria_id := ""
 var _baseline_criteria_initialized := false
+var _baseline_verification: Dictionary = {}
+var _startup_check = StartupVerification.new()
+var _startup_run_bindings: Dictionary = {}
+var _startup_context_message_index := -1
+var _startup_failure_revision := -1
+var _startup_owned_run_id := 0
+var _turn_loaded_skills: Dictionary = {}
 var _session_input_tokens := 0
 var _session_output_tokens := 0
 var _session_cached_tokens := 0
@@ -691,6 +702,11 @@ func send_user_message(text: String, images: Array = [], references: Array = [])
 	_turn_run_ids.clear()
 	_baseline_criteria_id = ""
 	_baseline_criteria_initialized = false
+	_baseline_verification.clear()
+	_startup_check.reset(text, Config.final_startup_check_enabled())
+	_startup_run_bindings.clear()
+	_startup_failure_revision = -1
+	_startup_owned_run_id = 0
 	_pending_run_observation.clear()
 	_clear_work_mode_request_state()
 	_work_mode_requested_this_turn = false
@@ -839,6 +855,9 @@ func start_new_session() -> bool:
 	_turn_run_ids.clear()
 	_baseline_criteria_id = ""
 	_baseline_criteria_initialized = false
+	_baseline_verification.clear()
+	_startup_check.reset()
+	_startup_run_bindings.clear()
 	_pending_run_observation.clear()
 	_cancel_requested = false
 	_clear_work_mode_request_state()
@@ -912,6 +931,9 @@ func restore_session_state(mode: int, continuation: Array, usage: Dictionary, ta
 	_turn_run_ids.clear()
 	_baseline_criteria_id = ""
 	_baseline_criteria_initialized = false
+	_baseline_verification.clear()
+	_startup_check.reset()
+	_startup_run_bindings.clear()
 	_pending_run_observation.clear()
 	_cancel_requested = false
 	_clear_work_mode_request_state()
@@ -1200,6 +1222,8 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 
 func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: String, result: String, success: bool) -> void:
 	proposal["status"] = status
+	if _startup_check.record_change(proposal, status):
+		_publish_startup_check()
 	if status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor"]:
 		_proposals[change_id] = proposal
 	else:
@@ -1483,8 +1507,20 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 					_ensure_round_budget_notice()
 					_send_current_request()
 		else:
-			turn_id = _invalidate_turn_ownership()
 			_record_request_usage(response)
+			if not _owns_turn(turn_id): return
+			var needs_assessment: bool = await _complete_startup_check(turn_id)
+			if not _owns_turn(turn_id): return
+			if _cancel_requested:
+				_finish_cancelled()
+				return
+			if needs_assessment:
+				_send_current_request()
+				return
+			var verification_summary: String = _startup_check.summary()
+			if not verification_summary.is_empty():
+				assistant_message["content"] = str(assistant_message.get("content", "")) + "\n\n" + verification_summary
+			turn_id = _invalidate_turn_ownership()
 			if _loop_final_request:
 				if not _has_meaningful_content(str(assistant_message.get("content", ""))):
 					assistant_message["content"] = _empty_finalization_fallback()
@@ -1594,16 +1630,23 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 				arguments = parsed_arguments
 
 	_executing_tool_call = true
+	var execution_arguments := arguments
+	if function_name in ["run_current_scene", "run_main_scene"] and not arguments.has("verification") and _startup_check.has_changes() and _startup_check.enabled() and not _baseline_criteria_initialized:
+		execution_arguments = arguments.duplicate(true)
+		execution_arguments["verification"] = StartupVerification.DEFAULT_CRITERIA.duplicate(true)
 	tool_execution_started.emit(signal_turn_id, call_id, function_name, arguments)
 	if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 		_executing_tool_call = false
 		return _cancelled_tool_result(call_id, function_name, arguments)
 	if result.is_empty() and function_name in ["run_current_scene", "run_main_scene"]:
-		if _run_attempts >= MAX_RUN_ATTEMPTS_PER_TURN:
+		if _startup_check.explicitly_forbids_run():
+			result = "Error: The user explicitly requested no game execution in this turn."
+			outcome = "failed"
+		elif _run_attempts >= MAX_RUN_ATTEMPTS_PER_TURN:
 			result = "Error: Orca reached the limit of %d game runs in this user turn. Start a new turn before running again." % MAX_RUN_ATTEMPTS_PER_TURN
 			outcome = "failed"
 		elif game_process_service != null and game_process_service.has_method("criteria_id_for"):
-			var criteria_result: Dictionary = game_process_service.criteria_id_for(arguments.get("verification", {}))
+			var criteria_result: Dictionary = game_process_service.criteria_id_for(execution_arguments.get("verification", {}))
 			if not criteria_result.get("success", false):
 				result = "Error: " + str(criteria_result.get("error", "Invalid verification criteria."))
 				outcome = "failed"
@@ -1657,8 +1700,17 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	elif result.is_empty() and function_name in ["find_project_symbols", "find_symbol_references"] and not _turn_allows_code_navigation():
 		result = "Error: This Cloud request snapshot does not advertise project code navigation. Refresh the catalog after the backend supports it; use existing read/search tools in the meantime."
 		outcome = "failed"
+	elif result.is_empty() and function_name in ["find_project_files", "read_project_skill_file"] and not _turn_allows_project_exploration():
+		result = "Error: This Cloud turn does not advertise the extended project-exploration vocabulary. Refresh Models after backend rollout."
+		outcome = "failed"
+	elif result.is_empty() and function_name == "read_project_skill_file" and (arguments.keys().any(func(field): return field not in ["name", "relative_path", "start_line", "end_line"]) or typeof(arguments.get("name")) != TYPE_STRING or not _turn_loaded_skills.has(arguments.get("name"))):
+		result = "Error: Explicitly load this exact skill body in the current turn before reading a supporting file."
+		outcome = "failed"
 	elif result.is_empty() and _requires_focused_inspection(function_name, arguments) and not _turn_allows_focused_inspection():
 		result = "Error: This Cloud request snapshot does not advertise focused inspection. Refresh the catalog after backend rollout; use the existing scene/listing tools meanwhile."
+		outcome = "failed"
+	elif result.is_empty() and _requires_scene_authoring(function_name, arguments) and not _turn_allows_scene_authoring():
+		result = "Error: This Cloud turn does not advertise extended scene authoring. Refresh Models after backend rollout."
 		outcome = "failed"
 	elif result.is_empty() and REVIEWED_MUTATION_TOOLS.has(function_name) and batch_mode != AgentMode.BUILD:
 		result = "Error: %s is unavailable in Plan mode. Switch to Work mode to propose changes." % function_name
@@ -1714,28 +1766,50 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 			_executing_tool_call = false
 			return _cancelled_tool_result(call_id, function_name, arguments)
-		var execution_arguments := arguments
+		if function_name == "read_project_skill_file":
+			execution_arguments = arguments.duplicate(true)
+			execution_arguments["expected_skill_hash"] = _turn_loaded_skills[arguments["name"]]
 		if function_name == "list_directory" and _turn_provider_config.get("provider") == "orca_cloud" and not _turn_allows_focused_inspection():
 			# Legacy schemas cannot request the new escape hatch. Keep companion
 			# files visible using an execution copy, never altering the tool call.
 			execution_arguments = arguments.duplicate(true)
 			execution_arguments["include_sidecars"] = true
+		var run_binding := {}
+		if function_name in ["run_current_scene", "run_main_scene"]:
+			var target := _startup_target(function_name)
+			run_binding = _capture_startup_binding(str(target.get("scene_path", "")))
 		execution = tools_script.execute_tool(function_name, execution_arguments, game_process_service)
+		if function_name == "read_project_skill" and not _turn_allows_project_exploration() and execution.get("success", false):
+			execution["content"] = str(execution.get("content", "")).split("\nSUPPORTING FILES (", true, 1)[0]
 		result = execution.get("model_content", execution.get("content", "Error: Tool execution returned no result."))
 		outcome = execution.get("outcome", "failed")
+		if function_name == "read_project_skill" and execution.get("success", false):
+			var skill_hash := str(execution.get("data", {}).get("sha256", ""))
+			if skill_hash.length() == 64: _turn_loaded_skills[str(arguments.get("name", ""))] = skill_hash
 		if function_name in ["run_current_scene", "run_main_scene"] and execution.get("success", false):
 			_run_attempts += 1
 			var run_data: Dictionary = execution.get("data", {})
 			var launched_run_id := int(run_data.get("run_id", 0))
 			if launched_run_id > 0:
 				_turn_run_ids[launched_run_id] = true
+				_startup_run_bindings[launched_run_id] = {"binding": run_binding, "criteria": execution_arguments.get("verification", {}).duplicate(true)}
 			var criteria_id := str(run_data.get("criteria_id", ""))
 			if not _baseline_criteria_initialized:
 				_baseline_criteria_id = criteria_id
 				_baseline_criteria_initialized = true
+				_baseline_verification = execution_arguments.get("verification", {}).duplicate(true)
 			_pending_run_observation = {"run_id": int(run_data.get("run_id", 0)), "sequence": int(run_data.get("sequence", 0))}
 		elif function_name == "stop_game" and execution.get("success", false):
 			_pending_run_observation.clear()
+		elif function_name == "verify_game_run" and execution.get("success", false) and _startup_check.has_changes():
+			var stored: Dictionary = _startup_run_bindings.get(int(arguments.get("run_id", 0)), {})
+			var verdict: Dictionary = execution.get("data", {}).duplicate(true)
+			verdict["criteria"] = stored.get("criteria", {})
+			if not _startup_editor_dirty():
+				_startup_check.accept(stored.get("binding", {}), verdict, _startup_validate_path)
+			else:
+				_startup_check.set_disposition("blocked", "Unsaved editor changes are not covered by this saved-source run.")
+			_publish_startup_check()
 		if function_name == "update_tasks" and execution.get("success", false):
 			_tasks.assign(TaskUtils.sanitize_tasks(execution.get("data", {}).get("tasks", [])))
 			tasks_changed.emit(_tasks.duplicate(true))
@@ -1751,6 +1825,155 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	if expected_turn_id < 0 or _owns_turn(expected_turn_id):
 		tool_execution_completed.emit(signal_turn_id, call_id, function_name, execution, Time.get_ticks_msec() - started_at)
 	return {"call_id": call_id, "name": function_name, "arguments": arguments, "result": result, "outcome": outcome, "execution": execution}
+
+
+func _startup_validate_path(path: String, allow_root: bool) -> String:
+	return preload("res://addons/orca/scripts/tools.gd")._validate_path(path, allow_root)
+
+
+func _capture_startup_binding(scene: String) -> Dictionary:
+	return _startup_check.capture(scene, _startup_validate_path)
+
+
+func _startup_editor_dirty() -> bool:
+	return Engine.is_editor_hint() and (not EditorInterface.get_script_editor().get_unsaved_files().is_empty() or not EditorInterface.get_unsaved_scenes().is_empty())
+
+
+func _startup_target(operation: String = "") -> Dictionary:
+	var current := ""
+	if Engine.is_editor_hint():
+		var edited := EditorInterface.get_edited_scene_root()
+		if edited != null: current = str(ClassDB.class_get_property(edited, "scene_file_path"))
+	var main := preload("res://addons/orca/scripts/main_scene_proposal.gd").resolve_setting_value(ProjectSettings.get_setting("application/run/main_scene", null))
+	if operation == "run_current_scene" or (operation.is_empty() and _startup_check.changed_paths.has(current)):
+		return {"operation": "run_current_scene", "scene_path": current}
+	if operation == "run_main_scene" or not main.is_empty():
+		return {"operation": "run_main_scene", "scene_path": main}
+	return {"operation": "run_current_scene", "scene_path": current}
+
+
+func _publish_startup_check() -> void:
+	if _startup_check.has_changes() and _owns_turn(_active_turn_id):
+		startup_check_updated.emit(_active_turn_id, _startup_check.snapshot())
+
+
+func _complete_startup_check(turn_id: int) -> bool:
+	if not _startup_check.has_changes(): return false
+	# Reuse a model-requested run's already-evaluated native snapshot. This is a
+	# read, not another launch, and still requires exact current source/scene.
+	if _startup_check.enabled() and game_process_service != null and not _startup_editor_dirty() and not _startup_check.has_fresh_result(_startup_validate_path):
+		var observed: Dictionary = game_process_service.get_snapshot()
+		var stored: Dictionary = _startup_run_bindings.get(int(observed.get("run_id", 0)), {})
+		if not stored.is_empty() and str(observed.get("verification_status", "")) in ["passed", "failed", "inconclusive"]:
+			_startup_check.accept(stored.get("binding", {}), {"status": observed["verification_status"], "scene_path": observed.get("scene_path", ""), "run_id": observed.get("run_id", 0), "criteria": stored.get("criteria", {})}, _startup_validate_path)
+	if not _startup_check.enabled():
+		_startup_check.set_disposition("skipped", "Execution was disabled for this turn.")
+	elif _mode != AgentMode.BUILD or not _turn_allows_tools():
+		_startup_check.set_disposition("blocked", "Startup testing requires an authorized Work turn.")
+	elif _startup_editor_dirty():
+		_startup_check.set_disposition("blocked", "Save open scripts and scenes before testing; Orca did not save your work.")
+	elif _startup_check.has_fresh_result(_startup_validate_path):
+		# Reuse the measured startup interval, but retain subsequently observed
+		# errors/abnormal exit before claiming completion. No redundant launch.
+		if game_process_service != null:
+			var latest: Dictionary = game_process_service.get_snapshot()
+			if int(latest.get("run_id", 0)) == _startup_check.evidence_run_id():
+				if (latest.get("state") == "exited" and latest.get("exit_code") != 0) or Array(latest.get("diagnostics", [])).any(func(item): return typeof(item) == TYPE_DICTIONARY and item.get("severity", "error") == "error"):
+					_startup_check.set_disposition("failed", "Runtime errors or an abnormal exit were observed after the startup checkpoint.")
+	elif _loop_final_request or _tool_rounds >= MAX_TOOL_ROUNDS or _tool_calls_admitted > MAX_TOOL_CALLS_PER_TURN - 3 or _run_attempts >= MAX_RUN_ATTEMPTS_PER_TURN:
+		_startup_check.set_disposition("blocked", "The turn's testing/action budget is exhausted.")
+	elif game_process_service == null:
+		_startup_check.set_disposition("blocked", "The game process service is unavailable.")
+	else:
+		var criteria: Dictionary = _baseline_verification.duplicate(true) if _baseline_criteria_initialized else StartupVerification.DEFAULT_CRITERIA.duplicate(true)
+		if criteria.get("kind") != "clean_startup" or criteria.get("require_no_runtime_errors") != true or int(criteria.get("minimum_runtime_ms", 1500)) > OBSERVATION_MAX_WAIT_MS:
+			_startup_check.set_disposition("blocked", "Earlier run criteria cannot be replaced by a different final startup test.")
+		else:
+			var target := _startup_target()
+			var binding := _capture_startup_binding(str(target["scene_path"]))
+			if not binding.get("success", false):
+				_startup_check.set_disposition("blocked", str(binding.get("error", "Saved source could not be bound.")))
+			else:
+				# Local checks use one reserved action round and three action units.
+				# They are not fabricated assistant/tool protocol messages.
+				_tool_rounds += 1
+				_tool_calls_admitted += 3
+				_executing_tool_call = true
+				_startup_check.scene_path = str(target["scene_path"])
+				_startup_check.set_disposition("running", "Checking the latest saved version; startup only.")
+				_publish_startup_check()
+				if not _owns_turn(turn_id) or _cancel_requested:
+					_executing_tool_call = false
+					return false
+				var launched: Dictionary = game_process_service.start_main_scene(criteria) if target["operation"] == "run_main_scene" else game_process_service.start_current_scene(criteria)
+				if not launched.get("success", false):
+					_startup_check.set_disposition("blocked", str(launched.get("content", launched.get("error", "The test could not start."))))
+				else:
+					_run_attempts += 1
+					_startup_owned_run_id = int(launched.get("data", {}).get("run_id", 0))
+					_turn_run_ids[_startup_owned_run_id] = true
+					if not _baseline_criteria_initialized:
+						_baseline_criteria_initialized = true
+						_baseline_criteria_id = str(launched.get("data", {}).get("criteria_id", ""))
+						_baseline_verification = criteria.duplicate(true)
+					var assessment := await _observe_startup_check(turn_id, _startup_owned_run_id)
+					var verdict: Dictionary = assessment.get("verification", {}).duplicate(true)
+					verdict["criteria"] = criteria
+					if _owns_turn(turn_id) and not _cancel_requested:
+						if not _startup_check.accept(binding, verdict, _startup_validate_path):
+							if _startup_check.status == "running": _startup_check.set_disposition("inconclusive", "The startup criterion was not evaluable within the bounded check.")
+					_cleanup_startup_run()
+					if _cancel_requested:
+						_startup_check.set_disposition("cancelled", "The final startup check was cancelled.")
+					elif _owns_turn(turn_id) and _startup_check.status == "failed" and _startup_failure_revision != _startup_check.revision and _tool_rounds < MAX_TOOL_ROUNDS and _tool_calls_admitted < MAX_TOOL_CALLS_PER_TURN:
+						_startup_failure_revision = _startup_check.revision
+						_set_startup_failure_context(assessment.get("snapshot", {}))
+						_executing_tool_call = false
+						startup_check_updated.emit(turn_id, _startup_check.snapshot().merged({"assessment_pending": true}))
+						return true # One new assessment request; no replay or automatic fix.
+				_executing_tool_call = false
+	if _startup_check.status == "passed" and (_startup_editor_dirty() or not _startup_check.has_fresh_result(_startup_validate_path)):
+		_startup_check.set_disposition("blocked", "Source/editor state changed after the check; the latest version is not verified.")
+	_publish_startup_check()
+	return false
+
+
+func _observe_startup_check(turn_id: int, run_id: int) -> Dictionary:
+	var started := Time.get_ticks_msec()
+	var observation := {}
+	var verified := {}
+	workflow_state_changed.emit(turn_id, "observing", {"run_id": run_id})
+	while _owns_turn(turn_id) and not _cancel_requested:
+		observation = game_process_service.observe_run(run_id)
+		if not observation.get("success", false): break
+		verified = game_process_service.verify_run(run_id)
+		if str(verified.get("verification", {}).get("status", "unverified")) in ["passed", "failed", "inconclusive"] or Time.get_ticks_msec() - started >= OBSERVATION_MAX_WAIT_MS: break
+		await get_tree().process_frame
+	return {"snapshot": observation.get("snapshot", {}), "verification": verified.get("verification", {})}
+
+
+func _cleanup_startup_run() -> void:
+	if _startup_owned_run_id <= 0 or game_process_service == null: return
+	var snapshot: Dictionary = game_process_service.get_snapshot()
+	if int(snapshot.get("run_id", 0)) == _startup_owned_run_id and game_process_service.is_running():
+		var stopped: Dictionary = game_process_service.stop_game()
+		if not stopped.get("success", false):
+			_startup_check.set_disposition("inconclusive", "The startup test process could not be stopped; check the retained game run.")
+		else:
+			for diagnostic in stopped.get("data", {}).get("diagnostics", []):
+				if diagnostic.get("severity", "error") == "error":
+					_startup_check.set_disposition("failed", "Runtime errors were observed during test cleanup.")
+	_startup_owned_run_id = 0
+
+
+func _set_startup_failure_context(snapshot: Dictionary) -> void:
+	if _startup_context_message_index >= 0 and _startup_context_message_index < message_history.size():
+		_remove_request_context_message(_startup_context_message_index)
+	var evidence := {"scene_path": str(snapshot.get("scene_path", "")).left(512), "exit_code": snapshot.get("exit_code"), "criteria": _baseline_verification.duplicate(true), "diagnostics": Array(snapshot.get("diagnostics", [])).slice(0, 6), "stderr": str(snapshot.get("stderr", "")).left(4096)}
+	for diagnostic in evidence["diagnostics"]:
+		if typeof(diagnostic) == TYPE_DICTIONARY: diagnostic["message"] = str(diagnostic.get("message", "")).left(512)
+	_startup_context_message_index = message_history.size()
+	message_history.append({"role": "system", "content": "ORCA FINAL STARTUP CHECK FAILED:\n" + JSON.stringify(evidence) + "\nAssess this actual runtime evidence. Read relevant source and propose a normal authorized fix if possible. Do not repeat unchanged testing. A changed saved version may be retested within the existing run/action limits. Otherwise finish with the failed/blocked result; do not claim the feature works."})
 
 
 func _cancelled_tool_result(call_id: String, function_name: String, arguments: Dictionary) -> Dictionary:
@@ -1955,6 +2178,7 @@ func _format_recovery_checkpoint() -> String:
 	])
 	if not _loop_final_trigger_reason.is_empty():
 		lines.append(_finalization_notice())
+	if _startup_check.has_changes(): lines.append(_startup_check.summary())
 	for receipt in _turn_tool_receipts:
 		var name := str(receipt.get("name", "unknown_tool"))
 		if not name.is_valid_identifier():
@@ -2384,6 +2608,15 @@ func _get_tool_definitions() -> Array:
 			definitions.append(live_definition)
 	if not _turn_allows_code_navigation():
 		definitions = definitions.filter(func(definition): return definition.get("function", {}).get("name", "") not in ["find_project_symbols", "find_symbol_references"])
+	if not _turn_allows_project_exploration():
+		definitions = definitions.filter(func(definition): return definition.get("function", {}).get("name", "") not in ["find_project_files", "read_project_skill_file"])
+	if not _turn_allows_scene_authoring():
+		definitions = definitions.filter(func(definition): return definition.get("function", {}).get("name", "") != "propose_sprite_texture_change")
+		for definition in definitions:
+			if definition.get("function", {}).get("name") == "propose_scene_changes":
+				var properties: Dictionary = definition["function"].get("parameters", {}).get("properties", {}).get("operations", {}).get("items", {}).get("properties", {})
+				if typeof(properties.get("node_type")) == TYPE_DICTIONARY:
+					properties["node_type"]["enum"] = preload("res://addons/orca/scripts/scene_proposal.gd").ALLOWED_ROOT_TYPES
 	if not _turn_allows_focused_inspection():
 		definitions = definitions.filter(func(definition): return definition.get("function", {}).get("name", "") != "inspect_animation")
 		for definition in definitions:
@@ -2421,6 +2654,20 @@ func _turn_allows_code_navigation() -> bool:
 	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_code_navigation")) == TYPE_BOOL and _turn_provider_config.get("hosted_code_navigation") == true)
 
 
+func _turn_allows_project_exploration() -> bool:
+	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_project_exploration")) == TYPE_BOOL and _turn_provider_config.get("hosted_project_exploration") == true)
+
+
+func _turn_allows_scene_authoring() -> bool:
+	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_scene_authoring")) == TYPE_BOOL and _turn_provider_config.get("hosted_scene_authoring") == true)
+
+
+func _requires_scene_authoring(name: String, arguments: Dictionary) -> bool:
+	if name == "propose_sprite_texture_change": return true
+	if name != "propose_scene_changes" or typeof(arguments.get("operations")) != TYPE_ARRAY: return false
+	return arguments["operations"].any(func(operation): return typeof(operation) == TYPE_DICTIONARY and operation.get("operation") == "add_node" and operation.get("node_type") not in preload("res://addons/orca/scripts/scene_proposal.gd").ALLOWED_ROOT_TYPES)
+
+
 func _turn_allows_tools() -> bool:
 	return _profile_allows_tools(_turn_provider_config)
 
@@ -2451,13 +2698,18 @@ func _profile_allows_tools(profile: Dictionary) -> bool:
 	return true
 
 func _get_system_prompt() -> String:
-	var shared := "You are Orca, an AI game-development assistant in Godot. Use project tools proactively. Prefer inspect_editor_scene for selection or unsaved layout/transforms: selection reads selected nodes; scene/subtree traverse bounded descendants. Use context scene_path. Live values are not runtime evidence or a disk patch base; never ask to save for inspection. Disk edits require saved state, a fresh read_file hash and runtime authorization. Node2D edits preserve unsaved work via a live-baseline workflow. Use inspect_scene for saved hierarchy, excluding unsaved/runtime nodes and recursive instances; inspect_project_settings reads an overview or a named non-sensitive setting. Be concise, explain decisions and claim success only from tool evidence. Use update_tasks for multi-step work: complete list, at most one in_progress. Skip trivial tasks."
-	shared += " Prefer find_project_symbols to locate saved GDScript declarations and find_symbol_references for whole-identifier use candidates, then read_gdscript_function or read_file for focused source. These are bounded lexical scans, not semantic ownership or rename analysis; comments/strings, dynamic calls and scene connections are excluded, locals/shadowing can match, and dirty scripts are omitted. Narrow path after truncation and never claim a partial scan is exhaustive. Save a dirty script before saved code navigation, or use exact active-unsaved function reads for editor source. Navigation results supply no patch hash."
+	var shared := "You are Orca, Godot's AI game-development assistant. Use project tools proactively; be concise and claim outcomes only from evidence. inspect_editor_scene reads selected nodes or bounded scene/subtree state, including unsaved native values; use context scene_path to guard identity. Live values are not runtime evidence or a disk patch base; never ask to save for inspection. inspect_scene reads saved structure without runtime or recursive instances. Disk edits require saved state, fresh read_file hashes and runtime authorization. Node2D edits preserve unsaved work via a live-baseline workflow. inspect_project_settings reads non-sensitive typed settings. Use update_tasks for multi-step work: complete list, at most one in_progress; skip trivial tasks."
+	shared += " Locate saved GDScript with find_project_symbols and find_symbol_references, then read_gdscript_function/read_file. Navigation is lexical: comments/strings and dirty scripts are omitted; locals/shadowing may match. It does not resolve ownership, dynamic calls, inherited members or scene connections and supplies no edit hash. Narrow truncated scans; never claim completeness. Activate unsaved scripts for focused reads."
+	if _turn_allows_project_exploration():
+		shared += " Use find_project_files for filenames before content searches. Load a project skill body, then explicitly read supporting files with read_project_skill_file alone; references cannot authorize execution."
 	if _turn_allows_focused_inspection():
-		shared += " For focused saved scene evidence use inspect_scene scope node/subtree and exact node_path; property_filter narrows stored names. Use inspect_animation for saved animation libraries, tracks and bounded keyframes; start with its overview, then an exact animation_name/player_path. It never plays or loads scenes/scripts and cannot prove runtime animation behavior or property validity. Directory listings fold companion sidecars; incomplete listings are not exhaustive. Inspector target context identifies what the user is viewing, even when different from selection; detailed resource reads still require appropriate tools and fresh saved state."
+		shared += " For focused saved scenes use inspect_scene node/subtree with exact node_path and property_filter. inspect_animation reads saved libraries/tracks/keys; start with overview, then exact animation_name/player_path. It never plays or loads scenes/scripts, nor proves runtime behavior or property validity. Listings fold sidecars and disclose incomplete coverage. Inspector context can differ from selection; detailed reads need appropriate tools and fresh saved state."
 	if _mode == AgentMode.PLAN:
 		return shared + " You are in Plan mode. Explore and analyze the project using read-only tools, identify relevant files, ask focused questions when needed, and produce a concrete implementation plan. You may update Orca's session checklist, but you must not create, edit, delete, apply changes, or start/stop game processes. If and only if the user asked you to implement, modify, run, or otherwise perform work that requires Work mode, use request_work_mode once with a concise reason. Wait for the user's decision. If they decline, remain in Plan mode and finish with a useful plan; do not ask again in that turn. Do not request Work mode for analysis-only or planning requests."
 	shared += " You are in Work mode."
+	shared += " Consolidate runtime edits before testing: Orca checks the latest saved startup once at completion. Use explicit runs for focused diagnosis with predeclared criteria; a startup pass does not prove gameplay."
+	if _turn_allows_scene_authoring():
+		shared += " Use propose_sprite_texture_change for a reviewed local Sprite2D image reference in a closed saved scene; it does not load scene scripts."
 	if (not _turn_blender_snapshot.is_empty() and _turn_allows_blender()) or (not _turn_mcp_snapshot.get("servers", {}).is_empty() and _turn_allows_mcp()):
 		shared += " TOOL BATCHES: Send blender_workspace and inspect_mcp alone, including help/inspect/preview and Auto apply. Send update_tasks alone. Await each result before dependent operations; do not combine workspace inspection with project reads."
 	if _turn_allows_live_blender() and _turn_mcp_snapshot.get("servers", {}).values().any(func(server): return server.get("live_authoring", false)):
@@ -2469,7 +2721,7 @@ func _get_system_prompt() -> String:
 		shared += " Send blender_session alone. Import/place always need review. Other live operations need review unless a separate live-session grant is active."
 		if not automatic_ids.is_empty(): shared += " LIVE BLENDER PERMISSION: Auto apply is enabled for " + JSON.stringify(automatic_ids) + ": validated help/inspect/edit/preview/export proceed without another Apply click. Retain checkpoints and conflict checks; no replay."
 		if not paused_ids.is_empty(): shared += " LIVE BLENDER PERMISSION: Auto apply is paused for " + JSON.stringify(paused_ids) + ". Start with inspect; only an explicit user-confirmed inspection can resume it. Never replay the failed operation."
-	return shared + " Work mode: inspect files, editor context and diagnostics, propose authorized edits, and run/stop only Orca-owned games. Read relevant ranges first; use read_file's SHA-256 as base_hash. Use propose_scene_changes for structured scene creation, nodes, typed properties, dependency-free scripts and child instances, and bindless signals instead of writing .tscn text. Script attach/detach requires a script_hash from read_file and two user decisions: trust to execute the exact script while constructing a candidate, then approval to apply it. Use propose_input_map_changes for typed Input Map changes, propose_main_scene_change to configure the launch scene, propose_project_settings_changes for allowlisted display settings, and apply_patch for minimal non-overlapping source edits. Use run_current_scene or run_main_scene only when execution advances the task. Declare clean_startup or expected_exit verification before launch when those narrow criteria match the task, preserve the same criteria across reruns, and use observe_game_run or get_diagnostics for later evidence. Orca waits for one bounded post-launch observation. Claim verification only for verify_game_run=passed; launch, zero exit or no retained errors is not gameplay proof. Visuals, input feel, animation and rendering need visual evidence. Use stop_game only for the current Orca-owned run." + EDITOR_SCENE_GUIDANCE + _edit_authorization_prompt()
+	return shared + " Work: inspect context/diagnostics before authorized changes. Use read_file SHA-256 as base_hash and minimal non-overlapping apply_patch line edits. Prefer propose_scene_changes for bounded native scene creation/structure/properties, dependency-free scripts/instances and bindless signals; never bypass contracts with raw .tscn. Script attach/detach requires read_file script_hash, explicit Trust for candidate construction, then Apply. Use typed Input Map, main-scene and ProjectSettings proposals for configuration. run_current_scene/run_main_scene require saved state and predeclared clean_startup/expected_exit criteria; preserve criteria across reruns. One bounded observation follows launch; use diagnostics for errors, not routine polling. Claim only verified startup/exit scope: launch, zero exit or no retained errors is not gameplay proof. Visuals/input/animation/rendering require visual evidence. stop_game stops only Orca's current owned run." + EDITOR_SCENE_GUIDANCE + _edit_authorization_prompt()
 
 
 func _edit_authorization_prompt() -> String:
@@ -2488,6 +2740,9 @@ func _get_mode_transition_prompt() -> String:
 func _finish_cancelled(ending_turn_id: int = -1) -> void:
 	if str(_last_support_request_metadata.get("outcome", "")) == "in_progress":
 		_set_support_request_outcome("cancelled")
+	if _startup_check.has_changes() and _startup_check.status in ["pending", "running"]:
+		_startup_check.set_disposition("cancelled", "The task ended before startup testing completed.")
+		_publish_startup_check()
 	var turn_id := _invalidate_turn_ownership() if ending_turn_id < 0 else ending_turn_id
 	_pending_change_id = ""
 	_clear_work_mode_request_state()
@@ -2503,6 +2758,9 @@ func _finish_cancelled(ending_turn_id: int = -1) -> void:
 func _finish_request_error(message: String, ending_turn_id: int = -1) -> void:
 	if str(_last_support_request_metadata.get("outcome", "")) == "in_progress":
 		_set_support_request_failure({"category": "internal", "phase": "local"})
+	if _startup_check.has_changes() and _startup_check.status in ["pending", "running"]:
+		_startup_check.set_disposition("blocked", "The task failed before startup testing completed.")
+		_publish_startup_check()
 	var turn_id := _invalidate_turn_ownership() if ending_turn_id < 0 else ending_turn_id
 	var context_pressure_failure := _loop_final_trigger_reason == LOOP_TRIGGER_CONTEXT_PRESSURE
 	var checkpoint_content := _format_recovery_checkpoint()
@@ -2510,6 +2768,7 @@ func _finish_request_error(message: String, ending_turn_id: int = -1) -> void:
 	_clear_turn_context()
 	_last_failure_checkpointed = _checkpoint_failed_tool_turn(checkpoint_content)
 	var rendered := message
+	if _startup_check.has_changes(): rendered += "\n\n" + _startup_check.summary()
 	if _last_failure_checkpointed:
 		if context_pressure_failure:
 			rendered += "\n\n" + checkpoint_content
@@ -2559,6 +2818,7 @@ func _set_support_request_failure(error: Dictionary, outcome: String = "failed")
 	_last_support_request_metadata["partial_response"] = bool(error.get("partial_response", false))
 
 func _clear_turn_context() -> void:
+	_turn_loaded_skills.clear()
 	_turn_mcp_snapshot.clear()
 	_turn_blender_snapshot.clear()
 	_pending_mcp_read.clear()
@@ -2576,6 +2836,7 @@ func _clear_turn_context() -> void:
 	_tool_batch_correction_message_index = -1
 	_round_budget_message_index = -1
 	_loop_cleanup_message_index = -1
+	_startup_context_message_index = -1
 	_pending_run_observation.clear()
 	_clear_turn_loop_state()
 

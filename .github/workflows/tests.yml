@@ -80,6 +80,9 @@ jobs:
           "$GODOT_BIN" --headless --path . --script res://tests/script_references_test.gd
           "$GODOT_BIN" --headless --path . --script res://tests/patch_utils_test.gd
           "$GODOT_BIN" --headless --path . --script res://tests/tools_test.gd
+          "$GODOT_BIN" --headless --path . --script res://tests/startup_verification_test.gd
+          "$GODOT_BIN" --headless --path . --script res://tests/project_exploration_test.gd
+          "$GODOT_BIN" --headless --path . --script res://tests/practical_authoring_test.gd
           "$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
           "$GODOT_BIN" --headless --path . --script res://tests/auto_apply_test.gd
           "$GODOT_BIN" --headless --path . --script res://tests/agent_compatibility_probe_test.gd
@@ -121,6 +124,8 @@ jobs:
           python3 tests/run_editor_test.py blender_session_editor_test.gd
           python3 tests/run_editor_test.py blender_workspace_editor_test.gd
           python3 tests/run_editor_test.py card_status_editor_test.gd
+          python3 tests/run_editor_test.py startup_verification_editor_test.gd
+          python3 tests/run_editor_test.py practical_authoring_editor_test.gd
           python3 tests/run_editor_test.py task_resume_editor_test.gd
           python3 tests/run_editor_test.py editor_scene_script_test.gd
           python3 tests/run_editor_test.py editor_scene_property_test.gd

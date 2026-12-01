@@ -15,6 +15,13 @@ const TIMEOUT_MS := 250
 const PROPERTIES := ["position", "rotation", "scale", "skew"]
 
 
+static func parse_source(content: String) -> Dictionary:
+	# Shared text-only structure for native transforms and reviewed texture
+	# references. This does not resolve/evaluate any serialized expression.
+	if content.to_utf8_buffer().size() > MAX_FILE_BYTES: return _error("Saved scene text exceeds the 2 MiB bound.")
+	return _parse(content, {"deadline": Time.get_ticks_msec() + TIMEOUT_MS})
+
+
 static func inspect(path: String, node_path: String, content: String = "") -> Dictionary:
 	var state := {"deadline": Time.get_ticks_msec() + TIMEOUT_MS, "bytes": 0, "files": {}, "hashes": {}}
 	var source := _source(path, state, content)

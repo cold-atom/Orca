@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-11-30
+Last updated: 2026-12-01
 
 ## Purpose
 
@@ -55,6 +55,100 @@ non-executable binary-free entries, and its extracted addon initialized cleanly.
 The smoke ZIP is not the final four-platform release asset set. Temporary projects,
 ZIPs and runners are removed after verification. Hosted compact finalization remains
 **24562/24576**, with the 64k continuation intact.
+
+## Unreleased: project exploration, practical authoring and final startup checks
+
+Owner-approved implementation on 2026-12-01. Published metadata remains 1.10.0;
+these changes are local development work. See [workflow guide](docs/PROJECT_WORKFLOW.md).
+
+### Completion verification
+
+- `startup_verification.gd` holds turn-local mutation revisions and bounded saved
+  source identities; `agent_controller.gd` checks them before completing runtime
+  edits. System → **Final startup check** defaults on and is captured per turn.
+  Explicit supported no-run phrases also block model-requested launches. Disabling
+  the preference disables automatic checks, not explicitly requested runs.
+- Reuse a fresh applicable model-requested run's evaluated native snapshot. After
+  runtime edits, an omitted run criterion defaults to clean startup before launch;
+  an explicit empty object stays unverified. The first successful launch's criteria
+  remain immutable. A final controller-created check defaults to 1.5 seconds and
+  waits at most five seconds, then stops only its retained direct test process.
+- Bind at most 32 saved files, 2 MiB/file, 8 MiB total and 250 ms/read-binding work:
+  changed source, actual launch scene, project.godot and bounded literal saved text
+  references. Texture proposals also bind image bytes. A later mutation revision,
+  dirty editor state, source drift or unrelated changed scene invalidates coverage.
+  Literal reference traversal is not semantic dependency or executed-path coverage.
+- Controller checks use one reserved action round and three action units within
+  existing 24-round/192-call/three-launch caps, without fabricating function calls.
+  Missing targets, dirty buffers, recovery uncertainty, incompatible criteria or
+  exhausted capacity finish with blocked/skipped/inconclusive evidence. No scene
+  saving, tab switching, configuration repair or accepted-request replay occurs.
+- A failed final check may issue one fresh bounded assessment request per failed
+  revision, allowing the existing approved-fix workflow to proceed. Unchanged failed
+  source is not repeatedly relaunched. Subsequent saved fixes retain the same
+  criterion and run limits. Startup/exit evidence never proves gameplay correctness.
+- `startup_check_card.gd` separates application/save state from runtime status;
+  restoration renders verdicts as historical and never restores source bindings,
+  PIDs, criteria authority or execution. Verification activity badges also preserve
+  their coarse verdict through History. Private reasoning remains active-turn-only.
+
+### Exploration and skill references
+
+- `find_project_files(pattern, path?, max_results?)` provides filename-only
+  discovery using bounded component matching (`*`, `?`, whole-component `**`):
+  100 results, 512 files, 128 directories, 4096 entries, depth 16 and 250 ms. Results
+  contain no patch hash. Clicks recheck existence, project/protected paths and links;
+  history retains query-only summaries rather than stale match evidence.
+- Text search now supports an exact saved file as well as a directory and reports
+  searched/considered counts, skipped classes and precise incomplete-coverage
+  reasons. Limits include 500 files, 256 directories, 4096 entries, 1 MiB/file,
+  200 results and 2.5 seconds. Files and ancestors are rechecked before reads.
+  `read_file` retains its complete bounded saved-file hash and adds next_start_line.
+- Skill discovery bounds enumeration separately from frontmatter reads. Loading
+  a body lists at most 24 supporting text paths, 16 directories/256 entries/depth 4.
+  `read_project_skill_file(name, relative_path, start_line?, end_line?)` requires
+  that exact body's current-turn identity and rechecks it. Reads are bounded to
+  64 KiB/file, 200 lines and 32 KiB output; paths remain inside the selected skill,
+  links fail, and no source hash is supplied as an edit base. No supporting file is
+  automatically read or executed. The full Skills library remains deferred.
+
+### Native authoring
+
+- Root creation retains Node/Node2D/Node3D/Control. Child creation additionally
+  supports Sprite2D, CharacterBody2D/3D, StaticBody2D/3D, Area2D/3D,
+  CollisionShape2D/3D, Camera2D/3D, Label, Button, Panel and TextureRect. Exact core
+  class checks and the existing saved-scene pack/save/reload, dependency/trust,
+  dirty-state and conflict contracts remain enforced.
+- `propose_sprite_texture_change(base_hash, scene_path, node_path, texture_path)`
+  uses `sprite_texture_proposal.gd` and the shared bounded saved-text parser. It
+  assigns one native project-image reference to a local Sprite2D in a closed,
+  non-inherited format-3 scene. Existing script/resource expressions remain opaque:
+  preparation/revalidation never load a scene, script or arbitrary resource.
+- PNG/JPEG/WebP input is native-decoded after bounded header/pixel checks, capped
+  at 2 MiB, 8192 pixels/edge and 16 megapixels. Exact scene/image identities and
+  rebuilt single-reference semantics are checked at application and Revert.
+  The proposal always requires Apply, including under script/Blender Auto apply.
+  This is saved-text validation, not whole-scene runtime or visual verification.
+
+### Cloud and verification
+
+The companion Cloud source accepts the three new schemas and advertises strict
+`orca.project_exploration` and `orca.scene_authoring`. Plugin normalization and the
+fixed turn snapshot gate both exposure and direct calls. Older/malformed catalogs
+retain original schemas and child enums. Backend rollout/catalog refresh is still
+required; no model publication, billing change or database migration was made.
+
+Three new component cases and two normal-editor cases are registered in CI. Local
+checks passed for actual runtime-error → reviewed fix → startup pass, saved-source
+and texture staleness, no-run/Plan/cap denial, skill confinement, native node packs,
+Apply/Reject/Revert, real Godot image loading and five-language narrow layouts.
+The new editor cases passed headlessly and on Linux X11/OpenGL; legacy script
+Auto apply, native transform/Undo/save and inspection cases passed. The native
+transform fixture explicitly opts out of startup testing to isolate save-provenance
+assertions. Provider/controller/history/settings/context regressions and 22 synthetic
+native-provider transport requests passed. Cloud's broader selected run passed 73
+cases with disposable PostgreSQL, no skips; Ruff/format/mypy passed. Live model
+quality, Windows/macOS interactive use and release/distribution acceptance remain.
 
 ## Next release: Cloud failure guidance hardening
 
@@ -1566,7 +1660,7 @@ Run/stop operations are external-state mutations, so their schemas are omitted i
 
 After a successful singleton run call, the controller appends its matching result and then enters a cancellable observation checkpoint before the next provider request. It waits on editor frames for a terminal transition, meaningful evidence after a 1.5-second settle period, an evaluable criterion, or a five-second ceiling. The resulting request-scoped snapshot identifies this as the first automatic observation, includes one bounded recommended next action, and tells the model not to immediately poll again. Cancelling this pause cancels the model turn but does not stop the independently owned game process.
 
-Each user turn allows at most three successful run attempts, in addition to 24 tool rounds, 192 total calls and 16 calls per response. The first run fixes the turn's verification criteria, including the absence of criteria; later runs cannot introduce or change them. Orca never automatically applies a fix or launches a rerun.
+Each user turn allows at most three successful run attempts, in addition to 24 tool rounds, 192 total calls and 16 calls per response. The first run fixes the turn's criteria; omitted criteria after runtime edits default to clean startup, while explicit empty criteria remain unverified. Later runs cannot change them. The final startup check above is controller-owned; fixes still use normal authorization and no accepted request/action is replayed.
 
 ## Tool Contracts
 
@@ -2152,7 +2246,7 @@ three startup-suppression flags. Shutdown warnings/errors remain failures.
 - `search_files` remains literal text search. Project code navigation is an on-demand saved lexical index, not semantic binding, inheritance resolution, a call graph or a persistent/background index; references are same-name candidates and exclude dynamic/string-based calls and scene connections.
 - Explicit references currently accept standalone project `.gd` scripts only, at most four / 300 lines / 16 KiB each. Only the exact active unsaved editor source is available; inactive dirty scripts require activation or saving. History retains submitted snapshots rather than silently rereading current files. Actual native script-list mouse dragging and live model acceptance remain manual checks.
 - Root project instructions are limited to one fixed `res://AGENTS.md`; nested or ancestor instruction inheritance is not implemented.
-- Skills use a deliberately small frontmatter format, immediate directories only, exact-name loading, and no recursive reference resolution. Skill bodies are not automatically selected or summarized.
+- Skills use a small frontmatter format, immediate directories and exact-name loading. Supporting files require explicit bounded reads after the current-turn body load; there is no automatic recursive resolution or full Skills library.
 - `inspect_godot_api` exposes reflected signatures and safe editor Help navigation, not class-reference prose, examples, tutorials, annotations/default argument values unavailable from `ClassDB`, or script-declared members from unloaded global classes.
 - `read_gdscript_function` is an indentation-aware lexical extractor, not a parser, semantic index, call hierarchy, or reference search. Only the exact open unsaved script can use editor source.
 - Dependency discovery reports only saved serialized references known to `ResourceLoader`; dynamic `load()` calls, arbitrary code references, runtime objects, unsaved state, and complete project-wide graphs beyond hard bounds are unavailable.
@@ -2173,7 +2267,7 @@ three startup-suppression flags. Shutdown warnings/errors remain failures.
 
 - Historical Output dock contents are unavailable through public GDScript APIs.
 - Built-in game-process debugger output is not comprehensively captured.
-- Orca performs one bounded automatic observation after each run, can objectively evaluate narrow predeclared startup/exit criteria, and can use the normal reviewed edit loop for fixes and explicit reruns. It does not autonomously apply fixes or rerun without another model tool decision.
+- Orca performs bounded observation and a source-bound final startup check after runtime edits, reusing applicable evidence. Failed checks can return to the normal approved-fix workflow within existing limits. Gameplay, visual and input behavior remain outside startup/exit verification.
 - Captured runtime diagnostics are conservative stdout/stderr parsing, not full debugger state.
 
 ### UI And Sessions
@@ -2209,10 +2303,13 @@ three startup-suppression flags. Shutdown warnings/errors remain failures.
 - Optional reviewed live Blender Lab authoring is implemented alongside Asset Studio.
   Linux native/official-server acceptance passes; finish Cloud rollout and broader
   platform/model-quality acceptance before claiming those scenarios.
-- Then: first-class Skills library, explicit selection, bounded supporting files
-  and standards compatibility; remote Skills-over-MCP follows tested support.
+- Bounded project-skill supporting-file reads are implemented in this unreleased
+  wave. First-class library selection/standards compatibility and remote
+  Skills-over-MCP remain future work.
 
 ### P0: Reliability And Persistence
+
+- Source-bound final startup checks are implemented locally; complete real-task acceptance and next-release delivery. Cloud failure guidance remains the separate selected follow-up.
 
 - Expand provider-settings coverage for credential isolation, migration, custom endpoint preservation, discovery failures, and active-request lockout. Editor-only unsaved conflicts, diagnostics contracts/logger integration, editor scaling, and deeper plugin lifecycle coverage are permanent.
 - Expand CI when additional Godot versions enter the supported compatibility matrix; Godot 4.7.2 is currently covered.
@@ -2221,6 +2318,8 @@ three startup-suppression flags. Shutdown warnings/errors remain failures.
 - Add session rename/export, configurable retention, and project-move migration.
 
 ### P1: Deeper Godot Integration
+
+- Filename discovery, native child-node expansion and reviewed Sprite2D image references are implemented locally; broader shape/material/mesh and live-resource authoring require dedicated contracts.
 
 - Expand the implemented bounded live current-scene/selection/subtree inspection with further native properties only where public APIs preserve non-executing reads and project confinement.
 - Broaden current structural, value, script, instance, and signal contracts only through dedicated safety review.

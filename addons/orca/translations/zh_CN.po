@@ -6,6 +6,45 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=1; plural=0;\n"
 
+msgid "Startup check"
+msgstr "启动检查"
+
+msgid "Final startup check"
+msgstr "任务结束时检查启动"
+
+msgid "Not tested"
+msgstr "未测试"
+
+msgid "Inconclusive"
+msgstr "结果不确定"
+
+msgid "Skipped"
+msgstr "已跳过"
+
+msgid "Startup only; gameplay is not verified."
+msgstr "仅验证启动；未验证游戏行为。"
+
+msgid "Historical result; current saved version is not verified."
+msgstr "历史结果；当前保存版本尚未验证。"
+
+msgid "After runtime-affecting Work edits, check the latest saved game version once before finishing. Unsaved work is never saved automatically. Startup checks do not verify gameplay. Changes apply to the next turn."
+msgstr "在工作模式下完成影响运行的修改后，结束前检查一次最新保存的游戏版本。不会自动保存未保存的内容。启动检查不验证游戏行为。此设置从下一轮开始生效。"
+
+msgid "Assign Sprite2D Texture"
+msgstr "为 Sprite2D 指定纹理"
+
+msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
+msgstr "目标    %s\n节点    %s\n原纹理  %s\n新纹理  %s\n尺寸    %s × %s\n\n只修改一个已保存的纹理引用。不会加载或执行场景脚本及无关资源。"
+
+msgid "Find project files"
+msgstr "查找项目文件"
+
+msgid "Read skill supporting file"
+msgstr "读取技能参考文件"
+
+msgid "Prepare Sprite2D texture change"
+msgstr "准备 Sprite2D 纹理修改"
+
 msgid "Include Blender workspace operations"
 msgstr "包含 Blender 工作区操作"
 

@@ -16,6 +16,7 @@ const PROJECT_SCRIPT_EDITS_PREFIX := "orca/script_edits/projects/"
 const PROJECT_BLENDER_EDITS_PREFIX := "orca/blender/auto_apply/projects/"
 const SETTING_UI_LANGUAGE := "orca/interface/language"
 const UI_LANGUAGES := ["en", "zh_CN", "es", "ja", "ko"]
+const SETTING_FINAL_STARTUP_CHECK := "orca/workflow/final_startup_check"
 
 static func _get_editor_settings() -> EditorSettings:
 	if Engine.is_editor_hint():
@@ -27,6 +28,18 @@ static func get_ui_language() -> String:
 	var settings := _get_editor_settings()
 	var value = settings.get_setting(SETTING_UI_LANGUAGE) if settings != null and settings.has_setting(SETTING_UI_LANGUAGE) else "en"
 	return value if typeof(value) == TYPE_STRING and value in UI_LANGUAGES else "en"
+
+
+static func final_startup_check_enabled() -> bool:
+	var settings := _get_editor_settings()
+	if settings == null or not settings.has_setting(SETTING_FINAL_STARTUP_CHECK): return true
+	var value = settings.get_setting(SETTING_FINAL_STARTUP_CHECK)
+	return typeof(value) == TYPE_BOOL and value
+
+
+static func set_final_startup_check_enabled(enabled: bool) -> void:
+	var settings := _get_editor_settings()
+	if settings != null: settings.set_setting(SETTING_FINAL_STARTUP_CHECK, enabled)
 
 
 static func set_ui_language(locale: String) -> bool:

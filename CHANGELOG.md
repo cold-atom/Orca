@@ -4,6 +4,14 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- Default final startup checks after runtime-affecting Work edits, with saved-source/scene binding, reuse of applicable run evidence, bounded error/fix follow-up, explicit blocked/skipped outcomes and historical verification cards. System Settings offers a turn-bound opt-out.
+- Bounded filename-pattern discovery, exact-file text search, skipped/incomplete coverage reporting and explicit read-range continuation.
+- Explicit supporting-file reads for loaded project skills, with relative-path confinement and no execution/edit authority.
+- More reviewed native child-node types and text-only Sprite2D texture assignment with exact scene/image checks and Revert.
+- Matching additive Cloud schemas/capability gates, localized UI and component/editor regressions. Backend rollout/catalog refresh remains required.
+
 ### Fixed
 
 - [#12](https://github.com/cold-atom/Orca/issues/12): Bounded Finder `.DS_Store` files, empty `.localized` markers and validated metadata-only AppleDouble sidecars no longer block addon verification. Metadata stays with the retained addon through installation and rollback; local changes, unknown files, symlinks and resource-fork content remain protected.

@@ -11,6 +11,13 @@ Instead of just answering questions, Orca uses **Function Calling** to actively 
 - [`DEVELOPMENT.md`](DEVELOPMENT.md) contains the current implementation state, architecture, tool contracts, safety model, testing process, limitations, decisions, roadmap, and milestone log.
 
 ## What We Have (Current State)
+
+**Unreleased development:** final saved-startup checks after runtime edits, bounded
+filename discovery and richer search coverage, skill supporting-file reads, expanded
+native child nodes and reviewed Sprite2D image references are implemented locally.
+See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
+prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
+
 **Orca 1.10.0 — Qwen, Claude & Blender Reliability** is the latest published release
 for Godot 4.7.2. It includes dedicated Qwen and native Anthropic providers,
 with automatic supported official-profile Agent readiness, exact-profile checks for

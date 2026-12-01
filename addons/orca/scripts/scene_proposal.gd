@@ -12,6 +12,7 @@ const MAX_MUTATION_PROPERTIES := 240
 const MAX_MUTATION_CONNECTIONS := 100
 const MAX_VARIANT_WORK_ITEMS := 8192
 const ALLOWED_ROOT_TYPES := ["Node", "Node2D", "Node3D", "Control"]
+const ALLOWED_CHILD_TYPES := ALLOWED_ROOT_TYPES + ["Sprite2D", "CharacterBody2D", "StaticBody2D", "Area2D", "CollisionShape2D", "Camera2D", "CharacterBody3D", "StaticBody3D", "Area3D", "CollisionShape3D", "Camera3D", "Label", "Button", "Panel", "TextureRect"]
 const SCRATCH_DIRECTORY := "user://orca/tmp"
 const SCRATCH_MAX_AGE_SECONDS := 3600
 
@@ -496,7 +497,7 @@ static func _normalize_operations(operations) -> Dictionary:
 		var parent_path := str(raw["parent_path"])
 		var node_type := str(raw["node_type"])
 		var node_name := str(raw["node_name"])
-		var identity_error := _validate_node_identity(node_type, node_name)
+		var identity_error := _validate_node_identity(node_type, node_name, true)
 		if not identity_error.is_empty():
 			return _failure(identity_error)
 		var path_error := _validate_parent_path(parent_path)
@@ -613,10 +614,11 @@ static func _normalize_operations(operations) -> Dictionary:
 	return _failure("Unsupported structured scene operation: " + operation_name)
 
 
-static func _validate_node_identity(node_type: String, node_name: String) -> String:
-	if node_type not in ALLOWED_ROOT_TYPES:
-		return "node type must be one of: " + ", ".join(ALLOWED_ROOT_TYPES)
-	if not ClassDB.class_exists(node_type) or not ClassDB.can_instantiate(node_type):
+static func _validate_node_identity(node_type: String, node_name: String, child: bool = false) -> String:
+	var allowed := ALLOWED_CHILD_TYPES if child else ALLOWED_ROOT_TYPES
+	if node_type not in allowed:
+		return "node type must be one of: " + ", ".join(allowed)
+	if not ClassDB.class_exists(node_type) or ClassDB.class_get_api_type(node_type) != ClassDB.API_CORE or not ClassDB.can_instantiate(node_type):
 		return "The requested node type cannot be instantiated."
 	if node_type != "Node" and not ClassDB.is_parent_class(node_type, "Node"):
 		return "The requested type is not a Node."
@@ -951,6 +953,7 @@ static func _build_add_candidate(old_content: String, operation: Dictionary) -> 
 
 
 static func _instantiate_native_node(node_type: String, node_name: String):
+	if not _validate_node_identity(node_type, node_name, true).is_empty(): return null
 	var object = ClassDB.instantiate(node_type)
 	if not object is Node:
 		if object != null and object is Object:

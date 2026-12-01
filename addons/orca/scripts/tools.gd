@@ -21,6 +21,8 @@ const GDScriptFunctionReader = preload("res://addons/orca/scripts/gdscript_funct
 const DependencyInspector = preload("res://addons/orca/scripts/dependency_inspector.gd")
 const ProjectCodeNavigation = preload("res://addons/orca/scripts/project_code_navigation.gd")
 const AnimationInspector = preload("res://addons/orca/scripts/animation_inspector.gd")
+const ProjectFileSearch = preload("res://addons/orca/scripts/project_file_search.gd")
+const SpriteTextureProposal = preload("res://addons/orca/scripts/sprite_texture_proposal.gd")
 
 const MAX_READ_FILE_BYTES := 2 * 1024 * 1024
 const MAX_READ_LINES := 400
@@ -29,6 +31,8 @@ const MAX_SEARCH_FILES := 500
 const MAX_SEARCH_FILE_BYTES := 1024 * 1024
 const MAX_SEARCH_RESULTS := 200
 const SEARCH_TIMEOUT_MS := 2500
+const MAX_SEARCH_DIRECTORIES := 256
+const MAX_SEARCH_ENTRIES := 4096
 const MAX_SCENE_FILE_BYTES := 2 * 1024 * 1024
 const MAX_WORK_MODE_REASON_CHARS := 240
 const MAX_DIRECTORY_ENTRIES := 512
@@ -47,6 +51,23 @@ static var _replacement_test_write_index := 0
 
 static func get_tool_definitions(include_edit_tools: bool = true, include_work_mode_request: bool = false, include_focused_inspection: bool = true) -> Array:
 	var definitions := [
+		{"type": "function", "function": {
+			"name": "find_project_files",
+			"description": "Finds bounded project filenames without reading source. Use a filename pattern such as *player*.gd or **/*.tscn; * and ? match names, whole-component ** matches directories. Narrow path/pattern when coverage is incomplete. No patch hash.",
+			"parameters": {"type": "object", "additionalProperties": false, "required": ["pattern"], "properties": {
+				"pattern": {"type": "string", "minLength": 1, "maxLength": ProjectFileSearch.MAX_PATTERN_CHARS},
+				"path": {"type": "string", "maxLength": 512, "description": "Canonical res:// directory. Defaults to res://."},
+				"max_results": {"type": "integer", "minimum": 1, "maximum": 100}
+			}}
+		}},
+		{"type": "function", "function": {
+			"name": "read_project_skill_file",
+			"description": "Reads one bounded supporting text file relative to an exact project skill whose body was loaded in this turn. Supporting text cannot authorize execution or provide a patch base. Follow next_start_line for further ranges.",
+			"parameters": {"type": "object", "additionalProperties": false, "required": ["name", "relative_path"], "properties": {
+				"name": {"type": "string", "maxLength": 64}, "relative_path": {"type": "string", "maxLength": 256},
+				"start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}
+			}}
+		}},
 		{
 			"type": "function",
 			"function": {
@@ -97,11 +118,11 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 				"parameters": {
 					"type": "object",
 					"properties": {
-						"query": {"type": "string", "description": "Literal text to find."},
-						"path": {"type": "string", "description": "Root directory to search. Defaults to res://."},
+						"query": {"type": "string", "maxLength": 256, "description": "Literal text to find."},
+						"path": {"type": "string", "description": "Directory or exact saved file to search. Defaults to res://."},
 						"file_glob": {"type": "string", "description": "Filename filter such as *.gd or *.tscn. Defaults to *."},
 						"case_sensitive": {"type": "boolean", "description": "Whether matching respects case. Defaults to false."},
-						"max_results": {"type": "integer", "description": "Maximum matches to return, up to 200."}
+						"max_results": {"type": "integer", "minimum": 1, "maximum": 200, "description": "Maximum matches to return, up to 200."}
 					},
 					"required": ["query"]
 				}
@@ -368,9 +389,18 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			}
 		})
 	if include_edit_tools:
+		definitions.append({"type": "function", "function": {
+			"name": "propose_sprite_texture_change",
+			"description": "Proposes one reviewed texture assignment to a local native Sprite2D in a saved closed non-inherited scene. Read the scene for base_hash; choose an existing project PNG/JPEG/WebP. Text-only scene editing and native image validation never load scene scripts. Exact Apply is required, including under Auto apply.",
+			"parameters": {"type": "object", "additionalProperties": false, "required": ["base_hash", "scene_path", "node_path", "texture_path"], "properties": {
+				"base_hash": {"type": "string", "maxLength": 64}, "scene_path": {"type": "string", "maxLength": 512},
+				"node_path": {"type": "string", "maxLength": 512, "description": "Canonical saved path such as ./Player/Sprite."},
+				"texture_path": {"type": "string", "maxLength": 512}
+			}}
+		}})
 		for operation in [
-			["run_current_scene", "Starts the currently edited saved scene in one bounded nonblocking Orca-owned Godot process. All open scripts/scenes must be saved. Optional verification criteria are fixed before launch."],
-			["run_main_scene", "Starts the configured saved main scene in one bounded nonblocking Orca-owned Godot process. All open scripts/scenes must be saved. Optional verification criteria are fixed before launch."]
+			["run_current_scene", "Starts the saved current scene in one bounded Orca-owned process; all open files must be saved. After runtime edits, omitted verification defaults to clean startup; explicit {} stays unverified. Criteria are fixed before launch."],
+			["run_main_scene", "Starts the saved main scene in one bounded Orca-owned process; all open files must be saved. After runtime edits, omitted verification defaults to clean startup; explicit {} stays unverified. Criteria are fixed before launch."]
 		]:
 			definitions.append({
 				"type": "function",
@@ -402,7 +432,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 									"root_type": {"type": "string", "enum": SceneProposal.ALLOWED_ROOT_TYPES},
 									"root_name": {"type": "string", "minLength": 1, "maxLength": SceneProposal.MAX_ROOT_NAME_CHARS},
 									"parent_path": {"type": "string", "description": "Saved SceneState path such as '.' or './Player'."},
-									"node_type": {"type": "string", "enum": SceneProposal.ALLOWED_ROOT_TYPES},
+									"node_type": {"type": "string", "enum": SceneProposal.ALLOWED_CHILD_TYPES},
 									"node_name": {"type": "string", "minLength": 1, "maxLength": SceneProposal.MAX_ROOT_NAME_CHARS},
 									"node_path": {"type": "string"},
 									"property_name": {"type": "string"},
@@ -538,6 +568,9 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 
 static func execute_tool(tool_name: String, arguments: Dictionary, game_process_service = null) -> Dictionary:
 	match tool_name:
+		"find_project_files":
+			var inspected := ProjectFileSearch.inspect(arguments, _validate_path)
+			return _tool_success(inspected["content"], inspected["report"]) if inspected.get("success", false) else _tool_error(str(inspected.get("error", "Filename search failed.")))
 		"list_directory":
 			if not _only_arguments(arguments, ["path", "include_sidecars"]) or typeof(arguments.get("path", "res://")) != TYPE_STRING or (arguments.has("include_sidecars") and typeof(arguments["include_sidecars"]) != TYPE_BOOL):
 				return _tool_error("list_directory accepts string path and optional boolean include_sidecars.")
@@ -546,6 +579,11 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 			var filepath = arguments.get("filepath", "")
 			return _read_file(filepath, int(arguments.get("start_line", 1)), int(arguments.get("end_line", 0)))
 		"search_files":
+			if not _only_arguments(arguments, ["query", "path", "file_glob", "case_sensitive", "max_results"]) or typeof(arguments.get("query")) != TYPE_STRING or typeof(arguments.get("path", "res://")) != TYPE_STRING or typeof(arguments.get("file_glob", "*")) != TYPE_STRING or typeof(arguments.get("case_sensitive", false)) != TYPE_BOOL:
+				return _tool_error("search_files accepts literal query, path, filename filter, case_sensitive and max_results only.")
+			var limit = arguments.get("max_results", MAX_SEARCH_RESULTS)
+			if typeof(limit) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(limit)) or float(limit) != floorf(float(limit)) or int(limit) < 1 or int(limit) > MAX_SEARCH_RESULTS:
+				return _tool_error("max_results must be an integer from 1 to 200.")
 			return _search_files(
 				str(arguments.get("query", "")),
 				str(arguments.get("path", "res://")),
@@ -679,8 +717,22 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 				"open_line": 1,
 				"open_column": 1,
 				"body_byte_count": int(skill.get("body_byte_count", 0)),
-				"body_line_count": int(skill.get("body_line_count", 0))
+				"body_line_count": int(skill.get("body_line_count", 0)),
+				"sha256": str(skill.get("sha256", "")), "supporting_files": skill.get("supporting_files", []), "supporting_file_coverage": skill.get("supporting_file_coverage", {})
 			})
+		"read_project_skill_file":
+			if not _only_arguments(arguments, ["name", "relative_path", "start_line", "end_line", "expected_skill_hash"]) or typeof(arguments.get("name")) != TYPE_STRING or typeof(arguments.get("relative_path")) != TYPE_STRING or typeof(arguments.get("expected_skill_hash", "")) != TYPE_STRING:
+				return _tool_error("Supporting reads require an exact loaded skill and a relative text-file path.")
+			for field in ["start_line", "end_line"]:
+				if arguments.has(field) and (typeof(arguments[field]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(arguments[field])) or float(arguments[field]) != floorf(float(arguments[field])) or int(arguments[field]) < 1):
+					return _tool_error("Supporting-file line ranges must be positive integers.")
+			var loaded := ProjectSkills.load_supporting_file(arguments["name"], arguments["relative_path"], arguments.get("expected_skill_hash", ""), int(arguments.get("start_line", 1)), int(arguments.get("end_line", 0)))
+			if not loaded.get("success", false): return _tool_error(str(loaded.get("error", "Supporting read failed.")))
+			var data := loaded.duplicate(true)
+			data.erase("content")
+			data["open_path"] = data["path"]
+			data["open_line"] = data["start_line"]
+			return _tool_success(loaded["content"], data)
 		"inspect_godot_api":
 			var api_result := GodotApiInspector.inspect(arguments)
 			if not api_result.get("success", false):
@@ -879,6 +931,7 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 	var hash := content.sha256_text()
 	var header := "%s lines %d-%d of %d | SHA-256: %s" % [filepath, start_line, actual_end, total_lines, hash]
 	var result := header + "\n" + "\n".join(output)
+	if actual_end < total_lines: result += "\nMore saved source is available; continue with start_line=%d." % [actual_end + 1]
 	return _tool_success(result, {
 		"filepath": filepath,
 		"start_line": start_line,
@@ -886,67 +939,103 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 		"total_lines": total_lines,
 		"sha256": hash,
 		"truncated": actual_end < total_lines,
+		"next_start_line": actual_end + 1 if actual_end < total_lines else 0,
+		"range_limited": actual_end < mini(total_lines, requested_end),
 		"open_path": filepath,
 		"open_line": start_line
 	})
 
 
 static func _search_files(query: String, path: String, file_glob: String, case_sensitive: bool, max_results: int) -> Dictionary:
-	if query.is_empty():
-		return _tool_error("Search query cannot be empty.")
+	if query.is_empty() or query.length() > 256 or query.to_utf8_buffer().has(0):
+		return _tool_error("Search query must contain 1-256 characters without NUL bytes.")
+	if file_glob.length() > 128 or file_glob.contains("/") or file_glob.contains("\\") or file_glob.to_utf8_buffer().has(0):
+		return _tool_error("file_glob must be a bounded filename pattern; narrow path for directories.")
 	var validation_error := _validate_path(path, false)
 	if not validation_error.is_empty():
 		return _tool_error(validation_error)
 	path = _canonical_project_path(path)
 	max_results = clampi(max_results, 1, MAX_SEARCH_RESULTS)
 	file_glob = "*" if file_glob.is_empty() else file_glob
-	var directories := [path]
+	var single_file := FileAccess.file_exists(path)
+	if not single_file and not DirAccess.dir_exists_absolute(path): return _tool_error("The search directory or file does not exist.")
+	var directories := [] if single_file else [path]
 	var matches: Array[Dictionary] = []
 	var files_scanned := 0
+	var files_searched := 0
+	var directories_scanned := 0
+	var entries_scanned := 0
+	var skipped := {}
+	var reasons: Array[String] = []
 	var started_at := Time.get_ticks_msec()
-	var truncated := false
+	var deadline := started_at + SEARCH_TIMEOUT_MS
+	if single_file:
+		files_scanned = 1
+		var scanned := _search_text_file(path, query, case_sensitive, matches, max_results, deadline)
+		if scanned.get("searched", false): files_searched += 1
+		if not str(scanned.get("skipped", "")).is_empty(): skipped[scanned["skipped"]] = 1
+		if scanned.get("truncated", false): reasons.append("time_limit")
 	while not directories.is_empty():
-		if files_scanned >= MAX_SEARCH_FILES or Time.get_ticks_msec() - started_at > SEARCH_TIMEOUT_MS:
-			truncated = true
+		if files_scanned >= MAX_SEARCH_FILES or directories_scanned >= MAX_SEARCH_DIRECTORIES or Time.get_ticks_msec() >= deadline:
+			reasons.append("file_limit" if files_scanned >= MAX_SEARCH_FILES else "directory_limit" if directories_scanned >= MAX_SEARCH_DIRECTORIES else "time_limit")
 			break
 		var current_directory: String = directories.pop_back()
+		if not _validate_path(current_directory, false).is_empty():
+			skipped["unsafe_path"] = int(skipped.get("unsafe_path", 0)) + 1
+			continue
 		var dir := DirAccess.open(current_directory)
 		if dir == null:
+			skipped["unreadable_directory"] = int(skipped.get("unreadable_directory", 0)) + 1
 			continue
+		directories_scanned += 1
 		dir.list_dir_begin()
 		var entry := dir.get_next()
 		while not entry.is_empty():
-			if Time.get_ticks_msec() - started_at > SEARCH_TIMEOUT_MS:
-				truncated = true
+			if Time.get_ticks_msec() >= deadline or entries_scanned >= MAX_SEARCH_ENTRIES:
+				reasons.append("time_limit" if Time.get_ticks_msec() >= deadline else "entry_limit")
 				break
-			if entry == "." or entry == "..":
+			entries_scanned += 1
+			if entry in [".", "..", ".godot", ".git", ".orca-update"]:
 				entry = dir.get_next()
 				continue
 			var entry_path := current_directory.path_join(entry)
-			if dir.current_is_dir():
-				if entry != ".godot" and _validate_path(entry_path, false).is_empty():
+			if dir.is_link(entry):
+				skipped["symbolic_link"] = int(skipped.get("symbolic_link", 0)) + 1
+			elif not _validate_path(entry_path, false).is_empty(): pass
+			elif dir.current_is_dir():
+				if directories.size() + directories_scanned < MAX_SEARCH_DIRECTORIES:
 					directories.append(entry_path)
-			elif entry.match(file_glob):
+				elif "directory_limit" not in reasons: reasons.append("directory_limit")
+			elif ProjectFileSearch.matches_pattern(entry, file_glob):
 				files_scanned += 1
-				_search_text_file(entry_path, query, case_sensitive, matches, max_results, started_at + SEARCH_TIMEOUT_MS)
+				var scanned := _search_text_file(entry_path, query, case_sensitive, matches, max_results, deadline)
+				if scanned.get("searched", false): files_searched += 1
+				var omitted := str(scanned.get("skipped", ""))
+				if not omitted.is_empty(): skipped[omitted] = int(skipped.get(omitted, 0)) + 1
+				if scanned.get("truncated", false) and "time_limit" not in reasons: reasons.append("time_limit")
 				if matches.size() >= max_results or files_scanned >= MAX_SEARCH_FILES:
-					truncated = true
+					reasons.append("result_limit" if matches.size() >= max_results else "file_limit")
 					break
 			entry = dir.get_next()
 		dir.list_dir_end()
 		if matches.size() >= max_results:
 			break
-		if truncated:
+		if reasons.any(func(value): return value in ["time_limit", "entry_limit", "file_limit"]):
 			break
+	for omitted in skipped:
+		if omitted != "binary" and (str(omitted) + "_omitted") not in reasons: reasons.append(str(omitted) + "_omitted")
+	if matches.size() >= max_results and "result_limit" not in reasons: reasons.append("result_limit")
+	var truncated := not reasons.is_empty()
 	var rendered := PackedStringArray()
 	for match_data in matches:
 		rendered.append("%s:%d:%d: %s" % [match_data["filepath"], match_data["line"], match_data["column"], match_data["preview"]])
-	var summary := "Found %d match(es) in %d scanned file(s)." % [matches.size(), files_scanned]
+	var summary := "Found %d match(es) in %d searched file(s); %d file(s) considered. Saved text only; unsaved buffers are not searched." % [matches.size(), files_searched, files_scanned]
 	if truncated:
-		summary += " Results were limited."
+		summary += " Incomplete coverage: %s. Narrow path/query/filter; zero matches is not proof of absence." % ", ".join(reasons)
+	if not skipped.is_empty(): summary += " Skipped counts: " + JSON.stringify(skipped) + "."
 	if not rendered.is_empty():
 		summary += "\n" + "\n".join(rendered)
-	var data := {"matches": matches, "files_scanned": files_scanned, "truncated": truncated}
+	var data := {"matches": matches, "files_scanned": files_scanned, "files_searched": files_searched, "directories_scanned": directories_scanned, "entries_scanned": entries_scanned, "skip_counts": skipped, "truncated": truncated, "truncation": {"truncated": truncated, "reasons": reasons}}
 	if not matches.is_empty():
 		data["open_path"] = matches[0]["filepath"]
 		data["open_line"] = matches[0]["line"]
@@ -954,16 +1043,17 @@ static func _search_files(query: String, path: String, file_glob: String, case_s
 	return _tool_success(summary, data)
 
 
-static func _search_text_file(filepath: String, query: String, case_sensitive: bool, matches: Array[Dictionary], max_results: int, deadline: int) -> void:
+static func _search_text_file(filepath: String, query: String, case_sensitive: bool, matches: Array[Dictionary], max_results: int, deadline: int) -> Dictionary:
+	if not _validate_path(filepath, false).is_empty(): return {"skipped": "unsafe_path"}
 	var file := FileAccess.open(filepath, FileAccess.READ)
 	if file == null or file.get_length() > MAX_SEARCH_FILE_BYTES:
 		if file != null:
 			file.close()
-		return
+		return {"skipped": "unreadable" if file == null else "oversized"}
 	var sample := file.get_buffer(mini(file.get_length(), 4096))
 	if 0 in sample:
 		file.close()
-		return
+		return {"skipped": "binary"}
 	file.seek(0)
 	var line_number := 0
 	while not file.eof_reached() and matches.size() < max_results and Time.get_ticks_msec() <= deadline:
@@ -977,7 +1067,9 @@ static func _search_text_file(filepath: String, query: String, case_sensitive: b
 				"column": column + 1,
 				"preview": line.strip_edges().left(240)
 			})
+	var incomplete := not file.eof_reached() and matches.size() < max_results and Time.get_ticks_msec() > deadline
 	file.close()
+	return {"searched": true, "truncated": incomplete}
 
 static func prepare_file_patch(change_id: String, filepath: String, base_hash: String, edits: Array) -> Dictionary:
 	var validation_error := _validate_path(filepath, true)
@@ -1050,6 +1142,12 @@ static func _scene_script_patch_error(filepath: String, old_content: String, new
 
 static func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary) -> Dictionary:
 	match tool_name:
+		"propose_sprite_texture_change":
+			for field in ["scene_path", "texture_path"]:
+				if typeof(arguments.get(field)) != TYPE_STRING: return {"success": false, "error": "Texture proposals require project scene/texture paths."}
+				var error := _validate_path(arguments[field], field == "scene_path")
+				if not error.is_empty(): return {"success": false, "error": error}
+			return SpriteTextureProposal.prepare(change_id, arguments)
 		"propose_scene_changes":
 			for key in arguments:
 				if str(key) not in ["scene_path", "base_hash", "operations"]:
@@ -1170,6 +1268,8 @@ static func revert_reviewed_change(proposal: Dictionary) -> String:
 
 
 static func _apply_scene_change(proposal: Dictionary) -> String:
+	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
+	if proposal.get("scene_validation") == "sprite_texture" and proposal.has("application_strategy"): return "Error: Texture references require a fresh saved-scene review."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Prepare a fresh proposal."
@@ -1194,10 +1294,10 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 		var child_path_error := _validate_path(str(operations[0].get("child_scene_path", "")), false)
 		if not child_path_error.is_empty():
 			return "Error: " + child_path_error
-	var state_error := SceneProposal.validate_current(proposal, false)
+	var state_error: String = validator.validate_current(proposal, false)
 	if not state_error.is_empty():
 		return "Error: " + state_error
-	var candidate_error := SceneProposal.validate_candidate(proposal)
+	var candidate_error: String = validator.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
 	var existed := bool(proposal.get("existed", false))
@@ -1209,7 +1309,7 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 		return write_block
 	proposal["exact_applied_state"] = true
 	var write_warning := _safe_write_warning(write_result)
-	var final_error := SceneProposal.validate_current(proposal, true)
+	var final_error: String = validator.validate_current(proposal, true)
 	if not final_error.is_empty():
 		var current := _read_text_file(filepath)
 		if current.get("success", false) and str(current.get("content", "")).sha256_text() == str(proposal.get("new_hash", "")):
@@ -1226,7 +1326,7 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 					proposal["exact_applied_state"] = false
 			elif DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath)) != OK:
 				rollback_error = "Could not remove the created scene."
-			var rollback_validation := SceneProposal.validate_current(proposal, false) if rollback_error.is_empty() else rollback_error
+			var rollback_validation: String = validator.validate_current(proposal, false) if rollback_error.is_empty() else rollback_error
 			if rollback_validation.is_empty():
 				_scan_filesystem()
 				return "Error: Final scene validation failed and the original disk state was restored: " + final_error
@@ -1242,6 +1342,8 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 
 
 static func _revert_scene_change(proposal: Dictionary) -> String:
+	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
+	if proposal.get("scene_validation") == "sprite_texture" and proposal.has("application_strategy"): return "Error: Texture references require a fresh saved-scene review."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Use Godot's Undo history."
@@ -1259,12 +1361,12 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 		var script_path_error := _validate_path(str(operations[0].get("script_path", "")), false)
 		if not script_path_error.is_empty():
 			return "Error: " + script_path_error
-	var specialized_revert := operations.size() == 1 and str(operations[0].get("operation", "")) in ["instantiate_child_scene", "attach_script", "detach_script"]
-	var candidate_error := SceneProposal.validate_revert_candidate(proposal) if specialized_revert else SceneProposal.validate_candidate(proposal)
+	var specialized_revert: bool = proposal.get("scene_validation") != "sprite_texture" and operations.size() == 1 and str(operations[0].get("operation", "")) in ["instantiate_child_scene", "attach_script", "detach_script"]
+	var candidate_error: String = validator.validate_revert_candidate(proposal) if specialized_revert else validator.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
 	if not specialized_revert:
-		var state_error := SceneProposal.validate_current(proposal, true)
+		var state_error: String = validator.validate_current(proposal, true)
 		if not state_error.is_empty():
 			return "Conflict: " + state_error
 	var existed := bool(proposal.get("existed", false))
@@ -1276,7 +1378,7 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 			_mark_write_recovery(proposal, write_result)
 			return write_block
 		var write_warning := _safe_write_warning(write_result)
-		var final_error := SceneProposal.validate_current(proposal, false)
+		var final_error: String = validator.validate_current(proposal, false)
 		if not final_error.is_empty():
 			var rollback_result := _write_file_safely(filepath, str(proposal.get("new_content", "")), str(proposal.get("old_hash", "")), true)
 			_record_write_cleanup(proposal, rollback_result)

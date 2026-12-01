@@ -194,6 +194,8 @@ func _group_title() -> String:
 				title = "List directory" if count == 1 else "List directories"
 			"search_files":
 				title = "Search project"
+			"find_project_files":
+				title = "Find project files"
 			"inspect_scene":
 				title = "Inspect scene" if count == 1 else "Inspect scenes"
 			"inspect_editor_scene":
@@ -204,6 +206,8 @@ func _group_title() -> String:
 				title = "Inspect animation"
 			"read_project_skill":
 				title = "Read project skill" if count == 1 else "Read project skills"
+			"read_project_skill_file":
+				title = "Read skill supporting file"
 			"inspect_godot_api":
 				title = "Inspect Godot API"
 			"read_gdscript_function":
@@ -224,6 +228,7 @@ func _group_title() -> String:
 
 
 func _target_from_arguments(arguments: Dictionary) -> String:
+	if arguments.has("pattern"): return str(arguments["pattern"])
 	if arguments.has("symbol"):
 		return str(arguments["symbol"])
 	if arguments.has("class_name"):

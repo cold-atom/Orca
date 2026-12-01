@@ -78,6 +78,45 @@ msgstr "Desactivado"
 msgid "BLENDER ASSET STUDIO"
 msgstr "ESTUDIO DE RECURSOS BLENDER"
 
+msgid "Startup check"
+msgstr "Comprobación de inicio"
+
+msgid "Final startup check"
+msgstr "Comprobación final de inicio"
+
+msgid "Not tested"
+msgstr "Sin probar"
+
+msgid "Inconclusive"
+msgstr "No concluyente"
+
+msgid "Skipped"
+msgstr "Omitido"
+
+msgid "Startup only; gameplay is not verified."
+msgstr "Solo se comprueba el inicio; no se verifica la jugabilidad."
+
+msgid "Historical result; current saved version is not verified."
+msgstr "Resultado histórico; la versión guardada actual no está verificada."
+
+msgid "After runtime-affecting Work edits, check the latest saved game version once before finishing. Unsaved work is never saved automatically. Startup checks do not verify gameplay. Changes apply to the next turn."
+msgstr "Tras cambios en modo Trabajo que afecten a la ejecución, comprueba una vez la última versión guardada antes de terminar. Nunca se guarda automáticamente el trabajo pendiente. La comprobación de inicio no verifica la jugabilidad. Los cambios se aplican en el siguiente turno."
+
+msgid "Assign Sprite2D Texture"
+msgstr "Asignar textura a Sprite2D"
+
+msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
+msgstr "Destino   %s\nNodo      %s\nAnterior  %s\nTextura   %s\nTamaño    %s × %s\n\nCambia una sola referencia de textura guardada. No se cargan ni ejecutan scripts de escena ni recursos ajenos."
+
+msgid "Find project files"
+msgstr "Buscar archivos del proyecto"
+
+msgid "Read skill supporting file"
+msgstr "Leer archivo de referencia de habilidad"
+
+msgid "Prepare Sprite2D texture change"
+msgstr "Preparar cambio de textura de Sprite2D"
+
 msgid "Include Blender workspace operations"
 msgstr "Incluir operaciones del espacio de Blender"
 

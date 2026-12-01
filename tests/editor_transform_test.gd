@@ -13,6 +13,7 @@ const COIN := "res://tests/fixtures/editor_transform_coin.tscn"
 var failures: Array[String] = []
 var view
 var client
+var previous_startup_check := true
 
 class StopAfterTransform extends RefCounted:
 	var controller
@@ -37,6 +38,10 @@ func _run() -> void:
 	for frame in 60: await process_frame
 	while EditorInterface.get_resource_filesystem().is_scanning(): await process_frame
 	var settings := EditorInterface.get_editor_settings()
+	# This fixture verifies native Undo/save provenance, including deliberately
+	# unverified save receipts; game execution has its own normal-editor case.
+	previous_startup_check = Config.final_startup_check_enabled()
+	Config.set_final_startup_check_enabled(false)
 	settings.set_setting(Config.SETTING_PROVIDER, "openai")
 	settings.set_setting("orca/providers/openai/api_key", "synthetic-not-a-real-key")
 	settings.set_setting("orca/providers/openai/model", "gpt-4o-mini")
@@ -131,6 +136,7 @@ func _run() -> void:
 	if view != null: view.queue_free()
 	await _settle()
 	for failure in failures: print("FAIL: ", failure)
+	Config.set_final_startup_check_enabled(previous_startup_check)
 	print("editor_transform_test: PASS" if failures.is_empty() else "editor_transform_test: FAIL")
 	quit(0 if failures.is_empty() else 1)
 

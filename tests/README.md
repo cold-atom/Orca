@@ -6,6 +6,28 @@ restores owner credentials nor sends update checks/background component download
 
 ## Normal-editor fixture runner
 
+### Project workflow improvements (unreleased)
+
+```bash
+"$GODOT_BIN" --headless --path . --script res://tests/startup_verification_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/project_exploration_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/practical_authoring_test.gd
+python3 tests/run_editor_test.py startup_verification_editor_test.gd
+python3 tests/run_editor_test.py practical_authoring_editor_test.gd
+python3 tests/run_editor_test.py startup_verification_editor_test.gd --graphical
+python3 tests/run_editor_test.py practical_authoring_editor_test.gd --graphical
+```
+
+Use the startup suppressions and disposable XDG/project state below for component
+cases. The permanent editor runner provides that isolation. Tests cover no-run
+completion, fresh evidence reuse, late mutation/source/image invalidation, Plan and
+action caps, actual runtime errors and approved fixes, native child serialization,
+texture Apply/Reject/Revert, skill/path confinement, checked filename navigation,
+real Godot texture loading and five-language narrow cards. The two new normal-editor
+cases passed headlessly and on Linux X11/OpenGL. Legacy native transform/save fixtures
+explicitly disable automatic startup checks to isolate their unverified-save/Undo
+contracts. No paid inference or owner credentials are used.
+
 ### Dedicated Qwen and Anthropic providers (unreleased)
 
 ```bash

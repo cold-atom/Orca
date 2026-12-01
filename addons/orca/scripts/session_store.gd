@@ -280,6 +280,14 @@ func _sanitize_event(raw) -> Dictionary:
 		"timestamp": float(raw.get("timestamp", Time.get_unix_time_from_system()))
 	}
 	match event_type:
+		"startup_check":
+			var status := str(raw.get("status", "blocked"))
+			event["status"] = status if status in preload("res://addons/orca/scripts/startup_verification.gd").STATUSES else "inconclusive"
+			event["reason"] = _bounded_text(str(raw.get("reason", "")), 512)
+			event["scene_path"] = _bounded_text(str(raw.get("scene_path", "")), 512)
+			event["changed_file_count"] = clampi(int(raw.get("changed_file_count", 0)), 0, 32)
+			event["scope"] = "startup_only"
+			return event
 		"message":
 			event["sender"] = _bounded_text(str(raw.get("sender", "")), 40)
 			event["text"] = _bounded_text(str(raw.get("text", "")), MAX_MESSAGE_CHARS)
@@ -306,6 +314,8 @@ func _sanitize_event(raw) -> Dictionary:
 			if event["name"] in ["inspect_mcp", "blender_workspace", "blender_session"]:
 				event["summary"] = ("Live Blender operation completed." if event["outcome"] == "completed" else "Live Blender operation did not complete.") if event["name"] == "blender_session" else "MCP inspection completed." if event["outcome"] == "completed" else "MCP inspection did not complete."
 				return event
+			if event["name"] == "verify_game_run" and raw.get("verification_status") in ["passed", "failed", "pending", "inconclusive", "unverified"]:
+				event["verification_status"] = raw["verification_status"]
 			event["open_path"] = _bounded_text(str(raw.get("open_path", "")), 512)
 			event["open_line"] = maxi(1, int(raw.get("open_line", 1)))
 			event["open_column"] = maxi(1, int(raw.get("open_column", 1)))
@@ -364,9 +374,10 @@ func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
 		return result
 	if tool_name == "request_work_mode":
 		return result
-	if tool_name == "read_project_skill":
+	if tool_name in ["read_project_skill", "read_project_skill_file"]:
 		if typeof(raw.get("name")) == TYPE_STRING:
 			result["name"] = _bounded_text(str(raw["name"]), 128)
+		if tool_name == "read_project_skill_file" and typeof(raw.get("relative_path")) == TYPE_STRING: result["relative_path"] = _bounded_text(str(raw["relative_path"]), 256)
 		return result
 	if tool_name == "inspect_godot_api":
 		for key in ["class_name", "member_name"]:
@@ -403,7 +414,7 @@ func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
 		if typeof(raw.get("scope")) == TYPE_STRING and raw["scope"] in ["scene", "node", "subtree"]: result["scope"] = raw["scope"]
 		if typeof(raw.get("max_depth")) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(raw["max_depth"])) and float(raw["max_depth"]) == floorf(float(raw["max_depth"])): result["max_depth"] = int(clampf(float(raw["max_depth"]), 0, 16))
 	if tool_name == "list_directory" and typeof(raw.get("include_sidecars")) == TYPE_BOOL: result["include_sidecars"] = raw["include_sidecars"]
-	var keys := ["filepath", "path", "scene_path", "setting_path", "query", "file_glob", "start_line", "end_line", "case_sensitive", "max_results", "include_properties", "max_nodes", "max_properties_per_node"]
+	var keys := ["filepath", "path", "scene_path", "setting_path", "query", "pattern", "file_glob", "start_line", "end_line", "case_sensitive", "max_results", "include_properties", "max_nodes", "max_properties_per_node"]
 	for key in keys:
 		if not raw.has(key):
 			continue

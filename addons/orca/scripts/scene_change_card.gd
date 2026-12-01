@@ -98,6 +98,9 @@ func configure(proposal: Dictionary) -> void:
 	if details != null:
 		var target := str(proposal.get("filepath", ""))
 		match str(summary.get("operation", "create_scene")):
+			"assign_sprite_texture":
+				_title_label.text = "Assign Sprite2D Texture"
+				Localization.bind(details, &"text", "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed.", [target, str(summary.get("node_path", "")), str(summary.get("before_texture", "")), str(summary.get("texture_path", "")), str(summary.get("width", "")), str(summary.get("height", ""))])
 			"attach_script", "detach_script":
 				var attaching := str(summary.get("operation", "")) == "attach_script"
 				_title_label.text = ("Authorize Script Attach" if attaching else "Authorize Script Detach") if trust_review else ("Attach Scene Script" if attaching else "Detach Scene Script")

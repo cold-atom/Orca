@@ -53,6 +53,10 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		"undone_editor": ["Undone", "Undone in editor."],
 		"reverted_editor": ["Save pending", "Reverted in editor; save the scene before running."],
 		"editor_changed": ["Changed", "Editor state changed."],
+		"startup_pending": ["Not tested", ""], "startup_running": ["Running", ""],
+		"startup_passed": ["Passed", ""], "startup_failed": ["Failed", ""],
+		"startup_inconclusive": ["Inconclusive", ""], "startup_blocked": ["Blocked", ""],
+		"startup_skipped": ["Skipped", ""], "startup_cancelled": ["Cancelled", ""],
 	}
 	var caption: Array = captions.get(outcome, [outcome.replace("_", " ").capitalize(), ""])
 	Localization.bind(label, &"text", str(caption[0]))
@@ -67,13 +71,13 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		tooltip.append(["\n%s", [message]]) # Original receipt/evidence stays untranslated.
 	Localization.bind_parts(label, &"tooltip_text", tooltip)
 	var color := Color(0.67, 0.7, 0.76)
-	if outcome in ["running", "applying", "review"]:
+	if outcome in ["running", "applying", "review", "startup_running"]:
 		color = Color(0.55, 0.72, 0.95)
-	elif outcome in ["completed", "applied", "saved_editor"]:
+	elif outcome in ["completed", "applied", "saved_editor", "startup_passed"]:
 		color = Color(0.45, 0.82, 0.55)
-	elif outcome in ["failed", "revert_failed", "recovery_conflict", "editor_changed"]:
+	elif outcome in ["failed", "revert_failed", "recovery_conflict", "editor_changed", "startup_failed"]:
 		color = Color(0.95, 0.4, 0.4)
-	elif outcome in ["trust_review", "applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required", "applied_editor", "save_observed_editor", "reverted_editor", "interrupted"]:
+	elif outcome in ["trust_review", "applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required", "applied_editor", "save_observed_editor", "reverted_editor", "interrupted", "startup_blocked", "startup_inconclusive", "startup_pending", "startup_skipped"]:
 		color = Color(0.87, 0.7, 0.4)
 	_style_badge(label, color)
 	label.get_parent().queue_sort()
