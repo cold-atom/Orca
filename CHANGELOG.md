@@ -10,10 +10,14 @@ All notable changes to Orca are documented in this file.
 - Bounded filename-pattern discovery, exact-file text search, skipped/incomplete coverage reporting and explicit read-range continuation.
 - Explicit supporting-file reads for loaded project skills, with relative-path confinement and no execution/edit authority.
 - More reviewed native child-node types and text-only Sprite2D texture assignment with exact scene/image checks and Revert.
+- Reviewed native child additions in scenes that already use Sprite2D images.
+- Automatic completion verification skips bounded, validated comment-only script edits; failed agent-requested and final startup tests share the approved repair/retest workflow.
 - Matching additive Cloud schemas/capability gates, localized UI and component/editor regressions. Backend rollout/catalog refresh remains required.
 
 ### Fixed
 
+- A clean menu startup no longer counts for a separate player script. Checks use the relevant saved scene, reject undone editor changes, and reuse a valid run when optional verification fields were omitted.
+- The **Final startup check** setting now wraps in narrow docks at larger translated font sizes.
 - [#12](https://github.com/cold-atom/Orca/issues/12): Bounded Finder `.DS_Store` files, empty `.localized` markers and validated metadata-only AppleDouble sidecars no longer block addon verification. Metadata stays with the retained addon through installation and rollback; local changes, unknown files, symlinks and resource-fork content remain protected.
 - [#13](https://github.com/cold-atom/Orca/issues/13): After an update, Orca waits for Godot to import its icons and logo before opening the chat UI. If an asset cannot be imported, the dock names it and retries after repair instead of opening blank.
 

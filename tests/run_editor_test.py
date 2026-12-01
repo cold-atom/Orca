@@ -18,7 +18,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
     "practical_authoring_editor_test.gd": ["startup_verification_editor_test.gd"],
-    "startup_verification_editor_test.gd": ["fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn"],
+    "startup_verification_editor_test.gd": ["fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "provider_settings_editor_test.gd": [],
     "provider_adapter_editor_test.gd": [],
     "blender_session_editor_test.gd": ["auto_apply_test.gd", "blender_live_fixture.py", "blender_live_server.py", "fixtures/blender_workspace_scene.tscn"],

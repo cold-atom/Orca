@@ -81,6 +81,12 @@ msgstr "ESTUDIO DE RECURSOS BLENDER"
 msgid "Startup check"
 msgstr "Comprobación de inicio"
 
+msgid "\nExisting images: %s"
+msgstr "\nImágenes existentes: %s"
+
+msgid "Validated the native hierarchy and existing Sprite2D images separately. Only the new child is appended to the saved scene."
+msgstr "Se validaron por separado la jerarquía nativa y las imágenes de Sprite2D existentes. Solo se añade el nuevo nodo hijo a la escena guardada."
+
 msgid "Final startup check"
 msgstr "Comprobación final de inicio"
 

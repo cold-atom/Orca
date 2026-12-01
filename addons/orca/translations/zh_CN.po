@@ -9,6 +9,12 @@ msgstr ""
 msgid "Startup check"
 msgstr "启动检查"
 
+msgid "\nExisting images: %s"
+msgstr "\n现有图像：%s"
+
+msgid "Validated the native hierarchy and existing Sprite2D images separately. Only the new child is appended to the saved scene."
+msgstr "已分别验证原生节点层级和现有的 Sprite2D 图像。仅向已保存的场景追加新子节点。"
+
 msgid "Final startup check"
 msgstr "任务结束时检查启动"
 

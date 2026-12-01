@@ -6,6 +6,7 @@ const ResponseAttribution = preload("res://addons/orca/scripts/response_attribut
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
 const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_transform_transaction.gd")
+const EditorSceneTransaction = preload("res://addons/orca/scripts/editor_scene_transaction.gd")
 const StartupVerification = preload("res://addons/orca/scripts/startup_verification.gd")
 
 signal message_received(turn_id: int, role: String, content: String, attribution: Dictionary)
@@ -526,6 +527,7 @@ func inspect_script_change(change_id: String) -> void:
 	edit_resolved.emit(change_id, proposal["status"], message)
 
 func _ready() -> void:
+	_startup_check.editor_save_matches = _startup_editor_save_matches
 	api_client = preload("res://addons/orca/scripts/api_client.gd").new()
 	# The streaming client awaits process frames, so it must be in the active scene tree.
 	add_child(api_client)
@@ -743,6 +745,7 @@ func _add_turn_context() -> void:
 	# Capture once before the initial request. Follow-ups, Plan-to-Work and
 	# no-tools finalization retain this private context; turn cleanup removes it.
 	sections.append(preload("res://addons/orca/scripts/localization.gd").response_instruction(_turn_ui_language))
+	if _startup_check.explicitly_forbids_run(): sections.append("No game launches in this turn. Report runtime work as not tested.")
 	if _mode == AgentMode.BUILD and _turn_allows_blender() and not _turn_blender_snapshot.is_empty():
 		sections.append(blender_service.context())
 	if _mode == AgentMode.BUILD and _turn_allows_mcp():
@@ -1631,6 +1634,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 
 	_executing_tool_call = true
 	var execution_arguments := arguments
+	var launch_contract := {}
 	if function_name in ["run_current_scene", "run_main_scene"] and not arguments.has("verification") and _startup_check.has_changes() and _startup_check.enabled() and not _baseline_criteria_initialized:
 		execution_arguments = arguments.duplicate(true)
 		execution_arguments["verification"] = StartupVerification.DEFAULT_CRITERIA.duplicate(true)
@@ -1645,13 +1649,16 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		elif _run_attempts >= MAX_RUN_ATTEMPTS_PER_TURN:
 			result = "Error: Orca reached the limit of %d game runs in this user turn. Start a new turn before running again." % MAX_RUN_ATTEMPTS_PER_TURN
 			outcome = "failed"
+		elif typeof(execution_arguments.get("verification", {})) != TYPE_DICTIONARY:
+			result = "Error: verification must be an object."
+			outcome = "failed"
 		elif game_process_service != null and game_process_service.has_method("criteria_id_for"):
-			var criteria_result: Dictionary = game_process_service.criteria_id_for(execution_arguments.get("verification", {}))
-			if not criteria_result.get("success", false):
-				result = "Error: " + str(criteria_result.get("error", "Invalid verification criteria."))
+			launch_contract = game_process_service.criteria_id_for(execution_arguments.get("verification", {}))
+			if not launch_contract.get("success", false):
+				result = "Error: " + str(launch_contract.get("error", "Invalid verification criteria."))
 				outcome = "failed"
 			else:
-				var requested_criteria := str(criteria_result.get("criteria_id", ""))
+				var requested_criteria := str(launch_contract.get("criteria_id", ""))
 				if _baseline_criteria_initialized and requested_criteria != _baseline_criteria_id:
 					result = "Error: A rerun in this turn must preserve the original verification criteria instead of moving the goalposts."
 					outcome = "failed"
@@ -1722,7 +1729,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 			_executing_tool_call = false
 			return _cancelled_tool_result(call_id, function_name, arguments)
-		var proposal: Dictionary = tools_script.prepare_reviewed_change(function_name, call_id, arguments)
+		var proposal: Dictionary = tools_script.prepare_reviewed_change(function_name, call_id, arguments, _turn_allows_scene_authoring())
 		if not proposal.get("success", false):
 			result = "Error: " + str(proposal.get("error", "Could not prepare the reviewed change."))
 			var diagnostics: Array = proposal.get("diagnostics", [])
@@ -1775,7 +1782,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 			execution_arguments = arguments.duplicate(true)
 			execution_arguments["include_sidecars"] = true
 		var run_binding := {}
-		if function_name in ["run_current_scene", "run_main_scene"]:
+		if function_name in ["run_current_scene", "run_main_scene"] and _startup_check.has_changes() and _startup_check.enabled():
 			var target := _startup_target(function_name)
 			run_binding = _capture_startup_binding(str(target.get("scene_path", "")))
 		execution = tools_script.execute_tool(function_name, execution_arguments, game_process_service)
@@ -1790,18 +1797,19 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 			_run_attempts += 1
 			var run_data: Dictionary = execution.get("data", {})
 			var launched_run_id := int(run_data.get("run_id", 0))
+			var criteria_id := str(run_data.get("criteria_id", ""))
+			var normalized: Dictionary = launch_contract.get("verification", {}) if launch_contract.get("criteria_id") == criteria_id else {}
 			if launched_run_id > 0:
 				_turn_run_ids[launched_run_id] = true
-				_startup_run_bindings[launched_run_id] = {"binding": run_binding, "criteria": execution_arguments.get("verification", {}).duplicate(true)}
-			var criteria_id := str(run_data.get("criteria_id", ""))
+				_startup_run_bindings[launched_run_id] = {"binding": run_binding, "criteria": normalized.duplicate(true)}
 			if not _baseline_criteria_initialized:
 				_baseline_criteria_id = criteria_id
 				_baseline_criteria_initialized = true
-				_baseline_verification = execution_arguments.get("verification", {}).duplicate(true)
+				_baseline_verification = normalized.duplicate(true)
 			_pending_run_observation = {"run_id": int(run_data.get("run_id", 0)), "sequence": int(run_data.get("sequence", 0))}
 		elif function_name == "stop_game" and execution.get("success", false):
 			_pending_run_observation.clear()
-		elif function_name == "verify_game_run" and execution.get("success", false) and _startup_check.has_changes():
+		elif function_name == "verify_game_run" and execution.get("success", false) and _startup_check.has_changes() and _startup_check.enabled():
 			var stored: Dictionary = _startup_run_bindings.get(int(arguments.get("run_id", 0)), {})
 			var verdict: Dictionary = execution.get("data", {}).duplicate(true)
 			verdict["criteria"] = stored.get("criteria", {})
@@ -1809,6 +1817,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 				_startup_check.accept(stored.get("binding", {}), verdict, _startup_validate_path)
 			else:
 				_startup_check.set_disposition("blocked", "Unsaved editor changes are not covered by this saved-source run.")
+			if _startup_check.status == "blocked":
+				result += "\n" + _startup_check.summary()
+				execution["content"] = result
 			_publish_startup_check()
 		if function_name == "update_tasks" and execution.get("success", false):
 			_tasks.assign(TaskUtils.sanitize_tasks(execution.get("data", {}).get("tasks", [])))
@@ -1839,6 +1850,12 @@ func _startup_editor_dirty() -> bool:
 	return Engine.is_editor_hint() and (not EditorInterface.get_script_editor().get_unsaved_files().is_empty() or not EditorInterface.get_unsaved_scenes().is_empty())
 
 
+func _startup_editor_save_matches(path: String, change_id: String, content: String) -> bool:
+	var proposal: Dictionary = _proposals.get(change_id, {})
+	var transaction = proposal.get("_editor_transaction")
+	return transaction is EditorSceneTransaction and proposal.get("_origin_turn_id") == _active_turn_id and proposal.get("filepath") == path and transaction.matches_saved_startup(content, _editor_save_receipts.get(path, {}))
+
+
 func _startup_target(operation: String = "") -> Dictionary:
 	var current := ""
 	if Engine.is_editor_hint():
@@ -1857,22 +1874,35 @@ func _publish_startup_check() -> void:
 		startup_check_updated.emit(_active_turn_id, _startup_check.snapshot())
 
 
+func _accept_startup_snapshot(snapshot: Dictionary) -> void:
+	if not _startup_check.has_changes() or not _startup_check.enabled() or _startup_editor_dirty(): return
+	if snapshot.get("state") not in ["running", "exited"] and not (snapshot.get("state") == "stopped" and snapshot.get("startup_passed_before_stop") == true): return
+	if snapshot.get("verification_status") not in ["passed", "failed", "inconclusive"]: return
+	var id := int(snapshot.get("run_id", 0))
+	var stored: Dictionary = _startup_run_bindings.get(id, {})
+	if stored.is_empty(): return
+	var binding: Dictionary = stored["binding"]
+	if binding.get("revision") == _startup_check.revision:
+		_startup_check.accept(binding, {"status": snapshot["verification_status"], "scene_path": snapshot.get("scene_path", ""), "run_id": id, "criteria": stored["criteria"]}, _startup_validate_path)
+
+
 func _complete_startup_check(turn_id: int) -> bool:
 	if not _startup_check.has_changes(): return false
 	# Reuse a model-requested run's already-evaluated native snapshot. This is a
 	# read, not another launch, and still requires exact current source/scene.
-	if _startup_check.enabled() and game_process_service != null and not _startup_editor_dirty() and not _startup_check.has_fresh_result(_startup_validate_path):
-		var observed: Dictionary = game_process_service.get_snapshot()
-		var stored: Dictionary = _startup_run_bindings.get(int(observed.get("run_id", 0)), {})
-		if not stored.is_empty() and str(observed.get("verification_status", "")) in ["passed", "failed", "inconclusive"]:
-			_startup_check.accept(stored.get("binding", {}), {"status": observed["verification_status"], "scene_path": observed.get("scene_path", ""), "run_id": observed.get("run_id", 0), "criteria": stored.get("criteria", {})}, _startup_validate_path)
+	var fresh := false
+	if _mode == AgentMode.BUILD and _turn_allows_tools() and _startup_check.enabled() and not _startup_editor_dirty():
+		fresh = _startup_check.has_fresh_result(_startup_validate_path)
+		if not fresh and game_process_service != null:
+			_accept_startup_snapshot(game_process_service.get_snapshot())
+			fresh = _startup_check.has_fresh_result(_startup_validate_path)
 	if not _startup_check.enabled():
 		_startup_check.set_disposition("skipped", "Execution was disabled for this turn.")
 	elif _mode != AgentMode.BUILD or not _turn_allows_tools():
 		_startup_check.set_disposition("blocked", "Startup testing requires an authorized Work turn.")
 	elif _startup_editor_dirty():
 		_startup_check.set_disposition("blocked", "Save open scripts and scenes before testing; Orca did not save your work.")
-	elif _startup_check.has_fresh_result(_startup_validate_path):
+	elif fresh:
 		# Reuse the measured startup interval, but retain subsequently observed
 		# errors/abnormal exit before claiming completion. No redundant launch.
 		if game_process_service != null:
@@ -1880,6 +1910,8 @@ func _complete_startup_check(turn_id: int) -> bool:
 			if int(latest.get("run_id", 0)) == _startup_check.evidence_run_id():
 				if (latest.get("state") == "exited" and latest.get("exit_code") != 0) or Array(latest.get("diagnostics", [])).any(func(item): return typeof(item) == TYPE_DICTIONARY and item.get("severity", "error") == "error"):
 					_startup_check.set_disposition("failed", "Runtime errors or an abnormal exit were observed after the startup checkpoint.")
+				elif _startup_check.status == "passed" and latest.get("verification_status") in ["failed", "inconclusive"]:
+					_accept_startup_snapshot(latest)
 	elif _loop_final_request or _tool_rounds >= MAX_TOOL_ROUNDS or _tool_calls_admitted > MAX_TOOL_CALLS_PER_TURN - 3 or _run_attempts >= MAX_RUN_ATTEMPTS_PER_TURN:
 		_startup_check.set_disposition("blocked", "The turn's testing/action budget is exhausted.")
 	elif game_process_service == null:
@@ -1891,6 +1923,13 @@ func _complete_startup_check(turn_id: int) -> bool:
 		else:
 			var target := _startup_target()
 			var binding := _capture_startup_binding(str(target["scene_path"]))
+			if binding.get("uncovered", false):
+				var other := _startup_target("run_current_scene" if target["operation"] == "run_main_scene" else "run_main_scene")
+				if not str(other["scene_path"]).is_empty() and other["scene_path"] != target["scene_path"]:
+					var alternative := _capture_startup_binding(other["scene_path"])
+					if alternative.get("success", false):
+						target = other
+						binding = alternative
 			if not binding.get("success", false):
 				_startup_check.set_disposition("blocked", str(binding.get("error", "Saved source could not be bound.")))
 			else:
@@ -1904,6 +1943,11 @@ func _complete_startup_check(turn_id: int) -> bool:
 				_publish_startup_check()
 				if not _owns_turn(turn_id) or _cancel_requested:
 					_executing_tool_call = false
+					return false
+				if _startup_target(target["operation"])["scene_path"] != target["scene_path"] or _startup_editor_dirty() or not _startup_check.is_fresh(binding, _startup_validate_path):
+					_executing_tool_call = false
+					_startup_check.set_disposition("blocked", "The saved change or launch target changed before dispatch.")
+					_publish_startup_check()
 					return false
 				var launched: Dictionary = game_process_service.start_main_scene(criteria) if target["operation"] == "run_main_scene" else game_process_service.start_current_scene(criteria)
 				if not launched.get("success", false):
@@ -1925,15 +1969,16 @@ func _complete_startup_check(turn_id: int) -> bool:
 					_cleanup_startup_run()
 					if _cancel_requested:
 						_startup_check.set_disposition("cancelled", "The final startup check was cancelled.")
-					elif _owns_turn(turn_id) and _startup_check.status == "failed" and _startup_failure_revision != _startup_check.revision and _tool_rounds < MAX_TOOL_ROUNDS and _tool_calls_admitted < MAX_TOOL_CALLS_PER_TURN:
-						_startup_failure_revision = _startup_check.revision
-						_set_startup_failure_context(assessment.get("snapshot", {}))
-						_executing_tool_call = false
-						startup_check_updated.emit(turn_id, _startup_check.snapshot().merged({"assessment_pending": true}))
-						return true # One new assessment request; no replay or automatic fix.
 				_executing_tool_call = false
 	if _startup_check.status == "passed" and (_startup_editor_dirty() or not _startup_check.has_fresh_result(_startup_validate_path)):
 		_startup_check.set_disposition("blocked", "Source/editor state changed after the check; the latest version is not verified.")
+	# Every actual failed startup gets the same bounded repair opportunity,
+	# including reused model-requested runs and errors observed during cleanup.
+	if _owns_turn(turn_id) and not _cancel_requested and not _loop_final_request and _mode == AgentMode.BUILD and _turn_allows_tools() and _startup_check.enabled() and _startup_check.status == "failed" and _startup_failure_revision != _startup_check.revision and _tool_rounds < MAX_TOOL_ROUNDS and _tool_calls_admitted < MAX_TOOL_CALLS_PER_TURN and _run_attempts < MAX_RUN_ATTEMPTS_PER_TURN:
+		_startup_failure_revision = _startup_check.revision
+		_set_startup_failure_context(game_process_service.get_snapshot())
+		startup_check_updated.emit(turn_id, _startup_check.snapshot().merged({"assessment_pending": true}))
+		return true # A fresh request, never replay or an automatically authorized fix.
 	_publish_startup_check()
 	return false
 
@@ -1960,6 +2005,9 @@ func _cleanup_startup_run() -> void:
 		if not stopped.get("success", false):
 			_startup_check.set_disposition("inconclusive", "The startup test process could not be stopped; check the retained game run.")
 		else:
+			var final: Dictionary = stopped.get("data", {})
+			if final.get("startup_passed_before_stop") == true and final.get("verification_status") in ["failed", "inconclusive"]:
+				_startup_check.set_disposition(final["verification_status"], "Final process output changed the measured startup result.")
 			for diagnostic in stopped.get("data", {}).get("diagnostics", []):
 				if diagnostic.get("severity", "error") == "error":
 					_startup_check.set_disposition("failed", "Runtime errors were observed during test cleanup.")
@@ -1998,6 +2046,8 @@ func _begin_bounded_run_observation() -> bool:
 	var generation := _observation_generation
 	var run_id := int(_pending_run_observation.get("run_id", 0))
 	var initial_sequence := int(_pending_run_observation.get("sequence", 0))
+	var stored: Dictionary = _startup_run_bindings.get(run_id, {})
+	var await_startup: bool = stored.get("binding", {}).get("success", false) and stored.get("criteria", {}).get("kind") == "clean_startup" and stored["criteria"].get("require_no_runtime_errors") == true
 	var started_at := Time.get_ticks_msec()
 	workflow_state_changed.emit(_active_turn_id, "observing", {"run_id": run_id})
 	var observation: Dictionary = {}
@@ -2010,13 +2060,14 @@ func _begin_bounded_run_observation() -> bool:
 		var terminal := str(snapshot.get("state", "")) not in ["running", "timeout_stop_failed", "shutdown_stop_failed"]
 		var meaningful_change := bool(observation.get("changed_since", false))
 		var verification_ready := str(snapshot.get("verification_status", "unverified")) in ["passed", "failed", "inconclusive", "unverified"]
-		if terminal or (waited >= OBSERVATION_SETTLE_MS and (meaningful_change or verification_ready)) or waited >= OBSERVATION_MAX_WAIT_MS:
+		if terminal or (waited >= OBSERVATION_SETTLE_MS and (verification_ready or (meaningful_change and not await_startup))) or waited >= OBSERVATION_MAX_WAIT_MS:
 			break
 		await get_tree().process_frame
 	if not _is_running or _cancel_requested or generation != _observation_generation:
 		return false
 	_pending_run_observation.clear()
 	if observation.get("success", false):
+		_accept_startup_snapshot(observation.get("snapshot", {}))
 		_append_runtime_context(observation.get("snapshot", {}), bool(observation.get("changed_since", true)))
 	else:
 		_append_runtime_context({"run_id": run_id, "state": "observation_failed", "message": str(observation.get("error", "The bounded game observation failed."))}, true)
@@ -2592,6 +2643,8 @@ func _get_tool_definitions() -> Array:
 	if not _turn_allows_tools():
 		return []
 	var definitions: Array = tools_script.get_tool_definitions(_mode == AgentMode.BUILD, _mode == AgentMode.PLAN and not _work_mode_requested_this_turn)
+	if _startup_check.explicitly_forbids_run():
+		definitions = definitions.filter(func(item): return item["function"]["name"] not in ["run_main_scene", "run_current_scene"])
 	if _mode == AgentMode.BUILD and _turn_allows_blender() and not _turn_blender_snapshot.is_empty():
 		definitions.append(preload("res://addons/orca/scripts/blender_workspace_service.gd").definition())
 	if _mode == AgentMode.BUILD and _turn_allows_mcp() and not _turn_mcp_snapshot.get("servers", {}).is_empty():
@@ -2707,9 +2760,9 @@ func _get_system_prompt() -> String:
 	if _mode == AgentMode.PLAN:
 		return shared + " You are in Plan mode. Explore and analyze the project using read-only tools, identify relevant files, ask focused questions when needed, and produce a concrete implementation plan. You may update Orca's session checklist, but you must not create, edit, delete, apply changes, or start/stop game processes. If and only if the user asked you to implement, modify, run, or otherwise perform work that requires Work mode, use request_work_mode once with a concise reason. Wait for the user's decision. If they decline, remain in Plan mode and finish with a useful plan; do not ask again in that turn. Do not request Work mode for analysis-only or planning requests."
 	shared += " You are in Work mode."
-	shared += " Consolidate runtime edits before testing: Orca checks the latest saved startup once at completion. Use explicit runs for focused diagnosis with predeclared criteria; a startup pass does not prove gameplay."
+	shared += " Consolidate runtime edits, then verify. Skip docs/comment-only launches; reuse fresh startup evidence. Keep criteria fixed. Diagnose errors, propose approved fixes and retest within limits. Report failed/blocked checks; startup is not gameplay proof."
 	if _turn_allows_scene_authoring():
-		shared += " Use propose_sprite_texture_change for a reviewed local Sprite2D image reference in a closed saved scene; it does not load scene scripts."
+		shared += " Use propose_sprite_texture_change for local Sprite2D images in closed scenes. add_node supports native scenes with only sprite images as dependencies."
 	if (not _turn_blender_snapshot.is_empty() and _turn_allows_blender()) or (not _turn_mcp_snapshot.get("servers", {}).is_empty() and _turn_allows_mcp()):
 		shared += " TOOL BATCHES: Send blender_workspace and inspect_mcp alone, including help/inspect/preview and Auto apply. Send update_tasks alone. Await each result before dependent operations; do not combine workspace inspection with project reads."
 	if _turn_allows_live_blender() and _turn_mcp_snapshot.get("servers", {}).values().any(func(server): return server.get("live_authoring", false)):

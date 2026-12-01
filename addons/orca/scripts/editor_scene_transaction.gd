@@ -174,6 +174,19 @@ func revert(authorization: Callable) -> String:
 	return "Reverted in editor: " + str(_proposal["filepath"]) + ". Save pending: saving the scene persists this inverse action. Normal Godot Undo remains available."
 
 
+func matches_saved_startup(content: String, receipt: Dictionary) -> bool:
+	if not _applied or not _check_identity(false).is_empty() or not _history_matches(): return false
+	if EditorContext.has_unsaved_file(_proposal["filepath"]): return false
+	var live := _live_snapshot()
+	return live.get("success", false) and live["snapshot"] == _after and _startup_content_matches(content, receipt)
+
+
+func _startup_content_matches(content: String, _receipt: Dictionary) -> bool:
+	# Control and script receipts with different serialization are observation only.
+	# Do not reload a scripted scene to try to promote that observation to proof.
+	return content.sha256_text() == _proposal["new_hash"]
+
+
 func observe() -> Dictionary:
 	# Event-driven evidence only; never a save, edit, or authorization source.
 	if not _applied: return {}

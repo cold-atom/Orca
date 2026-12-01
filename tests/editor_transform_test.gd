@@ -18,7 +18,7 @@ var previous_startup_check := true
 class StopAfterTransform extends RefCounted:
 	var controller
 	func get_tool_definitions(edit: bool, switch: bool) -> Array: return Tools.get_tool_definitions(edit, switch)
-	func prepare_reviewed_change(name: String, id: String, arguments: Dictionary) -> Dictionary: return Tools.prepare_reviewed_change(name, id, arguments)
+	func prepare_reviewed_change(name: String, id: String, arguments: Dictionary, textured: bool = true) -> Dictionary: return Tools.prepare_reviewed_change(name, id, arguments, textured)
 	func apply_reviewed_change(proposal: Dictionary) -> String:
 		var result := Tools.apply_reviewed_change(proposal)
 		controller.cancel_current_request()

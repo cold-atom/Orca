@@ -162,6 +162,9 @@ func _test_verification_contract(scene_path: String, stdout_path: String, stderr
 	var service := _service(stdout_path, stderr_path)
 	_expect(not service.start_scene("current_scene", scene_path, {"kind": "unknown"}).get("success", true), "unknown verification kinds should fail before launch")
 	_expect(not service.start_scene("current_scene", scene_path, {"kind": "expected_exit"}).get("success", true), "expected_exit should require an exit code")
+	for value in [249.0, 250.5, 10001, "1500", INF]:
+		_expect(not service.criteria_id_for({"kind": "clean_startup", "minimum_runtime_ms": value}).get("success", true), "numeric startup criteria must remain bounded whole numbers")
+	_expect(service.criteria_id_for({"kind": "expected_exit", "expected_exit_code": 7.0}) == service.criteria_id_for({"kind": "expected_exit", "expected_exit_code": 7}), "integer criteria from JSON and native callers must share one identity")
 	var criteria := {"kind": "clean_startup", "claim": "Starts cleanly", "minimum_runtime_ms": 500, "required_stdout": ["READY"], "forbidden_output": ["FATAL"], "require_no_runtime_errors": true}
 	var started := service.start_scene("current_scene", scene_path, criteria)
 	var run_id := int(started.get("data", {}).get("run_id", 0))
@@ -175,6 +178,10 @@ func _test_verification_contract(scene_path: String, stdout_path: String, stderr
 	_expect(observation.get("success", false) and observation.get("changed_since", false), "observation cursors should report sequence changes")
 	var stopped := service.stop_game()
 	_expect(str(stopped.get("content", "")).contains("Final run") and str(stopped.get("content", "")).contains("Final stdout:\nREADY"), "stop should return bounded final run evidence without requiring a diagnostics round")
+	_expect(service.verify_run(run_id)["verification"]["status"] == "passed", "a deliberate stop must retain an already measured clean-startup interval")
+	var early := service.start_scene("current_scene", scene_path, criteria)
+	service.stop_game()
+	_expect(service.verify_run(early["data"]["run_id"])["verification"]["status"] == "failed", "stopping before meeting the criterion must never create a passing result")
 	_expect(stopped.get("data", {}).get("stdout") == "READY\n" and stopped.get("data", {}).has("diagnostics"), "stop data should retain bounded final output and diagnostics without exposing process ownership internals")
 	var truncated_snapshot := service.get_snapshot()
 	truncated_snapshot["output_truncated"] = true

@@ -288,6 +288,19 @@ func _turn_and_permissions() -> void:
 		view.agent_controller.cancel_current_request()
 		await settle()
 		check(not view.agent_controller.is_busy() and _language_count(view.agent_controller.message_history, language) == 0 and not JSON.stringify(view.agent_controller.snapshot_session_state()).contains("RESPONSE LANGUAGE"), "cancellation cleans up response-language context: " + language)
+	view._start_new_session()
+	view.agent_controller.set_mode(1)
+	view._on_mode_button_pressed()
+	check(view.mode_overlay.find_child("ForbidRun", true, false) == null, "the mode menu keeps testing automatic without a per-message checkbox")
+	view._hide_mode_menu()
+	view.prompt_input.text = "Adjust my player without running the game"
+	view._on_send_button_pressed()
+	check(view.agent_controller._startup_check.explicitly_forbids_run() and Config.final_startup_check_enabled(), "ordinary Send respects explicit conversation intent without changing System Settings")
+	client.complete({"content": "Done."})
+	view.prompt_input.text = "Run the level now"
+	view._on_send_button_pressed()
+	check(not view.agent_controller._startup_check.explicitly_forbids_run(), "next Send restores ordinary Work execution")
+	client.complete({"content": "Done."})
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path + ".uid"))
 

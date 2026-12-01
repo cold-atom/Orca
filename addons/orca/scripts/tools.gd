@@ -625,7 +625,7 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 				return _tool_error("The Orca game process service is unavailable.")
 			return game_process_service.stop_game()
 		"observe_game_run":
-			if not _only_arguments(arguments, ["run_id", "after_sequence"]) or typeof(arguments.get("run_id")) != TYPE_INT or (arguments.has("after_sequence") and typeof(arguments["after_sequence"]) != TYPE_INT):
+			if not _only_arguments(arguments, ["run_id", "after_sequence"]) or not _run_number(arguments.get("run_id"), 1) or (arguments.has("after_sequence") and not _run_number(arguments["after_sequence"], 0)):
 				return _tool_error("observe_game_run requires integer run_id and optional integer after_sequence.")
 			if game_process_service == null or not game_process_service.has_method("observe_run"):
 				return _tool_error("The Orca game process service is unavailable.")
@@ -639,7 +639,7 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 			data.erase("verification")
 			return _tool_success(_format_game_observation(snapshot, bool(observation.get("changed_since", true))), data)
 		"verify_game_run":
-			if not _only_arguments(arguments, ["run_id"]) or typeof(arguments.get("run_id")) != TYPE_INT:
+			if not _only_arguments(arguments, ["run_id"]) or not _run_number(arguments.get("run_id"), 1):
 				return _tool_error("verify_game_run requires an integer run_id.")
 			if game_process_service == null or not game_process_service.has_method("verify_run"):
 				return _tool_error("The Orca game process service is unavailable.")
@@ -1140,7 +1140,7 @@ static func _scene_script_patch_error(filepath: String, old_content: String, new
 	return ""
 
 
-static func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary) -> Dictionary:
+static func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary, allow_textured_child: bool = true) -> Dictionary:
 	match tool_name:
 		"propose_sprite_texture_change":
 			for field in ["scene_path", "texture_path"]:
@@ -1170,7 +1170,7 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 					var script_error := _validate_path(str(operation["script_path"]), false)
 					if not script_error.is_empty():
 						return {"success": false, "error": script_error}
-			var proposal := SceneProposal.prepare(change_id, arguments["base_hash"], arguments["scene_path"], arguments["operations"])
+			var proposal := SceneProposal.prepare(change_id, arguments["base_hash"], arguments["scene_path"], arguments["operations"], allow_textured_child)
 			if proposal.get("success", false) and proposal.get("application_strategy") == "editor_current" and proposal.get("approval_stage") != "script_trust":
 				var transaction = EditorTransformTransaction.new() if proposal.get("editor_validation") == "native_transform" else EditorSceneTransaction.new()
 				var error := transaction.prepare(proposal)
@@ -1269,7 +1269,7 @@ static func revert_reviewed_change(proposal: Dictionary) -> String:
 
 static func _apply_scene_change(proposal: Dictionary) -> String:
 	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
-	if proposal.get("scene_validation") == "sprite_texture" and proposal.has("application_strategy"): return "Error: Texture references require a fresh saved-scene review."
+	if proposal.get("scene_validation") in ["sprite_texture", "textured_child"] and proposal.has("application_strategy"): return "Error: Textured scene edits require a fresh saved-scene review."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Prepare a fresh proposal."
@@ -1343,7 +1343,7 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 
 static func _revert_scene_change(proposal: Dictionary) -> String:
 	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
-	if proposal.get("scene_validation") == "sprite_texture" and proposal.has("application_strategy"): return "Error: Texture references require a fresh saved-scene review."
+	if proposal.get("scene_validation") in ["sprite_texture", "textured_child"] and proposal.has("application_strategy"): return "Error: Textured scene edits require a fresh saved-scene review."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Use Godot's Undo history."
@@ -2219,6 +2219,10 @@ static func _is_integer_number(value) -> bool:
 	# Godot decodes JSON integer literals as floats. Clamp only after validating
 	# mathematical integrality, and before converting potentially huge numbers.
 	return typeof(value) == TYPE_INT or (typeof(value) == TYPE_FLOAT and is_finite(value) and value == floorf(value))
+
+
+static func _run_number(value, minimum: int) -> bool:
+	return _is_integer_number(value) and value >= minimum and value <= 9007199254740991
 
 
 static func _tool_success(content: String, data: Dictionary = {}, model_content: String = "") -> Dictionary:

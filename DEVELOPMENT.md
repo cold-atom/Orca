@@ -58,35 +58,64 @@ ZIPs and runners are removed after verification. Hosted compact finalization rem
 
 ## Unreleased: project exploration, practical authoring and final startup checks
 
-Owner-approved implementation on 2026-12-01. Published metadata remains 1.10.0;
-these changes are local development work. See [workflow guide](docs/PROJECT_WORKFLOW.md).
+Initial implementation committed at `39d8732`. Published metadata remains 1.10.0.
+See [workflow guide](docs/PROJECT_WORKFLOW.md).
 
 ### Completion verification
 
 - `startup_verification.gd` holds turn-local mutation revisions and bounded saved
   source identities; `agent_controller.gd` checks them before completing runtime
   edits. System → **Final startup check** defaults on and is captured per turn.
-  Explicit supported no-run phrases also block model-requested launches. Disabling
-  the preference disables automatic checks, not explicitly requested runs.
+  Testing is agent-owned, with no per-message run checkbox. Supported explicit
+  no-run phrases (including “without running the game”) suppress both launch
+  schemas and deny direct launches throughout that turn.
+  The System preference disables only automatic checks.
+- Documentation/non-runtime files and validated comment/blank-line-only edits to
+  existing `.gd` files do not create startup obligations. The exemption compares
+  retained hash-bound original/candidate source, preserving executable indentation,
+  code and single-line strings. Scan at most 64 Ki characters/source and 25 ms total;
+  multiline strings, explicit continuations, missing/malformed provenance, new files,
+  recovery uncertainty or exhausted scan bounds retain conservative testing. A known
+  comment-only edit preserves earlier runtime obligations and may rebind exact old
+  measured source bytes without a new revision/run. It cannot clear a failed result
+  or turn unchanged failed runtime code into a new repair/test revision. Other source
+  drift and saved editor/scene evidence protections remain unchanged.
 - Reuse a fresh applicable model-requested run's evaluated native snapshot. After
   runtime edits, an omitted run criterion defaults to clean startup before launch;
   an explicit empty object stays unverified. The first successful launch's criteria
-  remain immutable. A final controller-created check defaults to 1.5 seconds and
+  remain immutable. Reuse the run service's normalized defaults, keep a measured
+  result when the model explicitly stops the process (final drained errors or
+  truncated evidence can still invalidate it), and accept bounded integral JSON
+  numbers for criteria/run IDs. The post-launch observation waits within its
+  existing deadline for applicable startup criteria rather than first output.
+  A final controller-created check defaults to 1.5 seconds and
   waits at most five seconds, then stops only its retained direct test process.
 - Bind at most 32 saved files, 2 MiB/file, 8 MiB total and 250 ms/read-binding work:
   changed source, actual launch scene, project.godot and bounded literal saved text
   references. Texture proposals also bind image bytes. A later mutation revision,
   dirty editor state, source drift or unrelated changed scene invalidates coverage.
-  Literal reference traversal is not semantic dependency or executed-path coverage.
+  A file hash establishes identity, not execution. To credit a changed script or
+  scene, follow only saved node script attachments and instanced scenes from the
+  launch root (not `load`, `preload` or spare external declarations). Try at most
+  the saved current and main targets without switching tabs. Indirect scripts,
+  including autoloads, dynamically entered levels and instance branches with
+  script overrides, may be reported uncovered.
+  For an editor change require its original turn/transaction, matching live state
+  and Undo revision, plus matching saved contents. Native transforms can validate
+  different serialization with the existing bounded public save receipt, without
+  loading resources. Other editor edits with unproven serialization stay blocked.
 - Controller checks use one reserved action round and three action units within
   existing 24-round/192-call/three-launch caps, without fabricating function calls.
   Missing targets, dirty buffers, recovery uncertainty, incompatible criteria or
   exhausted capacity finish with blocked/skipped/inconclusive evidence. No scene
   saving, tab switching, configuration repair or accepted-request replay occurs.
-- A failed final check may issue one fresh bounded assessment request per failed
+- A shared completion gate gives failed final checks, reused model-requested checks
+  and late/cleanup runtime errors one fresh bounded assessment request per failed
   revision, allowing the existing approved-fix workflow to proceed. Unchanged failed
   source is not repeatedly relaunched. Subsequent saved fixes retain the same
-  criterion and run limits. Startup/exit evidence never proves gameplay correctness.
+  criterion and run limits. Response cancellation, explicit no-run, Plan, no-tools
+  finalization and exhausted request/action/run capacity cannot initiate repair
+  assessment. Startup/exit evidence never proves gameplay correctness.
 - `startup_check_card.gd` separates application/save state from runtime status;
   restoration renders verdicts as historical and never restores source bindings,
   PIDs, criteria authority or execution. Verification activity badges also preserve
@@ -129,6 +158,14 @@ these changes are local development work. See [workflow guide](docs/PROJECT_WORK
   rebuilt single-reference semantics are checked at application and Revert.
   The proposal always requires Apply, including under script/Blender Auto apply.
   This is saved-text validation, not whole-scene runtime or visual verification.
+- `textured_scene_child.gd` extends the existing `add_node` operation for a closed
+  format-3 scene with local allowlisted nodes and at most four native image declarations.
+  Reconstruct a dependency-free hierarchy with bounded scalar/string/numeric
+  tuple properties for the existing native pack/save/reload check. Validate images
+  separately. Append only the validated new child to the original bytes, including
+  their line endings; rederive the candidate, summary and image hashes on Apply/Revert.
+  No scripts, instances, connections, groups, subresources or arbitrary expressions
+  enter this projection. Legacy Cloud vocabulary retains its original restrictions.
 
 ### Cloud and verification
 
@@ -149,6 +186,15 @@ assertions. Provider/controller/history/settings/context regressions and 22 synt
 native-provider transport requests passed. Cloud's broader selected run passed 73
 cases with disposable PostgreSQL, no skips; Ruff/format/mypy passed. Live model
 quality, Windows/macOS interactive use and release/distribution acceptance remain.
+
+The [initial push CI](https://github.com/cold-atom/Orca/actions/runs/46654258262)
+found the System startup toggle exceeded a 300-unit dock at large translated font
+sizes. Its label now wraps; the original localization assertions remain. The
+editor regressions exercise a real menu/level mismatch, failed then fixed player
+startup, saved/undone transforms and sprite → image → camera ordering. These use
+synthetic model replies and real Godot execution. The locally available Ollama
+profile did not pass the project-free tool-call probe; no live-model project
+acceptance is inferred from those editor tests.
 
 ## Next release: Cloud failure guidance hardening
 
@@ -2424,6 +2470,30 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-01 — Agent-owned verification and simpler Work composer (unreleased)
+
+- Removed the per-message testing checkbox. Automatic startup verification remains
+  default-on; explicit conversational no-run instructions remain turn-bound and
+  runtime-enforced. Updated Work guidance without increasing the tested request
+  budget or changing edit approvals.
+- Added a bounded, hash-bound comparison for harmless existing-script comment/blank
+  edits. Exact code, strings and executable indentation remain significant; uncertain
+  syntax/provenance and recovery/new-file changes keep conservative testing. Comment
+  edits preserve prior runtime obligations/evidence and cannot restart a failed-code loop.
+- Unified completion repair for final checks, failed agent-requested checks and late
+  runtime errors, retaining one new assessment per failed revision and all existing
+  cancellation, approval, source/scene evidence and action/run limits.
+- Godot 4.7.2 actual-workspace and isolated headless initialization pass. Startup,
+  controller, chat, settings, session and context components pass; hosted compact
+  finalization is **24534/24576**, with the 64k continuation intact. Startup and
+  three-process/five-language localization editor cases pass headlessly and Linux
+  X11/OpenGL; Auto apply and native transform/Undo/save editor regressions pass
+  headlessly with clean exits. The game-process component reports PASS with its
+  existing deliberate failed-shutdown warning. Real startup failure → reviewed fix
+  → retest and comment-only no-launch use real Godot with synthetic model replies.
+  Live-model, other-platform and release acceptance remain separate. Tests use
+  disposable project/XDG state and suppress owner account/update/helper startup.
 
 ### 2026-11-30 — Bounded Finder metadata during update/rollback (#12, unreleased)
 

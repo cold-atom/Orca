@@ -2,10 +2,13 @@
 extends RefCounted
 
 ## Turn-local evidence, never permission or a persisted execution checkpoint.
+const SavedScene = preload("res://addons/orca/scripts/saved_scene_transform.gd")
 const MAX_FILES := 32
 const MAX_FILE_BYTES := 2 * 1024 * 1024
 const MAX_TOTAL_BYTES := 8 * 1024 * 1024
 const BINDING_TIMEOUT_MS := 250
+const HARMLESS_SOURCE_CHARS := 64 * 1024
+const HARMLESS_SCAN_MS := 25
 const RUNTIME_EXTENSIONS := ["gd", "tscn", "tres", "res", "godot", "gdshader", "gdshaderinc"]
 const TEXT_EXTENSIONS := ["gd", "tscn", "tres", "godot", "gdshader", "gdshaderinc"]
 const STATUSES := ["pending", "running", "passed", "failed", "inconclusive", "blocked", "skipped", "cancelled"]
@@ -20,6 +23,7 @@ var _enabled := true
 var _explicit_no_run := false
 var _blocked_change := ""
 var _evidence: Dictionary = {}
+var editor_save_matches: Callable
 
 
 func reset(user_text: String = "", enabled: bool = true) -> void:
@@ -38,23 +42,89 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 	var path := str(proposal.get("filepath", ""))
 	if path.get_extension().to_lower() not in RUNTIME_EXTENSIONS or outcome not in ["applied", "applied_recovery", "applied_editor", "apply_recovery_required"] or proposal.get("no_changes", false):
 		return false
+	if outcome == "applied" and path.get_extension().to_lower() == "gd" and _record_comment_only_change(proposal, path):
+		return false
 	revision += 1
 	_evidence.clear()
+	scene_path = ""
 	status = "pending" if _enabled else "skipped"
 	reason = "" if _enabled else "Execution was disabled for this turn."
 	if changed_paths.size() >= MAX_FILES and not changed_paths.has(path):
 		_blocked_change = "The changed-source binding exceeds its 32-file limit."
 	else:
 		# Keep the latest expected saved text identity, not an edit/revert authority.
-		changed_paths[path] = {"text_hash": str(proposal.get("new_content", "")).sha256_text(), "editor_only": outcome == "applied_editor"}
+		if outcome == "applied_editor":
+			changed_paths[path] = {"editor_change_id": str(proposal.get("id", ""))}
+		else:
+			changed_paths[path] = {"text_hash": str(proposal.get("new_content", "")).sha256_text()}
 	for reference in proposal.get("reference_hashes", {}):
 		if changed_paths.size() >= MAX_FILES and not changed_paths.has(reference):
 			_blocked_change = "The changed-source binding exceeds its 32-file limit."
 			break
-		changed_paths[reference] = {"binary_hash": proposal["reference_hashes"][reference], "editor_only": false}
+		changed_paths[reference] = {"binary_hash": proposal["reference_hashes"][reference]}
 	if outcome in ["applied_recovery", "apply_recovery_required"]:
 		_blocked_change = "Check change recovery before running a startup test."
 	return true
+
+
+func _record_comment_only_change(proposal: Dictionary, path: String) -> bool:
+	# Only derive this exemption from the validated original/candidate source.
+	# Missing source, new scripts and uncertain/recovery writes still need testing.
+	if proposal.get("kind") != "file_patch" or proposal.get("tool_name") != "apply_patch" or proposal.get("existed") != true or typeof(proposal.get("validation")) != TYPE_DICTIONARY or proposal["validation"].get("valid") != true:
+		return false
+	var deadline := Time.get_ticks_msec() + HARMLESS_SCAN_MS
+	for field in ["old_content", "new_content"]:
+		if typeof(proposal.get(field)) != TYPE_STRING or proposal[field].length() > HARMLESS_SOURCE_CHARS or proposal[field].to_utf8_buffer().has(0):
+			return false
+	var old: String = proposal["old_content"]
+	var candidate: String = proposal["new_content"]
+	var old_hash := old.sha256_text()
+	var new_hash := candidate.sha256_text()
+	if proposal.get("old_hash") != old_hash or proposal.get("new_hash") != new_hash:
+		return false
+	var previous: Dictionary = changed_paths.get(path, {})
+	if not previous.is_empty() and previous.get("text_hash") != old_hash:
+		return false
+	var before := _script_code_lines(old, deadline)
+	if not before.get("success", false): return false
+	var after := _script_code_lines(candidate, deadline)
+	if not after.get("success", false) or before["lines"] != after["lines"]: return false
+	# A comment edit never erases an earlier runtime obligation or creates a new
+	# failed revision. Preserve measured evidence only for its exact old bytes.
+	if not previous.is_empty(): previous["text_hash"] = new_hash
+	if _evidence.get("hashes", {}).get(path) == old_hash:
+		_evidence["hashes"][path] = new_hash
+	return true
+
+
+static func _script_code_lines(source: String, deadline: int) -> Dictionary:
+	var lines := PackedStringArray()
+	for line in source.split("\n"):
+		if Time.get_ticks_msec() >= deadline: return {"success": false}
+		var cursor := 0
+		var quote := ""
+		while cursor < line.length():
+			if cursor % 256 == 0 and Time.get_ticks_msec() >= deadline: return {"success": false}
+			var character := line.substr(cursor, 1)
+			if not quote.is_empty():
+				if character == "\\":
+					cursor += 2
+					continue
+				if character == quote: quote = ""
+			elif character == "#":
+				break
+			elif character in ["\"", "'"]:
+				# Multiline strings and explicit continuations are deliberately
+				# outside this small exemption, including their blank/# lines.
+				if line.substr(cursor, 3) == character.repeat(3): return {"success": false}
+				quote = character
+			elif character == "\\" or (character == "\r" and cursor != line.length() - 1):
+				return {"success": false}
+			cursor += 1
+		if not quote.is_empty(): return {"success": false}
+		var code := line.left(cursor).rstrip(" \t\r")
+		if not code.is_empty(): lines.append(code) # Keep executable indentation and strings exact.
+	return {"success": Time.get_ticks_msec() < deadline, "lines": lines}
 
 
 func has_changes() -> bool:
@@ -79,7 +149,9 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 		if required not in pending: pending.append(required)
 	pending.sort()
 	var hashes := {}
-	var references := {}
+	var startup_edges := {}
+	var literal_reference := RegEx.new()
+	literal_reference.compile('(?:path\\s*=\\s*|(?:preload|load)\\s*\\(\\s*)"(res://[^"\\n\\r]+)"')
 	var total_bytes := 0
 	var deadline := Time.get_ticks_msec() + BINDING_TIMEOUT_MS
 	var cursor := 0
@@ -92,20 +164,30 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 		if not read.get("success", false): return read
 		total_bytes += int(read["byte_count"])
 		hashes[source] = read["sha256"]
-		if changed_paths.has(source) and not changed_paths[source]["editor_only"]:
+		if changed_paths.has(source):
 			var expected: Dictionary = changed_paths[source]
-			if (expected.has("binary_hash") and read["sha256"] != expected["binary_hash"]) or (expected.has("text_hash") and str(read["text_hash"]) != expected["text_hash"]):
+			if expected.has("editor_change_id"):
+				if not editor_save_matches.is_valid() or not editor_save_matches.call(source, expected["editor_change_id"], read["text"]):
+					return {"success": false, "error": "The reviewed editor change is not confirmed in the saved scene (unsaved, undone, discarded or changed): " + source}
+			elif (expected.has("binary_hash") and read["sha256"] != expected["binary_hash"]) or (expected.has("text_hash") and str(read["text_hash"]) != expected["text_hash"]):
 				return {"success": false, "error": "A changed saved file no longer matches the applied version: " + source}
 		# Text-only identity traversal. This binds literal saved references, not
 		# semantic dependencies or evidence that any particular function executed.
 		if source.get_extension().to_lower() in TEXT_EXTENSIONS:
-			references[source] = []
-			var expression := RegEx.new()
-			expression.compile('(?:path\\s*=\\s*|(?:preload|load)\\s*\\(\\s*)"(res://[^"\\n\\r]+)"')
-			for match_record in expression.search_all(str(read["text"])):
-				var dependency := match_record.get_string(1)
+			var deps := {}
+			var text: String = read["text"]
+			if source.get_extension() == "tscn":
+				startup_edges[source] = _startup_scene_edges(text, deadline)
+				for dep in startup_edges[source]: deps[dep] = true
+			var found := literal_reference.search(text)
+			while found != null:
+				if Time.get_ticks_msec() >= deadline: return {"success": false, "error": "The saved-source binding exceeds its time limit."}
+				var dependency := found.get_string(1)
+				if dependency.get_extension().to_lower() in TEXT_EXTENSIONS: deps[dependency] = true
+				if deps.size() > MAX_FILES: return {"success": false, "error": "The literal saved-reference binding exceeds its 32-file limit."}
+				found = literal_reference.search(text, found.get_end())
+			for dependency in deps:
 				if dependency.get_extension().to_lower() not in TEXT_EXTENSIONS: continue
-				references[source].append(dependency)
 				if dependency in pending: continue
 				if pending.size() >= MAX_FILES:
 					return {"success": false, "error": "The literal saved-reference binding exceeds its 32-file limit."}
@@ -114,14 +196,45 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 	var queue := [path]
 	for index in range(MAX_FILES):
 		if index >= queue.size(): break
-		for dependency in references.get(queue[index], []):
+		for dependency in startup_edges.get(queue[index], []):
 			if not reachable.has(dependency):
 				reachable[dependency] = true
 				queue.append(dependency)
+	if Time.get_ticks_msec() >= deadline: return {"success": false, "error": "The saved-source binding exceeds its time limit."}
 	for changed in changed_paths:
-		if str(changed).get_extension().to_lower() == "tscn" and not reachable.has(changed):
-			return {"success": false, "error": "The launch scene does not reference a changed scene: %s. Open the relevant saved scene or configure its launch target before testing." % changed}
+		if str(changed).get_extension().to_lower() in ["tscn", "gd"] and not reachable.has(changed):
+			return {"success": false, "uncovered": true, "revision": revision, "scene_path": path, "error": "Startup of %s does not establish coverage of %s. Open the saved level that instances the scene or attaches the script." % [path, changed]}
 	return {"success": true, "revision": revision, "scene_path": path, "hashes": hashes, "byte_count": total_bytes}
+
+
+static func _startup_scene_edges(text: String, deadline: int) -> Array:
+	# Merely preloading a level (or mentioning it in a comment) does not enter it.
+	# Follow only serialized node instances and attached scripts; no resource loading.
+	var parsed := SavedScene.parse_source(text, deadline)
+	var edges := {}
+	var nodes: Dictionary = parsed.get("nodes", {})
+	var instances := {}
+	var overridden := {}
+	for path: String in nodes:
+		if Time.get_ticks_msec() >= deadline: break
+		var node: Dictionary = nodes[path]
+		# A root or internal instance override may replace/detach an attached
+		# script. Do not claim the entire base scene's original attachments.
+		if not node["fields"].has("type") and node["properties"].has("script"):
+			var ancestor := path
+			while not ancestor.is_empty():
+				overridden[ancestor] = true
+				if ancestor == ".": break
+				ancestor = ancestor.get_base_dir()
+		for pair in [[node["fields"].get("instance", ""), "PackedScene"], [node["properties"].get("script", ""), "Script"]]:
+			if str(pair[0]).is_empty(): continue
+			var ref := SavedScene._external(pair[0], parsed)
+			if ref.get("success", false) and ref["reference"]["type"] == pair[1]:
+				if pair[1] == "PackedScene": instances[path] = ref["reference"]["path"]
+				else: edges[ref["reference"]["path"]] = true
+	for path in instances:
+		if not overridden.has(path): edges[instances[path]] = true
+	return edges.keys()
 
 
 func is_fresh(binding: Dictionary, validate_path: Callable) -> bool:
@@ -132,6 +245,10 @@ func is_fresh(binding: Dictionary, validate_path: Callable) -> bool:
 
 
 func accept(binding: Dictionary, verdict: Dictionary, validate_path: Callable) -> bool:
+	if binding.get("uncovered", false) and binding.get("revision") == revision and binding.get("scene_path") == verdict.get("scene_path"):
+		scene_path = binding["scene_path"]
+		set_disposition("blocked", binding["error"])
+		return false
 	if not is_fresh(binding, validate_path) or str(verdict.get("scene_path", "")) != str(binding.get("scene_path", "")):
 		set_disposition("blocked", "Saved source changed or could not be bound; this run does not verify the latest version.")
 		return false
@@ -176,7 +293,7 @@ static func explicitly_skips_run(text: String) -> bool:
 	# is the unambiguous opt-out. Quoted/code lines are not interpreted as intent.
 	var in_code := false
 	var expression := RegEx.new()
-	expression.compile("(?i)(?:do not|don't|don’t|never)\\s+(?:run|launch|execute)(?:\\s+(?:the\\s+)?(?:game|project|scene|it|anything)\\b|(?=\\s*(?:[.!;,]|$)))|(?:不要|无需)运行(?:游戏|项目|场景)?|no (?:ejecutes|inicies) (?:el juego|el proyecto)|(?:ゲーム|プロジェクト)を実行しない|(?:게임|프로젝트)을 실행하지")
+	expression.compile("(?i)\\b(?:(?:do not|don't|don’t|never)\\s+(?:run|launch|execute)|without\\s+(?:running|launching|executing))(?:\\s+(?:(?:the|this)\\s+)?(?:game|project|scene|it|anything)\\b|(?=\\s*(?:[.!;,]|$)))|(?:不要|无需)运行(?:游戏|项目|场景)?|no (?:ejecutes|inicies) (?:el juego|el proyecto)|(?:ゲーム|プロジェクト)を実行しない|(?:게임|프로젝트)을 실행하지")
 	for line in text.left(32768).split("\n"):
 		var trimmed := str(line).strip_edges()
 		if trimmed.begins_with("```"):

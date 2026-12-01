@@ -4,6 +4,7 @@ extends RefCounted
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_service.gd")
 const SavedTransform = preload("res://addons/orca/scripts/saved_scene_transform.gd")
+const TexturedChild = preload("res://addons/orca/scripts/textured_scene_child.gd")
 
 const MAX_SCENE_FILE_BYTES := 2 * 1024 * 1024
 const MAX_ROOT_NAME_CHARS := 128
@@ -17,7 +18,7 @@ const SCRATCH_DIRECTORY := "user://orca/tmp"
 const SCRATCH_MAX_AGE_SECONDS := 3600
 
 
-static func prepare(change_id: String, base_hash: String, scene_path: String, operations) -> Dictionary:
+static func prepare(change_id: String, base_hash: String, scene_path: String, operations, allow_textured_child: bool = true) -> Dictionary:
 	var operation_result := _normalize_operations(operations)
 	if not operation_result.get("success", false):
 		return operation_result
@@ -73,7 +74,10 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 			return trust
 		if str(operation.get("operation", "")) == "instantiate_child_scene" and str(operation.get("child_scene_path", "")) == canonical_path:
 			return _failure("A scene cannot instantiate itself as a child.")
-		candidate_result = _build_existing_candidate(old_content, operation, editor_current and operation["operation"] == "set_property")
+		if allow_textured_child and operation["operation"] == "add_node" and TexturedChild.has_image_declaration(old_content):
+			candidate_result = _build_textured_child(old_content, operation)
+		else:
+			candidate_result = _build_existing_candidate(old_content, operation, editor_current and operation["operation"] == "set_property")
 	if not candidate_result.get("success", false):
 		return candidate_result
 	var new_content: String = candidate_result["content"]
@@ -94,6 +98,10 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 		"status": "pending",
 		"no_changes": bool(candidate_result.get("no_changes", false))
 	}
+	if candidate_result.has("reference_hashes"):
+		proposal["scene_validation"] = "textured_child"
+		proposal["reference_hashes"] = candidate_result["reference_hashes"]
+		proposal["validation"]["message"] = "Validated the native hierarchy and existing Sprite2D images separately. Only the new child is appended to the saved scene."
 	if editor_current:
 		proposal["application_strategy"] = "editor_current"
 		proposal["_editor_root"] = weakref(EditorInterface.get_edited_scene_root())
@@ -303,6 +311,8 @@ static func validate_current(proposal: Dictionary, expect_new: bool) -> String:
 	var expected_hash := str(proposal.get("new_hash" if expect_new else "old_hash", ""))
 	if content.sha256_text() != expected_hash:
 		return "The scene changed after this proposal was prepared. Review a fresh proposal."
+	if proposal.get("scene_validation") == "textured_child":
+		return validate_candidate(proposal) if expect_new else ""
 	if expect_new:
 		return _validate_proposal_contents(proposal, false)
 	var operation_result := _normalize_operations(proposal.get("operations"))
@@ -331,6 +341,12 @@ static func validate_candidate(proposal: Dictionary) -> String:
 		return "The retained original scene no longer matches the reviewed base hash."
 	if new_content.sha256_text() != str(proposal.get("new_hash", "")):
 		return "The retained scene candidate no longer matches the reviewed hash."
+	if proposal.get("scene_validation") == "textured_child":
+		if normalized["operation"]["operation"] != "add_node" or proposal.get("existed") != true or proposal.has("application_strategy"): return "Invalid saved textured-child review."
+		var rebuilt := _build_textured_child(old_content, normalized["operation"])
+		if not rebuilt.get("success", false): return str(rebuilt["error"])
+		if rebuilt["content"] != new_content or rebuilt["summary"] != proposal.get("scene_summary") or rebuilt["reference_hashes"] != proposal.get("reference_hashes"): return "The reviewed native child, scene or image identity changed. Prepare a fresh proposal."
+		return ""
 	if proposal.get("application_strategy") == "editor_current" and normalized["operation"]["operation"] == "set_property":
 		var error := validate_editor_property_operation(proposal["operations"][0])
 		if not error.is_empty(): return error
@@ -886,6 +902,10 @@ static func _validate_structural_scene(snapshot: Dictionary, target_path: String
 			if str(record.get("path", "")).begins_with(target_path + "/"):
 				return "The initial structural operations accept leaf nodes only."
 	return ""
+
+
+static func _build_textured_child(old_content: String, operation: Dictionary) -> Dictionary:
+	return TexturedChild.build(old_content, operation, ALLOWED_CHILD_TYPES, MAX_MUTATION_NODES, MAX_MUTATION_PROPERTIES, _build_add_candidate)
 
 
 static func _build_add_candidate(old_content: String, operation: Dictionary) -> Dictionary:

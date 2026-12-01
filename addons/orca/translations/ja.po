@@ -78,6 +78,12 @@ msgstr "オフ"
 msgid "Startup check"
 msgstr "起動チェック"
 
+msgid "\nExisting images: %s"
+msgstr "\n既存の画像：%s"
+
+msgid "Validated the native hierarchy and existing Sprite2D images separately. Only the new child is appended to the saved scene."
+msgstr "ネイティブのノード階層と既存の Sprite2D の画像を個別に検証しました。保存済みシーンには新しい子ノードだけを追加します。"
+
 msgid "Final startup check"
 msgstr "完了時の起動チェック"
 

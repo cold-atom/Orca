@@ -105,7 +105,12 @@ func _run() -> void:
 	texture["base_hash"] = FileAccess.get_file_as_string(SCENE).sha256_text()
 	_call(api, "final_texture", "propose_sprite_texture_change", texture)
 	if cards.has("final_texture"): cards["final_texture"]._apply_button.pressed.emit()
-	api.complete({"content": "Assigned texture."})
+	var textured := FileAccess.get_file_as_string(SCENE)
+	var camera := {"scene_path": SCENE, "base_hash": textured.sha256_text(), "operations": [{"operation": "add_node", "parent_path": ".", "node_type": "Camera2D", "node_name": "Camera"}]}
+	_call(api, "camera", "propose_scene_changes", camera)
+	_expect(cards.has("camera") and FileAccess.get_file_as_string(SCENE) == textured, "adding a camera after assigning a texture must wait for its own review")
+	if cards.has("camera"): cards["camera"]._apply_button.pressed.emit()
+	api.complete({"content": "Assigned texture and added camera."})
 	await process_frame
 	EditorInterface.get_resource_filesystem().scan()
 	await _wait_filesystem()
@@ -113,6 +118,7 @@ func _run() -> void:
 	for _frame in 3: await process_frame
 	var root_scene := EditorInterface.get_edited_scene_root()
 	var sprite := root_scene.get_node_or_null("Sprite") as Sprite2D if root_scene != null else null
+	_expect(root_scene != null and root_scene.get_node_or_null("Camera") is Camera2D and FileAccess.get_file_as_string(SCENE).begins_with(textured), "the camera must load beside the sprite with all previous scene bytes preserved")
 	_expect(sprite != null and sprite.texture != null and sprite.texture.get_width() == 8 and sprite.texture.get_height() == 8, "Godot must load the authored native Sprite2D image correctly")
 	texture["base_hash"] = FileAccess.get_file_as_string(SCENE).sha256_text()
 	_expect(not Tools.prepare_reviewed_change("propose_sprite_texture_change", "open", texture).get("success", true), "an open scene must reject disk texture proposals")

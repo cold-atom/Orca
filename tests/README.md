@@ -14,6 +14,7 @@ restores owner credentials nor sends update checks/background component download
 "$GODOT_BIN" --headless --path . --script res://tests/practical_authoring_test.gd
 python3 tests/run_editor_test.py startup_verification_editor_test.gd
 python3 tests/run_editor_test.py practical_authoring_editor_test.gd
+python3 tests/run_editor_test.py localization_editor_test.gd
 python3 tests/run_editor_test.py startup_verification_editor_test.gd --graphical
 python3 tests/run_editor_test.py practical_authoring_editor_test.gd --graphical
 ```
@@ -27,6 +28,24 @@ real Godot texture loading and five-language narrow cards. The two new normal-ed
 cases passed headlessly and on Linux X11/OpenGL. Legacy native transform/save fixtures
 explicitly disable automatic startup checks to isolate their unverified-save/Undo
 contracts. No paid inference or owner credentials are used.
+
+The startup editor fixture has a main menu and a separate player level. It checks
+menu-only scope, a real player runtime error and reviewed fix, native Undo/save
+before completion, and reuse of one explicitly stopped run with default error
+checks. Practical authoring adds a camera after applying a sprite texture and
+opens the result in Godot. The component case checks stale image/scene bytes,
+tampering, CRLF preservation and exact Revert. Localization exercises the actual
+ordinary Send's explicit no-run instruction and the System toggle at 300 units and
+up to 2× font size; the composer has no per-message testing checkbox.
+
+Startup components additionally cover comment/blank-line-only edits, quoted hash
+characters and escaped quotes, exact indentation/string changes, conservative
+multiline/continuation/large-source fallback, new-file/recovery/provenance denial,
+preserved failed revisions and source-bound passed evidence reuse. Failed
+agent-requested tests return to one bounded repair assessment without replaying
+tool calls or relaunching unchanged source. The normal-editor case exercises that
+path with an actual failed player startup, explicit Stop, reviewed fix and retest,
+then applies a real comment-only patch without another launch.
 
 ### Dedicated Qwen and Anthropic providers (unreleased)
 

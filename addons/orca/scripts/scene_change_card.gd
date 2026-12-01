@@ -111,7 +111,9 @@ func configure(proposal: Dictionary) -> void:
 			"add_node":
 				_title_label.text = "Add Scene Node"
 				var added: Dictionary = summary.get("added_node", {})
-				Localization.bind(details, &"text", "Target  %s\nParent  %s\nNode    %s \"%s\"\nResult  %s nodes", [target, str(added.get("parent_path", "")), str(added.get("type", "")), str(added.get("name", "")), str(summary.get("after_node_count", ""))])
+				var parts := [["Target  %s\nParent  %s\nNode    %s \"%s\"\nResult  %s nodes", [target, str(added.get("parent_path", "")), str(added.get("type", "")), str(added.get("name", "")), str(summary.get("after_node_count", ""))]]]
+				if proposal.get("scene_validation") == "textured_child": parts.append(["\nExisting images: %s", [", ".join(proposal["reference_hashes"].keys())]])
+				Localization.bind_parts(details, &"text", parts)
 			"set_property":
 				_title_label.text = "Set Scene Property"
 				Localization.bind(details, &"text", "Target    %s\nNode      %s\nProperty  %s\nPrevious  %s\nProposed  %s", [target, str(summary.get("node_path", "")), str(summary.get("property_name", "")), JSON.stringify(summary.get("before")), JSON.stringify(summary.get("after"))])

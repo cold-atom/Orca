@@ -730,6 +730,7 @@ func _build_system_view() -> ScrollContainer:
 	var startup_toggle := CheckButton.new()
 	startup_toggle.name = "FinalStartupCheck"
 	startup_toggle.text = "Final startup check"
+	startup_toggle.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	startup_toggle.button_pressed = Config.final_startup_check_enabled()
 	startup_toggle.toggled.connect(Config.set_final_startup_check_enabled)
 	content.add_child(startup_toggle)

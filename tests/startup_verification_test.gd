@@ -44,6 +44,7 @@ func _run() -> void:
 	_write(script_path, SOURCE)
 	_write(scene_path, '[gd_scene load_steps=2 format=3]\n[ext_resource type="Script" path="%s" id="1"]\n[node name="Game" type="Node"]\nscript = ExtResource("1")\n' % script_path)
 	_test_binding()
+	_test_comment_only_changes()
 	await _test_completion()
 	_test_history_card()
 	DirAccess.remove_absolute(script_path)
@@ -56,6 +57,61 @@ func _run() -> void:
 
 func _proposal(content: String = SOURCE) -> Dictionary:
 	return {"id": "change", "filepath": script_path, "new_content": content, "kind": "file_patch"}
+
+
+func _script_proposal(old: String, candidate: String) -> Dictionary:
+	return {"id": "change", "filepath": script_path, "old_content": old, "new_content": candidate, "old_hash": old.sha256_text(), "new_hash": candidate.sha256_text(), "kind": "file_patch", "tool_name": "apply_patch", "existed": true, "validation": {"valid": true}}
+
+
+func _test_comment_only_changes() -> void:
+	var cases := [
+		[SOURCE, "# Explanation\n\n" + SOURCE.replace("pass", "pass # Nothing to do"), false, "standalone and inline comments/blank lines"],
+		[SOURCE, SOURCE.replace("\n", "\r\n") + "# CRLF\r\n", false, "CRLF outside strings"],
+		["extends Node\nconst TEXT = \"# not a comment\"\n", "extends Node\nconst TEXT = \"# changed string\"\n", true, "hash characters in strings"],
+		["extends Node\nconst TEXT = 'escaped \\' # text'\n", "# heading\nextends Node\nconst TEXT = 'escaped \\' # text' # comment\n", false, "escaped quotes keep hash characters inside the string"],
+		[SOURCE, SOURCE.replace("\tpass", "\t\tpass"), true, "executable indentation"],
+		[SOURCE, SOURCE.replace("pass", "print(\"ready\")"), true, "a small runtime change"],
+		["extends Node\nconst TEXT = \"\"\"first\n# text\n\"\"\"\n", "extends Node\nconst TEXT = \"\"\"first\n# changed\n\"\"\"\n", true, "multiline string contents"],
+		["extends Node\nconst TEXT = \"\"\"text\"\"\"\n", "# comment\nextends Node\nconst TEXT = \"\"\"text\"\"\"\n", true, "uncertain multiline syntax falls back to testing"],
+		["extends Node\nconst N = 1 + \\\n\t2\n", "# comment\nextends Node\nconst N = 1 + \\\n\t2\n", true, "explicit continuations fall back to testing"],
+		["extends Node\nconst TEXT = \"unterminated\n", "# comment\nextends Node\nconst TEXT = \"unterminated\n", true, "incomplete lexical source"],
+		[SOURCE + "#".repeat(Verification.HARMLESS_SOURCE_CHARS), SOURCE + "#".repeat(Verification.HARMLESS_SOURCE_CHARS) + "x", true, "bounded classifier falls back on large source"]
+	]
+	for item in cases:
+		var state := Verification.new()
+		_expect(state.record_change(_script_proposal(item[0], item[1]), "applied") == item[2], "comment classification: " + item[3])
+	var state := Verification.new()
+	var proposal := _script_proposal(SOURCE, SOURCE + "# explanation\n")
+	proposal["existed"] = false
+	_expect(state.record_change(proposal, "applied"), "new script files must not receive a comment-only exemption")
+	state.reset()
+	proposal = _script_proposal(SOURCE, SOURCE + "# explanation\n")
+	proposal["old_hash"] = "tampered"
+	_expect(state.record_change(proposal, "applied"), "mismatched reviewed source must not receive an exemption")
+	state.reset()
+	proposal = _script_proposal(SOURCE, SOURCE + "# explanation\n")
+	proposal["validation"] = true
+	_expect(state.record_change(proposal, "applied"), "malformed validation provenance must not receive an exemption")
+	_expect(not Verification._script_code_lines(SOURCE, Time.get_ticks_msec() - 1).get("success", false), "expired classification budget must fail conservatively")
+	state.reset()
+	_expect(state.record_change(_script_proposal(SOURCE, SOURCE + "# explanation\n"), "applied_recovery"), "recovery uncertainty must not receive an exemption")
+	state.reset()
+	state.record_change(_proposal(), "applied")
+	var binding := state.capture(scene_path, Tools._validate_path)
+	var verdict := {"status": "passed", "scene_path": scene_path, "run_id": 1, "criteria": Verification.DEFAULT_CRITERIA}
+	state.accept(binding, verdict, Tools._validate_path)
+	var commented := SOURCE + "# reviewed explanation\n"
+	_write(script_path, commented)
+	_expect(not state.record_change(_script_proposal(SOURCE, commented), "applied") and state.has_changes() and state.revision == 1, "comments preserve the existing runtime obligation without adding a revision")
+	_expect(state.has_fresh_result(Tools._validate_path), "a comment-only edit rebinds the exact source without launching an already-passed version twice")
+	state.set_disposition("failed")
+	var more_comments := commented + "# more explanation\n"
+	_write(script_path, more_comments)
+	_expect(not state.record_change(_script_proposal(commented, more_comments), "applied") and state.revision == 1 and state.status == "failed", "comments cannot turn an unchanged runtime failure into a new test/fix revision")
+	var external := more_comments.replace("pass", "print(\"external runtime change\")")
+	_write(script_path, external + "# explanation\n")
+	_expect(state.record_change(_script_proposal(external, external + "# explanation\n"), "applied") and not state.has_fresh_result(Tools._validate_path), "comments over a drifted runtime base must not rebind older evidence")
+	_write(script_path, SOURCE)
 
 
 func _test_binding() -> void:
@@ -81,10 +137,20 @@ func _test_binding() -> void:
 	_expect(not state.accept(binding, verdict, Tools._validate_path), "weak criteria must not satisfy no-error testing")
 	var wrong_scene := directory.path_join("other.tscn")
 	_write(wrong_scene, '[gd_scene format=3]\n[node name="Other" type="Node"]\n')
+	_expect(state.capture(wrong_scene, Tools._validate_path).get("uncovered", false), "binding the script bytes must not credit an unrelated scene startup")
+	_write(wrong_scene, '[gd_scene format=3]\n[ext_resource type="PackedScene" path="%s" id="level"]\n[node name="Menu" type="Node"]\nmetadata/later = ExtResource("level")\n' % scene_path)
+	_expect(state.capture(wrong_scene, Tools._validate_path).get("uncovered", false), "an unused scene resource is not a running player level")
+	_write(wrong_scene, FileAccess.get_file_as_string(wrong_scene) + '[node name="Level" parent="." instance=ExtResource("level")]\n')
+	_expect(state.capture(wrong_scene, Tools._validate_path).get("success", false), "a saved instance with the attached script is in startup scope")
+	_write(wrong_scene, FileAccess.get_file_as_string(wrong_scene) + 'script = null\n')
+	_expect(state.capture(wrong_scene, Tools._validate_path).get("uncovered", false), "an instance that overrides its script cannot verify its base scene's original attachment")
+	_write(wrong_scene, '[gd_scene format=3]\n[node name="Other" type="Node"]\n')
 	state.record_change({"filepath": scene_path, "new_content": FileAccess.get_file_as_string(scene_path)}, "applied")
 	_expect(not state.capture(wrong_scene, Tools._validate_path).get("success", false), "an unrelated launch scene must not cover a changed scene")
 	DirAccess.remove_absolute(wrong_scene)
 	_expect(Verification.explicitly_skips_run("Implement this. Do not run the game."), "explicit user opt-out must be respected")
+	_expect(Verification.explicitly_skips_run("Fix movement without running the game."), "natural no-run wording must block execution")
+	_expect(not Verification.explicitly_skips_run("> without running the game\nRun it now.") and not Verification.explicitly_skips_run("Fix it without running out of memory."), "quoted instructions and unrelated uses of running are not opt-outs")
 	_expect(Verification.explicitly_skips_run("Implement this; don't run.") and Verification.explicitly_skips_run("Do not run anything."), "brief explicit no-run instructions must also be honored")
 	_expect(not Verification.explicitly_skips_run("```\nDo not run the game\n```\nImplement it."), "code examples must not be treated as execution intent")
 	state.reset("Do not run the game.")
@@ -112,6 +178,12 @@ func _finish_response(controller: TestController) -> void:
 	await process_frame
 
 
+func _wait_requests(controller: TestController, count: int) -> bool:
+	var deadline := Time.get_ticks_msec() + 6000
+	while controller.api_client.requests.size() < count and Time.get_ticks_msec() < deadline: await process_frame
+	return controller.api_client.requests.size() >= count
+
+
 func _test_completion() -> void:
 	var pass_result: Dictionary = {"snapshot": {"verification_status": "passed", "elapsed_ms": 1600}, "verification": {"status": "passed"}}
 	var fail_result: Dictionary = {"snapshot": {"verification_status": "failed", "diagnostics": [{"severity": "error", "message": "fixture runtime error"}]}, "verification": {"status": "failed"}}
@@ -126,11 +198,24 @@ func _test_completion() -> void:
 
 	controller = _controller([pass_result])
 	controller.send_user_message("Implement feature. Do not run the game.")
+	_expect(not controller.api_client.requests[-1]["tools"].any(func(item): return item["function"]["name"] in ["run_main_scene", "run_current_scene"]), "explicit conversation intent must omit both launch tools")
 	controller._complete_edit_resolution("change", _proposal(), "applied", "Applied", true)
 	var denied: Dictionary = await controller._execute_tool_call({"id": "forbidden_run", "function": {"name": "run_main_scene", "arguments": "{}"}}, controller._active_turn_id)
 	_expect(denied["outcome"] == "failed" and controller.game_process_service.starts == 0, "explicit no-run intent must also deny model-requested launches")
 	await _finish_response(controller)
 	_expect(controller.game_process_service.starts == 0 and controller._startup_check.status == "skipped", "explicit no-run completion must not launch")
+	controller.send_user_message("Now check my fix")
+	controller._complete_edit_resolution("second", _proposal(), "applied", "Applied", true)
+	await _finish_response(controller)
+	_expect(controller.game_process_service.starts == 1 and controller._startup_check.status == "passed", "a subsequent turn must not inherit explicit no-run intent")
+	controller.free()
+
+	controller = _controller([])
+	controller.send_user_message("Explain my script with comments")
+	var comments := SOURCE + "# Helpful explanation\n"
+	controller._complete_edit_resolution("comments", _script_proposal(SOURCE, comments), "applied", "Applied", true)
+	await _finish_response(controller)
+	_expect(controller.game_process_service.starts == 0 and not controller._startup_check.has_changes(), "a validated comment-only completion needs no automatic game launch")
 	controller.free()
 
 	controller = _controller([pass_result])
@@ -155,7 +240,7 @@ func _test_completion() -> void:
 	controller.send_user_message("Implement feature")
 	controller._complete_edit_resolution("change", _proposal(), "applied", "Applied", true)
 	await _finish_response(controller)
-	var fixed := SOURCE + "# reviewed fix\n"
+	var fixed := SOURCE.replace("pass", "print(\"fixed\")")
 	_write(script_path, fixed)
 	controller._complete_edit_resolution("fix", _proposal(fixed), "applied", "Applied", true)
 	await _finish_response(controller)
@@ -163,6 +248,66 @@ func _test_completion() -> void:
 	_expect(controller.game_process_service.start_verifications[0] == controller.game_process_service.start_verifications[1], "reruns must retain exact criteria")
 	controller.free()
 	_write(script_path, SOURCE)
+
+	# A model-requested failed run cannot bypass the completion repair gate.
+	for should_fix in [false, true]:
+		controller = _controller([fail_result, pass_result])
+		controller.send_user_message("Implement and test the feature")
+		controller._complete_edit_resolution("change", _proposal(), "applied", "Applied", true)
+		controller.api_client.complete({"choices": [{"message": {"content": "", "tool_calls": [{"id": "agent_run", "type": "function", "function": {"name": "run_main_scene", "arguments": "{}"}}]}}]})
+		_expect(await _wait_requests(controller, 2) and controller._startup_check.status == "failed", "the normal tool continuation must observe an agent-requested startup failure")
+		await _finish_response(controller)
+		_expect(controller.is_busy() and controller.api_client.requests.size() == 3 and controller.game_process_service.starts == 1, "reused failed evidence must request one repair assessment without relaunch")
+		_expect(str(controller.api_client.requests[-1]["messages"]).contains("fixture runtime error"), "agent-requested failure assessment includes real diagnostics")
+		controller.game_process_service.stop_game()
+		if should_fix:
+			var corrected := SOURCE.replace("pass", "print(\"corrected\")")
+			_write(script_path, corrected)
+			controller._complete_edit_resolution("fix", _script_proposal(SOURCE, corrected), "applied", "Applied", true)
+		await _finish_response(controller)
+		_expect(not controller.is_busy() and controller.game_process_service.starts == (2 if should_fix else 1) and controller._startup_check.status == ("passed" if should_fix else "failed"), "agent-requested failure must retest a real fix or settle unchanged source without an assessment loop")
+		var calls := 0
+		var receipts := 0
+		for message in controller.message_history:
+			for call in message.get("tool_calls", []):
+				if call.get("id") == "agent_run": calls += 1
+			if message.get("role") == "tool" and message.get("tool_call_id") == "agent_run": receipts += 1
+		_expect(calls == 1 and receipts == 1, "completion repair preserves exactly one original tool call/result without replay")
+		controller.free()
+		_write(script_path, SOURCE)
+
+	controller = _controller([pass_result])
+	controller.send_user_message("Implement and check feature")
+	controller._complete_edit_resolution("change", _proposal(), "applied", "Applied", true)
+	await controller._execute_tool_call({"id": "late_error_run", "function": {"name": "run_main_scene", "arguments": "{}"}}, controller._active_turn_id)
+	controller.game_process_service.observe_run(1)
+	controller._accept_startup_snapshot(controller.game_process_service.get_snapshot())
+	controller.game_process_service.snapshot["diagnostics"] = [{"severity": "error", "message": "late runtime error"}]
+	await _finish_response(controller)
+	_expect(controller.is_busy() and controller.api_client.requests.size() == 2 and controller._startup_check.status == "failed" and str(controller.api_client.requests[-1]["messages"]).contains("late runtime error"), "late errors invalidate an earlier pass and enter the same repair gate")
+	await _finish_response(controller)
+	_expect(not controller.is_busy() and controller.game_process_service.starts == 1, "late failures also get only one assessment for unchanged code")
+	controller.game_process_service.stop_game()
+	controller.free()
+
+	for limit in ["rounds", "calls", "runs", "finalization", "cancel"]:
+		controller = _controller([fail_result])
+		controller.send_user_message("Implement and check feature")
+		controller._complete_edit_resolution("change", _proposal(), "applied", "Applied", true)
+		await controller._execute_tool_call({"id": "limited_run", "function": {"name": "run_main_scene", "arguments": "{}"}}, controller._active_turn_id)
+		controller.game_process_service.observe_run(1)
+		controller._accept_startup_snapshot(controller.game_process_service.get_snapshot())
+		match limit:
+			"rounds": controller._tool_rounds = controller.MAX_TOOL_ROUNDS
+			"calls": controller._tool_calls_admitted = controller.MAX_TOOL_CALLS_PER_TURN
+			"runs": controller._run_attempts = controller.MAX_RUN_ATTEMPTS_PER_TURN
+			"finalization": controller._loop_final_request = true
+			"cancel": controller.startup_check_updated.connect(func(_turn, check):
+				if check.get("assessment_pending", false): controller.cancel_current_request())
+		await _finish_response(controller)
+		_expect(not controller.is_busy() and controller.api_client.requests.size() == 1 and controller.game_process_service.starts == 1, "shared failure assessment must honor " + limit)
+		controller.game_process_service.stop_game()
+		controller.free()
 
 	controller = _controller([pass_result])
 	controller.send_user_message("Implement feature")
@@ -181,7 +326,7 @@ func _test_completion() -> void:
 	await controller._execute_tool_call({"id": "early_run", "function": {"name": "run_main_scene", "arguments": "{}"}}, controller._active_turn_id)
 	controller.game_process_service.observe_run(1)
 	controller.game_process_service.stop_game()
-	var later := SOURCE + "# later approved edit\n"
+	var later := SOURCE.replace("pass", "print(\"later\")")
 	_write(script_path, later)
 	controller._complete_edit_resolution("later", _proposal(later), "applied", "Applied", true)
 	await _finish_response(controller)

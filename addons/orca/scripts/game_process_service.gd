@@ -133,9 +133,15 @@ func stop_game() -> Dictionary:
 	if pid <= 0 or not _is_process_running(pid):
 		_finalize_natural_exit()
 		return _failure("The Orca-started game had already exited.")
+	# Stop is not a natural exit, but it cannot undo a startup interval already
+	# measured on this exact run. Final draining can still invalidate the result.
+	var startup_passed := false
+	if _active["verification"].get("kind") == "clean_startup":
+		startup_passed = _snapshot_active()["verification_status"] == "passed"
 	var kill_error := _kill_process(pid)
 	if kill_error != OK:
 		return _failure("Godot could not stop the Orca-owned game process: " + error_string(kill_error))
+	if startup_passed: _active["startup_passed_before_stop"] = true
 	_finalize("stopped", null, "Stopped by Orca.")
 	return _success(_format_stop_evidence(_last_snapshot), _final_run_data(_last_snapshot))
 
@@ -190,7 +196,7 @@ func criteria_id_for(verification: Dictionary) -> Dictionary:
 	var normalized := _normalize_verification(verification)
 	if not normalized.get("success", false):
 		return normalized
-	return {"success": true, "criteria_id": _criteria_id(normalized.get("verification", {}))}
+	return {"success": true, "criteria_id": _criteria_id(normalized["verification"]), "verification": normalized["verification"]}
 
 
 func shutdown() -> bool:
@@ -298,6 +304,7 @@ func _snapshot_active() -> Dictionary:
 		"verification_configured": not _active.get("verification", {}).is_empty(),
 		"verification": _active.get("verification", {}).duplicate(true)
 	}
+	if _active.get("startup_passed_before_stop") == true: snapshot["startup_passed_before_stop"] = true
 	var verification_status := str(_evaluate_verification(snapshot, _active.get("verification", {})).get("status", "unverified"))
 	var previous_verification_status := str(_active.get("last_verification_status", ""))
 	if not previous_verification_status.is_empty() and previous_verification_status != verification_status:
@@ -448,19 +455,21 @@ func _normalize_verification(raw: Dictionary) -> Dictionary:
 	if kind == "clean_startup":
 		if raw.has("expected_exit_code"):
 			return {"success": false, "error": "clean_startup does not accept expected_exit_code."}
-		if raw.has("minimum_runtime_ms") and typeof(raw["minimum_runtime_ms"]) != TYPE_INT:
-			return {"success": false, "error": "minimum_runtime_ms must be an integer."}
-		var minimum_runtime_ms := int(raw.get("minimum_runtime_ms", 1500))
-		if minimum_runtime_ms < MIN_STARTUP_VERIFICATION_MS or minimum_runtime_ms > MAX_STARTUP_VERIFICATION_MS:
+		var minimum = raw.get("minimum_runtime_ms", 1500)
+		if not _integer_in_range(minimum, MIN_STARTUP_VERIFICATION_MS, MAX_STARTUP_VERIFICATION_MS):
 			return {"success": false, "error": "minimum_runtime_ms must be between %d and %d." % [MIN_STARTUP_VERIFICATION_MS, MAX_STARTUP_VERIFICATION_MS]}
-		normalized["minimum_runtime_ms"] = minimum_runtime_ms
+		normalized["minimum_runtime_ms"] = int(minimum)
 	else:
 		if raw.has("minimum_runtime_ms"):
 			return {"success": false, "error": "expected_exit does not accept minimum_runtime_ms."}
-		if typeof(raw.get("expected_exit_code")) != TYPE_INT or int(raw["expected_exit_code"]) < -255 or int(raw["expected_exit_code"]) > 255:
+		if not _integer_in_range(raw.get("expected_exit_code"), -255, 255):
 			return {"success": false, "error": "expected_exit requires expected_exit_code between -255 and 255."}
 		normalized["expected_exit_code"] = int(raw["expected_exit_code"])
 	return {"success": true, "verification": normalized}
+
+
+static func _integer_in_range(value, minimum: int, maximum: int) -> bool:
+	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(value) and value == floorf(value) and value >= minimum and value <= maximum
 
 
 func _normalize_markers(raw, field_name: String) -> Dictionary:
@@ -496,7 +505,7 @@ func _evaluate_verification(snapshot: Dictionary, criteria = null) -> Dictionary
 		var elapsed := int(snapshot.get("elapsed_ms", 0))
 		if state == "exited" and snapshot.get("exit_code") != 0:
 			base_status = "failed"
-		elif state in ["running", "exited"] and elapsed >= required_runtime:
+		elif (state in ["running", "exited"] or (state == "stopped" and snapshot.get("startup_passed_before_stop") == true)) and elapsed >= required_runtime:
 			base_status = "passed"
 		elif state == "running":
 			base_status = "pending"

@@ -78,6 +78,12 @@ msgstr "끄기"
 msgid "Startup check"
 msgstr "시작 확인"
 
+msgid "\nExisting images: %s"
+msgstr "\n기존 이미지: %s"
+
+msgid "Validated the native hierarchy and existing Sprite2D images separately. Only the new child is appended to the saved scene."
+msgstr "네이티브 노드 계층과 기존 Sprite2D 이미지를 각각 검증했습니다. 저장된 씬에는 새 자식 노드만 추가합니다."
+
 msgid "Final startup check"
 msgstr "최종 시작 확인"
 

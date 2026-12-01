@@ -12,9 +12,12 @@ Instead of just answering questions, Orca uses **Function Calling** to actively 
 
 ## What We Have (Current State)
 
-**Unreleased development:** final saved-startup checks after runtime edits, bounded
-filename discovery and richer search coverage, skill supporting-file reads, expanded
-native child nodes and reviewed Sprite2D image references are implemented locally.
+**Unreleased development** adds startup checks after runtime edits, bounded filename
+discovery and richer search coverage, skill supporting-file reads, more native
+child nodes and reviewed Sprite2D image references. Verification is part of Work
+completion, with harmless comment-only edits avoiding automatic launches and failed
+startup tests returning to the approved-fix workflow. Adding a camera can follow
+assigning a sprite image.
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 

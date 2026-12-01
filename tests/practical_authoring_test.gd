@@ -34,6 +34,7 @@ func _run() -> void:
 	_write_texture(Color.RED)
 	_test_child_nodes()
 	_test_texture_lifecycle()
+	await _test_textured_child()
 	await _test_permissions_and_capabilities()
 	_expect(not FileAccess.file_exists(marker), "texture preparation/application/revert must never execute scene scripts")
 	_remove_tree(directory)
@@ -106,6 +107,49 @@ func _test_texture_lifecycle() -> void:
 		if OS.execute("ln", PackedStringArray(["-s", ProjectSettings.globalize_path(texture_path), ProjectSettings.globalize_path(linked)])) == 0:
 			wrong["texture_path"] = linked
 			_expect(not Tools.prepare_reviewed_change("propose_sprite_texture_change", "link", wrong).get("success", true), "texture symbolic links must be denied")
+
+
+func _test_textured_child() -> void:
+	var plain := '[gd_scene format=3]\n[node name="Root" type="Node2D"]\n[node name="Sprite" type="Sprite2D" parent="."]\nposition = Vector2(2, 3)\n'
+	var build := TextureProposal._candidate(plain.replace("\n", "\r\n"), "./Sprite", texture_path)
+	var textured: String = build["content"]
+	var path := directory.path_join("textured.tscn")
+	_write(path, textured)
+	var op := {"operation": "add_node", "parent_path": "./Sprite", "node_type": "Camera2D", "node_name": "Camera"}
+	var args := {"scene_path": path, "base_hash": textured.sha256_text(), "operations": [op]}
+	var proposal := Tools.prepare_reviewed_change("propose_scene_changes", "camera", args)
+	_expect(proposal.get("success", false), "textured camera should prepare: " + str(proposal.get("error", "")))
+	if not proposal.get("success", false): return
+	_expect(not Tools.prepare_reviewed_change("propose_scene_changes", "legacy", args, false).get("success", true), "legacy authoring cannot opt into the new texture-bearing scene path")
+	var controller := CloudGateController.new()
+	root.add_child(controller)
+	controller._turn_provider_config = {"provider": "orca_cloud"}
+	var legacy := args.duplicate(true)
+	legacy["operations"][0]["node_type"] = "Node2D"
+	var denied: Dictionary = await controller._execute_tool_call({"id": "old_catalog", "function": {"name": "propose_scene_changes", "arguments": JSON.stringify(legacy)}})
+	_expect(denied["outcome"] == "failed" and controller._pending_change_id.is_empty(), "even an old enum value must not grant resource-bearing child edits without Cloud capability")
+	controller.free()
+	var tampered := proposal.duplicate(true)
+	tampered["new_content"] += "\nmetadata/extra = true\n"
+	tampered["new_hash"] = str(tampered["new_content"]).sha256_text()
+	_expect(Tools.apply_reviewed_change(tampered).begins_with("Error:"), "recomputed hashes must not authorize additional edits")
+	_write_texture(Color.BLUE)
+	_expect(Tools.apply_reviewed_change(proposal).begins_with("Error:") and FileAccess.get_file_as_string(path) == textured, "image drift before child Apply must not change the scene")
+	_write_texture(Color.RED)
+	_expect(Tools.apply_reviewed_change(proposal).begins_with("Applied"), "approved child should apply")
+	var applied := FileAccess.get_file_as_string(path)
+	_expect(applied.begins_with(textured) and not applied.replace("\r\n", "").contains("\n"), "all prior bytes and CRLF must survive the append")
+	_write_texture(Color.BLUE)
+	_expect(Tools.revert_reviewed_change(proposal).begins_with("Error:") and FileAccess.get_file_as_string(path) == applied, "image drift before child Revert must preserve the authored scene")
+	_write_texture(Color.RED)
+	_write(path, applied + "\n; user's newer work\n")
+	_expect(Tools.revert_reviewed_change(proposal).begins_with("Conflict:"), "child Revert must protect newer scene edits")
+	_write(path, applied)
+	_expect(Tools.revert_reviewed_change(proposal).begins_with("Reverted") and FileAccess.get_file_as_string(path) == textured, "child Revert must restore the exact already-textured scene")
+	for extra in ['metadata/opaque = Object(Node)\n', 'script = null\n', '[sub_resource type="RectangleShape2D" id="Shape"]\n']:
+		_write(path, textured + extra)
+		args["base_hash"] = (textured + extra).sha256_text()
+		_expect(not Tools.prepare_reviewed_change("propose_scene_changes", "unsupported", args).get("success", true), "unsupported dependencies or serialized expressions must be rejected before packing")
 
 
 func _test_permissions_and_capabilities() -> void:

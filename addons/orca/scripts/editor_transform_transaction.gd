@@ -158,12 +158,21 @@ static func capture_save_receipt(path: String) -> Dictionary:
 	return {"path": path, "hash": str(file["content"]).sha256_text(), "root": weakref(scene), "history": weakref(history), "version": history.get_version(), "index": history.get_current_action(), "count": history.get_history_count(), "action": history.get_current_action_name()}
 
 
-func record_saved_state(receipt: Dictionary) -> void:
-	if not _applied or not _check_identity(false).is_empty() or not _history_matches(): return
-	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return
+func _matches_save_receipt(receipt: Dictionary) -> bool:
+	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return false
 	var history := EditorInterface.get_editor_undo_redo().get_history_undo_redo(_history_id)
-	if not receipt.get("history") is WeakRef or receipt["history"].get_ref() != history: return
-	if receipt.get("version") != _version or receipt.get("index") != _action_index or receipt.get("count") != _history_count or receipt.get("action") != _action_name: return
+	return receipt.get("history") is WeakRef and receipt["history"].get_ref() == history and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
+
+
+func _startup_content_matches(content: String, receipt: Dictionary) -> bool:
+	var hash := content.sha256_text()
+	var observed: bool = hash == _observed_saved_hash or (hash == receipt.get("hash") and _matches_save_receipt(receipt))
+	var saved := _snapshot_from_saved(SavedTransform.inspect(_proposal["filepath"], _proposal["operations"][0]["node_path"], content), observed)
+	return saved.get("success", false) and saved["snapshot"] == _after
+
+
+func record_saved_state(receipt: Dictionary) -> void:
+	if not _applied or not _check_identity(false).is_empty() or not _history_matches() or not _matches_save_receipt(receipt): return
 	var live := _live_snapshot()
 	if not live.get("success", false) or live.get("snapshot") != _after: return
 	var file := Contract._read_scene_file(_proposal["filepath"])

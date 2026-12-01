@@ -112,7 +112,7 @@ class FakeGameProcessService:
 		return {"success": true, "snapshot": snapshot.duplicate(true), "changed_since": int(snapshot.get("sequence", 0)) > after_sequence}
 
 	func criteria_id_for(verification: Dictionary) -> Dictionary:
-		return {"success": true, "criteria_id": JSON.stringify(verification).sha256_text() if not verification.is_empty() else ""}
+		return {"success": true, "criteria_id": JSON.stringify(verification).sha256_text() if not verification.is_empty() else "", "verification": verification.duplicate(true)}
 
 	func verify_run(requested_run_id: int) -> Dictionary:
 		if requested_run_id != run_id:
@@ -221,7 +221,7 @@ class FakeTools:
 			"status": "pending"
 		}
 
-	func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary) -> Dictionary:
+	func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary, _allow_textured_child: bool = true) -> Dictionary:
 		if tool_name == "apply_patch":
 			return prepare_file_patch(change_id, str(arguments.get("filepath", "")), str(arguments.get("base_hash", "")), arguments.get("edits", []))
 		prepare_calls += 1
