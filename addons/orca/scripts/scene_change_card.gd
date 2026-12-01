@@ -82,7 +82,7 @@ func _ready() -> void:
 func configure(proposal: Dictionary) -> void:
 	_proposal = proposal
 	var summary: Dictionary = proposal.get("scene_summary", {})
-	var trust_review := str(proposal.get("approval_stage", "")) == "script_trust"
+	var trust_review := str(proposal.get("approval_stage", "")) in ["script_trust", "instance_trust"]
 	var editor_current: bool = proposal.get("application_strategy") == "editor_current"
 	CardHeader.set_status(_status_label, "trust_review" if trust_review else "review")
 	Localization.bind(_validation_label, &"text", "Warning: %s" if trust_review else "Validated: %s", [Localization.source(str(proposal.get("validation", {}).get("message", "Passed")))])
@@ -146,9 +146,15 @@ func configure(proposal: Dictionary) -> void:
 				_title_label.text = "Reparent Scene Node"
 				Localization.bind(details, &"text", "Target    %s\nNode      %s\nPrevious  %s\nProposed  %s", [target, str(summary.get("node_name", "")), str(summary.get("old_parent_path", "")), str(summary.get("new_parent_path", ""))])
 			"instantiate_child_scene":
-				_title_label.text = "Instantiate Child Scene"
+				_title_label.text = "Authorize Scene Instance" if trust_review else "Add Scene Instance"
 				var instance: Dictionary = summary.get("instance", {})
-				Localization.bind(details, &"text", "Target  %s\nParent  %s\nScene   %s\nNode    %s", [target, str(instance.get("parent_path", "")), str(instance.get("scene_path", "")), str(instance.get("path", ""))])
+				var parts := [["Target  %s\nParent  %s\nScene   %s\nNode    %s", [target, str(instance.get("parent_path", "")), str(instance.get("scene_path", "")), str(instance.get("path", ""))]]]
+				if instance.has("position"): parts.append(["\nPosition  %s (local to parent)", [JSON.stringify(instance["position"])]])
+				if trust_review:
+					parts.append(["\nScripts   %s\n\nTrust permits Godot to load and initialize this exact child scene and its reviewed scripts. The level stays unchanged until Apply.", [", ".join(summary.get("script_paths", []))]])
+				elif proposal.get("scene_validation") == "scene_instance":
+					parts.append(["\n\nAdds one linked instance with its native resources and signals. Unrelated level records and the source asset remain intact.", []])
+				Localization.bind_parts(details, &"text", parts)
 			"connect_signal", "disconnect_signal":
 				_title_label.text = "Connect Scene Signal" if str(summary.get("operation")) == "connect_signal" else "Disconnect Scene Signal"
 				var connection: Dictionary = summary.get("connection", {})
@@ -163,6 +169,8 @@ func configure(proposal: Dictionary) -> void:
 			var parts: Array = bindings.get(&"text", {}).get("parts", []).duplicate(true)
 			if str(summary.get("operation")) == "set_property":
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies the reviewed native property in the editor only; save the scene before running it.", []])
+			elif str(summary.get("operation")) == "instantiate_child_scene":
+				parts.append(["\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control.", []])
 			else:
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies in the editor only; save the scene before running it. Script trust also covers live attachment, property restoration and revalidation.", []])
 			Localization.bind_parts(details, &"text", parts)

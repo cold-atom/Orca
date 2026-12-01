@@ -6,6 +6,25 @@ restores owner credentials nor sends update checks/background component download
 
 ## Normal-editor fixture runner
 
+### Linked 2D scene placement (unreleased)
+
+```bash
+python3 tests/run_editor_test.py scene_instance_editor_test.gd
+python3 tests/run_editor_test.py scene_instance_editor_test.gd --graphical
+```
+
+This disposable normal-editor case creates a real animated/scripted coin with PNG,
+WAV, CircleShape2D, SpriteFrames/AtlasTexture, animation method track and self-signal.
+The level contains a tileset, scripts and existing linked platform/coin instances.
+It verifies saved text insertion/CRLF, stale sources, legacy parameter denial,
+complete preflight before tab navigation, dirty active/background tabs, Trust then
+Apply even under script Auto apply, native ownership/Undo/Redo, public save receipts,
+inverse Revert, rejection/Stop and standalone-mutation batching. A fixed owned
+headless child process proves score increment and animation-driven pickup removal.
+Review copies omit live objects/trust/source authority; five-language narrow cards
+are exercised. Use the existing XDG/startup isolation below. General gameplay,
+live-model selection/placement and Windows/macOS interaction remain acceptance work.
+
 ### Project workflow improvements (unreleased)
 
 ```bash

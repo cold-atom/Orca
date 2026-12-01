@@ -2703,6 +2703,33 @@ msgstr "已自动应用到 Blender · 待保存"
 msgid "Allow automatic live Blender operations"
 msgstr "允许自动执行 Blender 实时操作"
 
+msgid "Authorize Scene Instance"
+msgstr "授权场景实例"
+
+msgid "Add Scene Instance"
+msgstr "添加场景实例"
+
+msgid "\nPosition  %s (local to parent)"
+msgstr "\n位置  %s（相对于父节点）"
+
+msgid "\nScripts   %s\n\nTrust permits Godot to load and initialize this exact child scene and its reviewed scripts. The level stays unchanged until Apply."
+msgstr "\n脚本   %s\n\n信任操作允许 Godot 加载并初始化此确切的子场景及其已审查脚本。点击应用前，关卡保持不变。"
+
+msgid "\n\nAdds one linked instance with its native resources and signals. Unrelated level records and the source asset remain intact."
+msgstr "\n\n添加一个关联实例，保留其原生资源和信号。无关的关卡记录与源资源保持完整。"
+
+msgid "\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control."
+msgstr "\n\n保持关卡打开，保留此前未保存的编辑及 Godot 原生撤销功能。仅应用于编辑器；保存由你决定。"
+
+msgid "Validated one linked scene insertion and bounded source identities without loading or repacking the level."
+msgstr "已验证单个关联场景的插入及有界源文件标识，未加载或重新打包关卡。"
+
+msgid "Review the exact child scene and scripts before Godot loads and initializes this instance. The level has not been loaded or changed."
+msgstr "在 Godot 加载并初始化此实例前，请审查确切的子场景及脚本。关卡未被加载或修改。"
+
+msgid "Prepared the exact trusted child instance off-tree; the live level and earlier edits remain unchanged. Apply adds one linked instance with native Undo."
+msgstr "已在场景树外准备确切的受信任子实例；打开的关卡及此前编辑保持不变。应用后将添加一个支持原生撤销的关联实例。"
+
 msgid "Allow live operations"
 msgstr "允许实时操作"
 

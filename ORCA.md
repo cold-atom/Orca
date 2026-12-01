@@ -18,6 +18,10 @@ child nodes and reviewed Sprite2D image references. Verification is part of Work
 completion, with harmless comment-only edits avoiding automatic launches and failed
 startup tests returning to the approved-fix workflow. Adding a camera can follow
 assigning a sprite image.
+Ordinary linked 2D assets can also be placed in resource-bearing levels while the
+scene stays open, preserving earlier unsaved edits and native Undo. Orca handles
+existing target-tab focus; scripted live instances use Trust then Apply, while
+closed levels receive text-preserving insertion. Position is included in the review.
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 

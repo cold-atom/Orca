@@ -15,7 +15,7 @@ const OTHER := "res://tests/fixtures/editor_attach_other.tscn"
 class StopAfterEditorApply extends RefCounted:
 	var controller
 	func get_tool_definitions(edit: bool, switch: bool) -> Array: return Tools.get_tool_definitions(edit, switch)
-	func prepare_reviewed_change(name: String, id: String, arguments: Dictionary, textured: bool = true) -> Dictionary: return Tools.prepare_reviewed_change(name, id, arguments, textured)
+	func prepare_reviewed_change(name: String, id: String, arguments: Dictionary, textured: bool = true, instances: bool = true) -> Dictionary: return Tools.prepare_reviewed_change(name, id, arguments, textured, instances)
 	func apply_reviewed_change(proposal: Dictionary) -> String:
 		var result := Tools.apply_reviewed_change(proposal)
 		controller.cancel_current_request()
@@ -120,7 +120,8 @@ func _test_conflicts() -> void:
 	await _settle()
 	_check(Tools.apply_reviewed_change(proposal).begins_with("Conflict:"), "Apply must fail if the scene tab changed")
 	var background := _prepare("background", "./Actor", "position", _vector(10, 20))
-	_check(not background.get("success", true) and str(background.get("error", "")).contains("active tab"), "background target must request a tab switch")
+	_check(background.get("success", false) and background.get("application_strategy") == "editor_current" and EditorInterface.get_edited_scene_root() == scene and scene.get_node("Actor").position == Vector2.ZERO, "background property review must focus the existing target without applying the proposed value")
+	if background.get("success", false): background["_editor_transaction"].dispose_pending()
 	EditorInterface.open_scene_from_path(SCENE)
 	await _settle()
 	manager.create_action("Intervening edit", UndoRedo.MERGE_DISABLE, scene)

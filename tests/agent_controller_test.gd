@@ -221,7 +221,7 @@ class FakeTools:
 			"status": "pending"
 		}
 
-	func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary, _allow_textured_child: bool = true) -> Dictionary:
+	func prepare_reviewed_change(tool_name: String, change_id: String, arguments: Dictionary, _allow_textured_child: bool = true, _allow_scene_instances: bool = true) -> Dictionary:
 		if tool_name == "apply_patch":
 			return prepare_file_patch(change_id, str(arguments.get("filepath", "")), str(arguments.get("base_hash", "")), arguments.get("edits", []))
 		prepare_calls += 1

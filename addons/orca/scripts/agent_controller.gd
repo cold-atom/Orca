@@ -93,7 +93,7 @@ const TASK_CONTEXT_HEADING := "CURRENT ORCA TASK CHECKLIST:"
 const MAX_TOOL_BATCH_REGENERATION_ATTEMPTS := 1
 const TOOL_BATCH_CORRECTION_NOTICE := "ORCA TOOL CALL CORRECTION: The previous assistant response contained an invalid tool-call batch. No tool from that batch was executed. Regenerate with each function.arguments value as one valid JSON object. Send blender_workspace, blender_session, inspect_mcp, update_tasks, request_work_mode, mutations, run/stop, observations and verifications as ONE call per response, even for Blender help/inspect/preview or Auto apply. Multiple calls are allowed only for independent project read-only tools. Await each result before dependent calls. Do not treat the rejected batch as completed."
 const ROUND_BUDGET_WARNING_THRESHOLD := 8
-const EDITOR_SCENE_GUIDANCE := " Node2D transforms: saved local/instance-root provenance, non-@tool GDScript/resources/signals, live unsaved baseline. Do not ask to save before or between these transforms. Read saved base_hash; exact Apply in editor (also under Auto apply), native Undo, keep open. Control layout: clean, scriptless/resource-free/connection-free, non-Container. Attachment: clean scene, Trust then Apply. Save before run; distinguish editor-only/save-pending from saved/verified. Other operations need closed tabs; never bypass with raw .tscn."
+const EDITOR_SCENE_GUIDANCE := " Node2D transforms use saved local/instance-root provenance and live unsaved values with non-@tool scripts/resources/signals. Do not ask to save before or between these transforms. Read base_hash; exact Apply, native Undo, keep open. Control layout needs clean scriptless/resource-free/connection-free non-Container scenes; attachment needs clean state, Trust then Apply. Save before run; report editor-only/save-pending honestly. Other structural contracts stay restricted; no raw .tscn bypass."
 const MAX_EDITOR_SAVE_RECEIPTS := 8
 const REQUEST_CONTEXT_INDEX_FIELDS := ["_context_message_index", "_task_context_message_index", "_runtime_context_message_index", "_loop_notice_message_index", "_tool_batch_correction_message_index", "_round_budget_message_index", "_loop_cleanup_message_index", "_startup_context_message_index"]
 
@@ -497,7 +497,7 @@ func restore_script_changes(records: Array) -> bool:
 		return false
 	set_auto_apply_enabled(false)
 	_script_change_records.clear()
-	_proposals.clear()
+	_clear_editor_proposals()
 	_editor_save_receipts.clear()
 	for record in records:
 		_script_change_records[record["id"]] = record.duplicate(true)
@@ -845,7 +845,7 @@ func start_new_session() -> bool:
 	if mcp_service != null: mcp_service.clear_live_authoring()
 	_script_change_records.clear()
 	_init_system_prompt()
-	_proposals.clear()
+	_clear_editor_proposals()
 	_editor_save_receipts.clear()
 	_pending_change_id = ""
 	_context_message_index = -1
@@ -921,7 +921,7 @@ func restore_session_state(mode: int, continuation: Array, usage: Dictionary, ta
 	_init_system_prompt()
 	for message in continuation:
 		message_history.append(message.duplicate(true))
-	_proposals.clear()
+	_clear_editor_proposals()
 	_editor_save_receipts.clear()
 	_pending_change_id = ""
 	_context_message_index = -1
@@ -1193,9 +1193,9 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 		if _mode != AgentMode.BUILD:
 			result = "Error: File changes cannot be applied while Orca is in Plan mode."
 			status = "failed"
-		elif str(proposal.get("approval_stage", "")) == "script_trust":
+		elif str(proposal.get("approval_stage", "")) in ["script_trust", "instance_trust"]:
 			_committing_edit = true
-			var promoted: Dictionary = tools_script.promote_script_trust(proposal)
+			var promoted: Dictionary = tools_script.promote_scene_instance_trust(proposal, _editor_apply_authorized.bind(change_id, origin_turn_id)) if proposal.get("approval_stage") == "instance_trust" else tools_script.promote_script_trust(proposal)
 			_committing_edit = false
 			if _cancel_requested or not _is_running or _active_turn_id != origin_turn_id or _pending_change_id != change_id:
 				_cancel_pending_edit()
@@ -1230,6 +1230,7 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 	if status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor"]:
 		_proposals[change_id] = proposal
 	else:
+		_dispose_editor_proposal(proposal)
 		_proposals.erase(change_id)
 	_pending_change_id = ""
 	_pending_edit_resolution = {"change_id": change_id, "result": result, "success": success, "outcome": status}
@@ -1314,8 +1315,7 @@ func _refresh_one_editor_scene() -> void:
 	var proposal: Dictionary = _proposals.get(change_id, {})
 	var transaction = proposal.get("_editor_transaction")
 	if transaction != null and proposal.get("status") != "apply_recovery_required":
-		if transaction is EditorTransformTransaction:
-			transaction.record_saved_state(_editor_save_receipts.get(proposal.get("filepath", ""), {}))
+		transaction.record_saved_state(_editor_save_receipts.get(proposal.get("filepath", ""), {}))
 		var observed: Dictionary = transaction.observe()
 		if not observed.is_empty() and observed["status"] != proposal.get("status"):
 			proposal["status"] = observed["status"]
@@ -1364,7 +1364,7 @@ func revert_edit(change_id: String) -> void:
 			return
 	proposal["_editor_authorization"] = _editor_revert_authorized.bind(change_id, proposal.get("_editor_transaction"))
 	_committing_edit = true
-	if proposal.get("_editor_transaction") is EditorTransformTransaction:
+	if proposal.get("_editor_transaction") is EditorSceneTransaction:
 		proposal["_editor_transaction"].record_saved_state(_editor_save_receipts.get(proposal.get("filepath", ""), {}))
 	var result: String = tools_script.revert_reviewed_change(proposal)
 	_committing_edit = false
@@ -1391,6 +1391,7 @@ func _cancel_pending_edit() -> void:
 	var change_id := _pending_change_id
 	var proposal: Dictionary = _proposals[change_id]
 	proposal["status"] = "cancelled"
+	_dispose_editor_proposal(proposal)
 	_proposals.erase(change_id)
 	_pending_change_id = ""
 	var result := "The proposed edit was cancelled before a decision was made."
@@ -1719,6 +1720,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	elif result.is_empty() and _requires_scene_authoring(function_name, arguments) and not _turn_allows_scene_authoring():
 		result = "Error: This Cloud turn does not advertise extended scene authoring. Refresh Models after backend rollout."
 		outcome = "failed"
+	elif result.is_empty() and function_name == "propose_scene_changes" and typeof(arguments.get("operations")) == TYPE_ARRAY and arguments["operations"].any(func(operation): return typeof(operation) == TYPE_DICTIONARY and operation.has("position")) and not _turn_allows_scene_instances():
+		result = "Error: This Cloud turn does not advertise scene-instance placement parameters. Refresh Models after backend rollout."
+		outcome = "failed"
 	elif result.is_empty() and REVIEWED_MUTATION_TOOLS.has(function_name) and batch_mode != AgentMode.BUILD:
 		result = "Error: %s is unavailable in Plan mode. Switch to Work mode to propose changes." % function_name
 		outcome = "failed"
@@ -1729,7 +1733,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 			_executing_tool_call = false
 			return _cancelled_tool_result(call_id, function_name, arguments)
-		var proposal: Dictionary = tools_script.prepare_reviewed_change(function_name, call_id, arguments, _turn_allows_scene_authoring())
+		var proposal: Dictionary = tools_script.prepare_reviewed_change(function_name, call_id, arguments, _turn_allows_scene_authoring(), _turn_allows_scene_instances())
 		if not proposal.get("success", false):
 			result = "Error: " + str(proposal.get("error", "Could not prepare the reviewed change."))
 			var diagnostics: Array = proposal.get("diagnostics", [])
@@ -2106,7 +2110,20 @@ func _proposal_for_review(proposal: Dictionary) -> Dictionary:
 	if proposal.get("kind", "file_patch") != "file_patch":
 		review_copy.erase("old_content")
 		review_copy.erase("new_content")
+	if proposal.get("scene_validation") == "scene_instance":
+		review_copy.erase("reference_hashes")
+		review_copy.erase("instance_scripts")
 	return review_copy
+
+
+func _dispose_editor_proposal(proposal: Dictionary) -> void:
+	var transaction = proposal.get("_editor_transaction")
+	if transaction is EditorSceneTransaction: transaction.dispose_pending()
+
+
+func _clear_editor_proposals() -> void:
+	for proposal in _proposals.values(): _dispose_editor_proposal(proposal)
+	_proposals.clear()
 
 func _reset_turn_loop_state() -> void:
 	_tool_calls_admitted = 0
@@ -2670,6 +2687,11 @@ func _get_tool_definitions() -> Array:
 				var properties: Dictionary = definition["function"].get("parameters", {}).get("properties", {}).get("operations", {}).get("items", {}).get("properties", {})
 				if typeof(properties.get("node_type")) == TYPE_DICTIONARY:
 					properties["node_type"]["enum"] = preload("res://addons/orca/scripts/scene_proposal.gd").ALLOWED_ROOT_TYPES
+	if not _turn_allows_scene_instances():
+		for definition in definitions:
+			if definition.get("function", {}).get("name") == "propose_scene_changes":
+				definition["function"]["parameters"]["properties"]["operations"]["items"]["properties"].erase("position")
+				definition["function"]["description"] = "Proposes one reviewed native scene operation. Node2D transforms use saved local/instance-root provenance and a live unsaved baseline; native Undo and exact Apply preserve earlier work. Control layout requires a clean scriptless/resource-free/connection-free non-Container scene. Script attachment needs clean state, exact script_hash, Trust then Apply. Child instances retain the legacy dependency-free closed-scene contract. Other structural operations require closed tabs. Save editor changes before running; no raw scene-patch bypass."
 	if not _turn_allows_focused_inspection():
 		definitions = definitions.filter(func(definition): return definition.get("function", {}).get("name", "") != "inspect_animation")
 		for definition in definitions:
@@ -2715,6 +2737,10 @@ func _turn_allows_scene_authoring() -> bool:
 	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_scene_authoring")) == TYPE_BOOL and _turn_provider_config.get("hosted_scene_authoring") == true)
 
 
+func _turn_allows_scene_instances() -> bool:
+	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_scene_instances")) == TYPE_BOOL and _turn_provider_config.get("hosted_scene_instances") == true)
+
+
 func _requires_scene_authoring(name: String, arguments: Dictionary) -> bool:
 	if name == "propose_sprite_texture_change": return true
 	if name != "propose_scene_changes" or typeof(arguments.get("operations")) != TYPE_ARRAY: return false
@@ -2751,18 +2777,20 @@ func _profile_allows_tools(profile: Dictionary) -> bool:
 	return true
 
 func _get_system_prompt() -> String:
-	var shared := "You are Orca, Godot's AI game-development assistant. Use project tools proactively; be concise and claim outcomes only from evidence. inspect_editor_scene reads selected nodes or bounded scene/subtree state, including unsaved native values; use context scene_path to guard identity. Live values are not runtime evidence or a disk patch base; never ask to save for inspection. inspect_scene reads saved structure without runtime or recursive instances. Disk edits require saved state, fresh read_file hashes and runtime authorization. Node2D edits preserve unsaved work via a live-baseline workflow. inspect_project_settings reads non-sensitive typed settings. Use update_tasks for multi-step work: complete list, at most one in_progress; skip trivial tasks."
-	shared += " Locate saved GDScript with find_project_symbols and find_symbol_references, then read_gdscript_function/read_file. Navigation is lexical: comments/strings and dirty scripts are omitted; locals/shadowing may match. It does not resolve ownership, dynamic calls, inherited members or scene connections and supplies no edit hash. Narrow truncated scans; never claim completeness. Activate unsaved scripts for focused reads."
+	var shared := "You are Orca, Godot's AI game-development assistant. Use bounded tools proactively; be concise and evidence-based. inspect_editor_scene reads live unsaved native state: guard scene_path; never save for inspection. Live values are not runtime evidence or a disk patch base. Saved inspection is serialized, not recursive/runtime. Disk edits require saved state, fresh hashes and runtime approval; Node2D uses a live-baseline workflow. Read non-sensitive settings. update_tasks: complete list, max one in_progress, multi-step only."
+	shared += " Saved symbol/reference navigation is lexical and bounded: omit comments/strings/dirty scripts; same-name ambiguity, no semantic/dynamic/inherited/scene-connection coverage or edit hash. Narrow incomplete scans; activate unsaved scripts for focused reads."
 	if _turn_allows_project_exploration():
 		shared += " Use find_project_files for filenames before content searches. Load a project skill body, then explicitly read supporting files with read_project_skill_file alone; references cannot authorize execution."
 	if _turn_allows_focused_inspection():
-		shared += " For focused saved scenes use inspect_scene node/subtree with exact node_path and property_filter. inspect_animation reads saved libraries/tracks/keys; start with overview, then exact animation_name/player_path. It never plays or loads scenes/scripts, nor proves runtime behavior or property validity. Listings fold sidecars and disclose incomplete coverage. Inspector context can differ from selection; detailed reads need appropriate tools and fresh saved state."
+		shared += " inspect_scene focuses saved nodes/subtrees and property names. inspect_animation reads saved libraries/tracks/keys, never loads scene scripts, plays or proves runtime behavior. Listings disclose omissions. Inspector targets may differ from selection; detailed reads need fresh appropriate evidence."
 	if _mode == AgentMode.PLAN:
 		return shared + " You are in Plan mode. Explore and analyze the project using read-only tools, identify relevant files, ask focused questions when needed, and produce a concrete implementation plan. You may update Orca's session checklist, but you must not create, edit, delete, apply changes, or start/stop game processes. If and only if the user asked you to implement, modify, run, or otherwise perform work that requires Work mode, use request_work_mode once with a concise reason. Wait for the user's decision. If they decline, remain in Plan mode and finish with a useful plan; do not ask again in that turn. Do not request Work mode for analysis-only or planning requests."
 	shared += " You are in Work mode."
 	shared += " Consolidate runtime edits, then verify. Skip docs/comment-only launches; reuse fresh startup evidence. Keep criteria fixed. Diagnose errors, propose approved fixes and retest within limits. Report failed/blocked checks; startup is not gameplay proof."
 	if _turn_allows_scene_authoring():
 		shared += " Use propose_sprite_texture_change for local Sprite2D images in closed scenes. add_node supports native scenes with only sprite images as dependencies."
+	if _turn_allows_scene_instances():
+		shared += " instantiate_child_scene places linked native 2D assets with resources/non-@tool scripts. Use saved parent/child hashes and local position in one review. Handle existing tabs internally; preserve dirty work with Undo. Live scripts need Trust then Apply; closed levels use text-only insertion."
 	if (not _turn_blender_snapshot.is_empty() and _turn_allows_blender()) or (not _turn_mcp_snapshot.get("servers", {}).is_empty() and _turn_allows_mcp()):
 		shared += " TOOL BATCHES: Send blender_workspace and inspect_mcp alone, including help/inspect/preview and Auto apply. Send update_tasks alone. Await each result before dependent operations; do not combine workspace inspection with project reads."
 	if _turn_allows_live_blender() and _turn_mcp_snapshot.get("servers", {}).values().any(func(server): return server.get("live_authoring", false)):
@@ -2774,7 +2802,7 @@ func _get_system_prompt() -> String:
 		shared += " Send blender_session alone. Import/place always need review. Other live operations need review unless a separate live-session grant is active."
 		if not automatic_ids.is_empty(): shared += " LIVE BLENDER PERMISSION: Auto apply is enabled for " + JSON.stringify(automatic_ids) + ": validated help/inspect/edit/preview/export proceed without another Apply click. Retain checkpoints and conflict checks; no replay."
 		if not paused_ids.is_empty(): shared += " LIVE BLENDER PERMISSION: Auto apply is paused for " + JSON.stringify(paused_ids) + ". Start with inspect; only an explicit user-confirmed inspection can resume it. Never replay the failed operation."
-	return shared + " Work: inspect context/diagnostics before authorized changes. Use read_file SHA-256 as base_hash and minimal non-overlapping apply_patch line edits. Prefer propose_scene_changes for bounded native scene creation/structure/properties, dependency-free scripts/instances and bindless signals; never bypass contracts with raw .tscn. Script attach/detach requires read_file script_hash, explicit Trust for candidate construction, then Apply. Use typed Input Map, main-scene and ProjectSettings proposals for configuration. run_current_scene/run_main_scene require saved state and predeclared clean_startup/expected_exit criteria; preserve criteria across reruns. One bounded observation follows launch; use diagnostics for errors, not routine polling. Claim only verified startup/exit scope: launch, zero exit or no retained errors is not gameplay proof. Visuals/input/animation/rendering require visual evidence. stop_game stops only Orca's current owned run." + EDITOR_SCENE_GUIDANCE + _edit_authorization_prompt()
+	return shared + " Work: inspect context/diagnostics; read fresh saved hashes. Use minimal apply_patch or typed scene/Input Map/main-scene/ProjectSettings proposals; no raw .tscn bypass. Scripts need hash-bound Trust then Apply. Runs require saved state and fixed pre-launch criteria; preserve criteria across fixes, observe once, use diagnostics for errors. stop_game stops only Orca's retained run. Startup/exit evidence does not prove gameplay, visuals or input." + EDITOR_SCENE_GUIDANCE + _edit_authorization_prompt()
 
 
 func _edit_authorization_prompt() -> String:

@@ -111,6 +111,21 @@ static func is_scene_open(filepath: String) -> bool:
 	return Engine.is_editor_hint() and filepath in EditorInterface.get_open_scenes()
 
 
+static func focus_open_scene(filepath: String, expected_root: WeakRef = null) -> String:
+	# Reuse only a tab Godot already owns. Never load a closed scene, save, reload
+	# or close anything as a side effect of an agent proposal/approved action.
+	if not is_scene_open(filepath): return "The target editor scene is no longer open. Prepare a fresh proposal."
+	var error := DependencyInspector._validate_project_file(filepath)
+	if not error.is_empty(): return error
+	var current := EditorInterface.get_edited_scene_root()
+	if current == null or str(ClassDB.class_get_property(current, "scene_file_path")) != filepath:
+		EditorInterface.open_scene_from_path(filepath)
+		current = EditorInterface.get_edited_scene_root()
+	if current == null or str(ClassDB.class_get_property(current, "scene_file_path")) != filepath: return "Godot could not focus the existing target scene. Retry after the editor settles."
+	if expected_root != null and (not is_instance_valid(expected_root.get_ref()) or expected_root.get_ref() != current): return "The reviewed editor scene was closed or reopened. Prepare a fresh proposal."
+	return ""
+
+
 static func get_unsaved_open_script(filepath: String) -> Dictionary:
 	if not Engine.is_editor_hint() or filepath.is_empty():
 		return {}

@@ -2703,6 +2703,33 @@ msgstr "Blender に自動適用済み · 保存待ち"
 msgid "Allow automatic live Blender operations"
 msgstr "Blender のライブ操作の自動適用を許可"
 
+msgid "Authorize Scene Instance"
+msgstr "シーンインスタンスを許可"
+
+msgid "Add Scene Instance"
+msgstr "シーンインスタンスを追加"
+
+msgid "\nPosition  %s (local to parent)"
+msgstr "\n位置  %s（親に対するローカル座標）"
+
+msgid "\nScripts   %s\n\nTrust permits Godot to load and initialize this exact child scene and its reviewed scripts. The level stays unchanged until Apply."
+msgstr "\nスクリプト   %s\n\n信頼すると、この正確な子シーンと確認済みスクリプトの読み込み・初期化が Godot に許可されます。適用するまでレベルは変更されません。"
+
+msgid "\n\nAdds one linked instance with its native resources and signals. Unrelated level records and the source asset remain intact."
+msgstr "\n\nネイティブリソースとシグナルを持つリンク済みインスタンスを1つ追加します。無関係なレベルの記録と元アセットは保持されます。"
+
+msgid "\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control."
+msgstr "\n\nレベルを開いたまま、以前の未保存の編集と Godot の通常の元に戻す操作を保持します。適用先はエディターのみで、保存はユーザーが行います。"
+
+msgid "Validated one linked scene insertion and bounded source identities without loading or repacking the level."
+msgstr "レベルを読み込み直したり再パックしたりせず、リンク済みシーン1つの挿入と制限内のソース識別情報を検証しました。"
+
+msgid "Review the exact child scene and scripts before Godot loads and initializes this instance. The level has not been loaded or changed."
+msgstr "Godot がこのインスタンスを読み込み・初期化する前に、正確な子シーンとスクリプトを確認してください。レベルの読み込みや変更は行っていません。"
+
+msgid "Prepared the exact trusted child instance off-tree; the live level and earlier edits remain unchanged. Apply adds one linked instance with native Undo."
+msgstr "信頼済みの正確な子インスタンスをツリー外で準備しました。開いているレベルと以前の編集は変わりません。適用すると、ネイティブの元に戻す操作に対応するリンク済みインスタンスが1つ追加されます。"
+
 msgid "Allow live operations"
 msgstr "ライブ操作を許可"
 

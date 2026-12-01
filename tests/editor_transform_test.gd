@@ -18,7 +18,7 @@ var previous_startup_check := true
 class StopAfterTransform extends RefCounted:
 	var controller
 	func get_tool_definitions(edit: bool, switch: bool) -> Array: return Tools.get_tool_definitions(edit, switch)
-	func prepare_reviewed_change(name: String, id: String, arguments: Dictionary, textured: bool = true) -> Dictionary: return Tools.prepare_reviewed_change(name, id, arguments, textured)
+	func prepare_reviewed_change(name: String, id: String, arguments: Dictionary, textured: bool = true, instances: bool = true) -> Dictionary: return Tools.prepare_reviewed_change(name, id, arguments, textured, instances)
 	func apply_reviewed_change(proposal: Dictionary) -> String:
 		var result := Tools.apply_reviewed_change(proposal)
 		controller.cancel_current_request()
@@ -363,7 +363,7 @@ func _test_disk_proposal_routing() -> void:
 	EditorInterface.open_scene_from_path(path)
 	await _settle()
 	var result := Tools.apply_reviewed_change(proposal)
-	_check(result.contains("fresh current-scene proposal") and FileAccess.get_file_as_string(path) == bytes, "opening a disk proposal's scene must request fresh native review without changing strategy or disk")
+	_check(result.contains("fresh editor proposal") and FileAccess.get_file_as_string(path) == bytes, "opening a disk proposal's scene must request fresh native review without changing strategy or disk")
 	var refreshed := Tools.prepare_reviewed_change("propose_scene_changes", "fresh", {"scene_path": path, "base_hash": bytes.sha256_text(), "operations": proposal.get("operations", [])})
 	_check(refreshed.get("success", false) and refreshed.get("editor_validation") == "native_transform", "fresh proposal in an open saved scene must route to native editor strategy")
 	EditorInterface.open_scene_from_path(GAME)

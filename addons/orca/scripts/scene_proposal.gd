@@ -5,6 +5,7 @@ const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_service.gd")
 const SavedTransform = preload("res://addons/orca/scripts/saved_scene_transform.gd")
 const TexturedChild = preload("res://addons/orca/scripts/textured_scene_child.gd")
+const SceneInstance = preload("res://addons/orca/scripts/scene_instance_proposal.gd")
 
 const MAX_SCENE_FILE_BYTES := 2 * 1024 * 1024
 const MAX_ROOT_NAME_CHARS := 128
@@ -18,7 +19,7 @@ const SCRATCH_DIRECTORY := "user://orca/tmp"
 const SCRATCH_MAX_AGE_SECONDS := 3600
 
 
-static func prepare(change_id: String, base_hash: String, scene_path: String, operations, allow_textured_child: bool = true) -> Dictionary:
+static func prepare(change_id: String, base_hash: String, scene_path: String, operations, allow_textured_child: bool = true, allow_scene_instances: bool = true) -> Dictionary:
 	var operation_result := _normalize_operations(operations)
 	if not operation_result.get("success", false):
 		return operation_result
@@ -28,6 +29,16 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 	var target_error := validate_target(canonical_path, not creating)
 	if not target_error.is_empty():
 		return _failure(target_error)
+	if operation["operation"] == "instantiate_child_scene" and allow_scene_instances:
+		var saved := _read_scene_file(canonical_path)
+		if not saved.get("success", false): return saved
+		if str(saved["content"]).sha256_text() != base_hash: return _failure("base_hash does not match the saved scene. Read it again before proposing changes.")
+		var instance := SceneInstance.prepare(change_id, canonical_path, saved["content"], operation)
+		# Keep the original dependency-free non-2D contract available. Expanded
+		# placement deliberately has its own text-only/live-native validation.
+		if instance.get("success", false) or operation.has("position") or not str(instance.get("error", "")).contains("non-2D assets"): return instance
+	elif operation["operation"] == "instantiate_child_scene" and operation.has("position"):
+		return _failure("This request profile does not advertise reviewed instance placement parameters.")
 	var editor_current := not creating and EditorContext.is_scene_open(canonical_path) and str(operation.get("operation", "")) in ["attach_script", "detach_script", "set_property"]
 	var native_transform := false
 	if editor_current:
@@ -311,6 +322,10 @@ static func validate_current(proposal: Dictionary, expect_new: bool) -> String:
 	var expected_hash := str(proposal.get("new_hash" if expect_new else "old_hash", ""))
 	if content.sha256_text() != expected_hash:
 		return "The scene changed after this proposal was prepared. Review a fresh proposal."
+	if proposal.get("scene_validation") == "scene_instance":
+		# Restoring exact original level bytes does not require unchanged child
+		# assets. Apply separately revalidates the full insertion before writing.
+		return SceneInstance.validate(proposal) if expect_new else ""
 	if proposal.get("scene_validation") == "textured_child":
 		return validate_candidate(proposal) if expect_new else ""
 	if expect_new:
@@ -341,6 +356,9 @@ static func validate_candidate(proposal: Dictionary) -> String:
 		return "The retained original scene no longer matches the reviewed base hash."
 	if new_content.sha256_text() != str(proposal.get("new_hash", "")):
 		return "The retained scene candidate no longer matches the reviewed hash."
+	if proposal.get("scene_validation") == "scene_instance":
+		if normalized["operation"]["operation"] != "instantiate_child_scene": return "Invalid linked-instance operation."
+		return SceneInstance.validate(proposal)
 	if proposal.get("scene_validation") == "textured_child":
 		if normalized["operation"]["operation"] != "add_node" or proposal.get("existed") != true or proposal.has("application_strategy"): return "Invalid saved textured-child review."
 		var rebuilt := _build_textured_child(old_content, normalized["operation"])
@@ -589,7 +607,7 @@ static func _normalize_operations(operations) -> Dictionary:
 		return {"success": true, "operation": {"operation": operation_name, "node_path": str(raw["node_path"]), "script_path": script_path, "script_hash": script_hash.to_lower()}}
 	if operation_name == "instantiate_child_scene":
 		for key in raw:
-			if str(key) not in ["operation", "parent_path", "child_scene_path", "child_hash", "node_name"]:
+			if str(key) not in ["operation", "parent_path", "child_scene_path", "child_hash", "node_name", "position"]:
 				return _failure("Unknown instantiate_child_scene field: " + str(key))
 		if typeof(raw.get("parent_path")) != TYPE_STRING or typeof(raw.get("child_scene_path")) != TYPE_STRING or typeof(raw.get("child_hash")) != TYPE_STRING or typeof(raw.get("node_name")) != TYPE_STRING:
 			return _failure("instantiate_child_scene requires string parent_path, child_scene_path, child_hash, and node_name.")
@@ -602,7 +620,14 @@ static func _normalize_operations(operations) -> Dictionary:
 		var child_path := _canonical_res_path(str(raw["child_scene_path"]))
 		if child_path.is_empty() or child_path != str(raw["child_scene_path"]) or child_path.get_extension().to_lower() != "tscn":
 			return _failure("child_scene_path must be a canonical res:// path ending in .tscn.")
-		return {"success": true, "operation": {"operation": operation_name, "parent_path": str(raw["parent_path"]), "child_scene_path": child_path, "child_hash": str(raw["child_hash"]), "node_name": str(raw["node_name"])}}
+		if str(raw["child_hash"]).length() != 64 or not str(raw["child_hash"]).is_valid_hex_number(false): return _failure("child_hash must be the saved child scene's SHA-256 from read_file.")
+		var normalized := {"operation": operation_name, "parent_path": str(raw["parent_path"]), "child_scene_path": child_path, "child_hash": str(raw["child_hash"]).to_lower(), "node_name": str(raw["node_name"])}
+		if raw.has("position"):
+			var position := _decode_typed_value(raw["position"])
+			if not position.get("success", false) or not position.get("value") is Vector2: return _failure("Instance position must be a typed Vector2.")
+			if not position["value"].is_finite() or absf(position["value"].x) > 1000000 or absf(position["value"].y) > 1000000: return _failure("Instance position must be finite and within +/-1000000.")
+			normalized["position"] = raw["position"].duplicate(true)
+		return {"success": true, "operation": normalized}
 	if operation_name in ["connect_signal", "disconnect_signal"]:
 		var allowed := ["operation", "source_path", "signal_name", "target_path", "method_name"]
 		if operation_name == "connect_signal":

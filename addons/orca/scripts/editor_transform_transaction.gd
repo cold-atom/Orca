@@ -53,7 +53,14 @@ func _check_identity(require_baseline: bool) -> String:
 
 func _live_snapshot() -> Dictionary:
 	if _root == null or not is_instance_valid(_root.get_ref()) or _node == null or not is_instance_valid(_node.get_ref()): return {"success": false, "error": "The reviewed scene/node is unavailable."}
-	var pending: Array[Node] = [_root.get_ref()]
+	return native_scene_snapshot(_root.get_ref())
+
+
+static func native_scene_snapshot(scene: Node) -> Dictionary:
+	# Fixed native reads shared with structural instance transactions. No pack,
+	# reflected property enumeration, custom getters or resource loading.
+	if not is_instance_valid(scene): return {"success": false, "error": "The reviewed scene is unavailable."}
+	var pending: Array[Node] = [scene]
 	var nodes: Array = []
 	var script_hashes := {}
 	var script_bytes := 0
@@ -89,11 +96,12 @@ func _live_snapshot() -> Dictionary:
 		var owner: Node = ClassDB.class_get_property(node, "owner")
 		var instance_path := str(ClassDB.class_get_property(node, "scene_file_path"))
 		if not instance_path.is_empty() and not DependencyInspector._validate_project_file(instance_path).is_empty(): return {"success": false, "error": "A live scene instance is outside the project boundary."}
-		var record := {"id": node.get_instance_id(), "parent": node.get_parent().get_instance_id() if node != _root.get_ref() else 0, "owner": owner.get_instance_id() if owner != null else 0, "name": str(ClassDB.class_get_property(node, "name")), "type": node.get_class(), "script": script_path, "instance": instance_path, "values": {}}
+		var record := {"id": node.get_instance_id(), "parent": node.get_parent().get_instance_id() if node != scene else 0, "owner": owner.get_instance_id() if owner != null else 0, "index": node.get_index(false), "name": str(ClassDB.class_get_property(node, "name")), "type": node.get_class(), "script": script_path, "instance": instance_path, "values": {}}
 		if node is Node2D:
 			for property in NODE2D_PROPERTIES: record["values"][property] = ClassDB.class_get_property(node, property)
 		nodes.append(record)
 		pending.append_array(node.get_children(false))
+	nodes.sort_custom(func(a, b): return a["id"] < b["id"])
 	return {"success": true, "snapshot": {"nodes": nodes, "scripts": script_hashes}}
 
 

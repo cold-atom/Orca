@@ -2706,6 +2706,33 @@ msgstr "Aplicado automáticamente en Blender · Pendiente de guardar"
 msgid "Allow automatic live Blender operations"
 msgstr "Permitir operaciones automáticas en Blender abierto"
 
+msgid "Authorize Scene Instance"
+msgstr "Autorizar instancia de escena"
+
+msgid "Add Scene Instance"
+msgstr "Añadir instancia de escena"
+
+msgid "\nPosition  %s (local to parent)"
+msgstr "\nPosición  %s (local al padre)"
+
+msgid "\nScripts   %s\n\nTrust permits Godot to load and initialize this exact child scene and its reviewed scripts. The level stays unchanged until Apply."
+msgstr "\nScripts   %s\n\nConfiar permite que Godot cargue e inicialice esta escena hija exacta y sus scripts revisados. El nivel no cambia hasta Aplicar."
+
+msgid "\n\nAdds one linked instance with its native resources and signals. Unrelated level records and the source asset remain intact."
+msgstr "\n\nAñade una instancia vinculada con sus recursos y señales nativos. Se conservan los registros ajenos del nivel y el recurso original."
+
+msgid "\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control."
+msgstr "\n\nMantiene el nivel abierto, conserva las ediciones previas sin guardar y Deshacer de Godot. Solo se aplica en el editor; tú decides cuándo guardar."
+
+msgid "Validated one linked scene insertion and bounded source identities without loading or repacking the level."
+msgstr "Se validó la inserción de una escena vinculada y las identidades limitadas de sus fuentes sin cargar ni volver a empaquetar el nivel."
+
+msgid "Review the exact child scene and scripts before Godot loads and initializes this instance. The level has not been loaded or changed."
+msgstr "Revisa la escena hija exacta y sus scripts antes de que Godot cargue e inicialice esta instancia. El nivel no se ha cargado ni modificado."
+
+msgid "Prepared the exact trusted child instance off-tree; the live level and earlier edits remain unchanged. Apply adds one linked instance with native Undo."
+msgstr "Se preparó la instancia hija exacta autorizada fuera del árbol; el nivel abierto y las ediciones previas no cambian. Aplicar añade una instancia vinculada con Deshacer nativo."
+
 msgid "Allow live operations"
 msgstr "Permitir operaciones en Blender"
 

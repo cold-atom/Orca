@@ -134,7 +134,7 @@ func _test_conflicts(scene: Node, target: Node, baseline: String, history: UndoR
 	EditorInterface.open_scene_from_path("res://tests/fixtures/editor_attach_other.tscn")
 	await _settle()
 	var background := Tools.prepare_reviewed_change("propose_scene_changes", "background", _arguments("attach_script"))
-	_check(not background.get("success", true) and str(background.get("error", "")).contains("active tab"), "background target must request a tab switch without closing it")
+	_check(background.get("success", false) and background.get("approval_stage") == "script_trust" and EditorInterface.get_edited_scene_root() == scene and target.get_script() == null and history.get_history_count() == count, "background attachment must focus the existing target and still wait for Trust without mutating it")
 	EditorInterface.open_scene_from_path(SCENE)
 	await _settle()
 	var tool_args := _arguments("attach_script")

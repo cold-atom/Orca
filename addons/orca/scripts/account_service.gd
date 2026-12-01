@@ -90,6 +90,7 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_focused_inspection": typeof(record.get("focused_inspection")) == TYPE_BOOL and record.get("focused_inspection") == true,
 		"hosted_project_exploration": typeof(record.get("project_exploration")) == TYPE_BOOL and record.get("project_exploration") == true,
 		"hosted_scene_authoring": typeof(record.get("scene_authoring")) == TYPE_BOOL and record.get("scene_authoring") == true,
+		"hosted_scene_instances": typeof(record.get("scene_instances")) == TYPE_BOOL and record.get("scene_instances") == true,
 		"hosted_mcp_inspection": typeof(record.get("mcp_inspection")) == TYPE_BOOL and record.get("mcp_inspection") == true,
 		"hosted_blender_workspaces": typeof(record.get("blender_workspaces")) == TYPE_BOOL and record.get("blender_workspaces") == true,
 		"hosted_blender_sessions": typeof(record.get("blender_sessions")) == TYPE_BOOL and record.get("blender_sessions") == true,

@@ -76,6 +76,10 @@ func _release_review_observer() -> void:
 	_review_history = null
 
 
+func dispose_pending() -> void:
+	_release_review_observer()
+
+
 func _prepare_property(operation: Dictionary) -> String:
 	var target := (_root.get_ref() as Node).get_node_or_null(NodePath(operation["node_path"]))
 	if target == null: return "The target node no longer exists."
@@ -187,6 +191,10 @@ func _startup_content_matches(content: String, _receipt: Dictionary) -> bool:
 	return content.sha256_text() == _proposal["new_hash"]
 
 
+func record_saved_state(_receipt: Dictionary) -> void:
+	pass
+
+
 func observe() -> Dictionary:
 	# Event-driven evidence only; never a save, edit, or authorization source.
 	if not _applied: return {}
@@ -274,7 +282,7 @@ func _history_matches() -> bool:
 
 
 func _same_proposal(proposal: Dictionary) -> bool:
-	for key in ["id", "kind", "tool_name", "approval_stage", "existed", "filepath", "old_content", "new_content", "old_hash", "new_hash", "operations", "scene_summary", "requested_value", "trust_binding", "candidate_binding", "application_strategy", "editor_validation", "editor_baseline"]:
+	for key in ["id", "kind", "tool_name", "approval_stage", "existed", "filepath", "old_content", "new_content", "old_hash", "new_hash", "operations", "scene_summary", "requested_value", "trust_binding", "candidate_binding", "application_strategy", "editor_validation", "editor_baseline", "scene_validation", "reference_hashes", "instance_scripts"]:
 		if proposal.get(key) != _proposal.get(key): return false
 	return true
 

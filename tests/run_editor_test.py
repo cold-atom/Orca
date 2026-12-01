@@ -17,6 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
+    "scene_instance_editor_test.gd": ["scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "practical_authoring_editor_test.gd": ["startup_verification_editor_test.gd"],
     "startup_verification_editor_test.gd": ["fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "provider_settings_editor_test.gd": [],
@@ -302,6 +303,7 @@ def main() -> int:
         if args.ui_only:
             command += ["--", "--ui-only"]
         marker = {
+            "scene_instance_editor_test.gd": "scene_instance_editor_test: 0 failures",
             "practical_authoring_editor_test.gd": "practical_authoring_editor_test: 0 failures",
             "startup_verification_editor_test.gd": "startup_verification_editor_test: 0 failures",
             "provider_settings_editor_test.gd": "provider_settings_editor_test: PASS",

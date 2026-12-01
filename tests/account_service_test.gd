@@ -136,6 +136,19 @@ func _run() -> void:
 	var old_names: Array = controller._get_tool_definitions().map(func(tool): return tool["function"]["name"])
 	check(old_names.has("read_file") and not old_names.has("find_project_symbols") and not old_names.has("find_symbol_references"), "legacy Cloud catalogs must retain existing tools without sending unsupported new schemas")
 	check(not old_names.has("inspect_animation"), "legacy Cloud catalogs omit animation inspection")
+	check(not controller._turn_allows_scene_instances(), "legacy Cloud catalogs retain the original instance contract")
+	for definition in controller._get_tool_definitions():
+		if definition["function"]["name"] == "propose_scene_changes": check(not definition["function"]["parameters"]["properties"]["operations"]["items"]["properties"].has("position"), "legacy Cloud must omit new instance-placement parameters")
+	service.models[0]["scene_instances"] = true
+	controller._turn_provider_config = service.profile_config("model-fixture")
+	check(controller._turn_allows_scene_instances(), "authenticated scene-instance capability joins normal managed readiness")
+	for definition in controller._get_tool_definitions():
+		if definition["function"]["name"] == "propose_scene_changes": check(definition["function"]["parameters"]["properties"]["operations"]["items"]["properties"].has("position"), "advertised Cloud exposes the bounded optional placement")
+	service.models[0]["scene_instances"] = false
+	check(controller._turn_allows_scene_instances() and not service.profile_config("model-fixture")["hosted_scene_instances"], "scene-instance capability stays fixed for the turn")
+	controller._turn_provider_config["hosted_scene_instances"] = "true"
+	check(not controller._turn_allows_scene_instances(), "malformed scene-instance capability cannot enable new placement")
+	controller._turn_provider_config = profile.duplicate(true)
 	controller._turn_mcp_snapshot = {"servers": {"fixture": {}}}
 	check(not controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "inspect_mcp"), "legacy Cloud omits MCP despite connected metadata")
 	service.models[0]["mcp_inspection"] = true

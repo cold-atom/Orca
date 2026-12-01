@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-01
+Last updated: 2026-12-02
 
 ## Purpose
 
@@ -55,6 +55,63 @@ non-executable binary-free entries, and its extracted addon initialized cleanly.
 The smoke ZIP is not the final four-platform release asset set. Temporary projects,
 ZIPs and runners are removed after verification. Hosted compact finalization remains
 **24562/24576**, with the 64k continuation intact.
+
+## Unreleased: scene-instance placement without tab chores
+
+`instantiate_child_scene` now has a dedicated ordinary-2D placement contract in
+`scene_instance_proposal.gd` and `editor_scene_instance_transaction.gd`. It supports
+saved local native Node2D child roots with bounded native images, shapes,
+SpriteFrames/AtlasTexture, animations/libraries, WAV audio and saved non-`@tool`
+GDScript with a direct native Node base and no resource dependencies. Nested saved
+2D instances are bounded. Scripted resources, extension classes, inherited child
+roots and arbitrary resource formats remain outside this contract.
+
+- A single optional typed `position: {type: "Vector2", x, y}` places the child in
+  the same immutable review, relative to the parent's live frame. Coordinates are
+  finite within +/-1,000,000. The destination may be a saved local native node or
+  a level-owned scene-instance root; prefab-internal targets remain separate.
+- Closed levels receive one text-preserving linked-instance insertion. Existing
+  scripts, tilesets, resources, connections and other instances remain opaque.
+  Preparation/Apply/Revert never load, instantiate, pack or rewrite the level from
+  a projection. A fresh parent/child hash and exact Apply remain mandatory. Revert
+  restores exact retained parent bytes even after child-only asset drift.
+- Open levels use their live baseline, including earlier unsaved edits. Complete
+  non-executing parent/child eligibility precedes automatic focus of an already-open
+  target tab. Native property/script preparation can also focus an existing target;
+  their separate clean-state/trust contracts remain. Nothing automatically opens a
+  closed scene, saves, reloads or closes a tab.
+- Scripted live children use `instance_trust` then a separate candidate Apply in the
+  same tool call. Exact Work authorization and all source identities are checked
+  before/after compilation/loading. Construction is off-tree; the host is never
+  packed or loaded. Native-only children need exact Apply without script trust.
+  Trust is informed consent, not sandboxing; Godot initialization remains synchronous.
+- One native Undo action adds the child and assigns its root to the level owner,
+  preserving prefab-internal ownership. Undo removes only that subtree; Redo restores
+  ownership. Actions reference native nodes, not the dock/coordinator. Review binds
+  root/parent identity, fixed native topology/transforms/script identities and sticky
+  Undo revision/redo-branch evidence. Stop/rejection release off-tree candidates.
+- Public save receipts plus bounded saved linked-instance/position checks bind actual
+  serialization for conflict-checked inverse Revert and startup coverage. Earlier
+  unsaved work stays intact. History persists only coarse outcomes, never live objects,
+  source bindings, trust authority or replay. Saving remains user-owned.
+- Bounds: 24 source files, 2 MiB/file, 8 MiB total, 120 added dependency nodes,
+  256 subresources, depth 8 and 500 ms inspection work; scripts <=256 KiB. Images
+  retain the native texture proposal's size/pixel limits. The host native snapshot
+  retains 512 nodes and 64 saved GDScript identities/4 MiB. Other structural operations
+  keep their existing contracts; new unsaved transform targets still need provenance.
+- Cloud requires authenticated strict `orca.scene_instances` in the fixed turn
+  snapshot plus normal managed readiness. Older/malformed catalogs omit `position`
+  and retain original dependency-free instances. Matching local backend schemas,
+  advertisement and tests are prepared; API rollout/catalog refresh is required.
+
+The permanent normal-editor fixture uses a real animated/scripted Area2D coin,
+image, circle shape, WAV, method animation and signal, in a tileset/script/instance-
+bearing level. It exercises closed insertion, a dirty open level and background tab,
+Trust/Apply, native Undo/Redo, actual save/inverse and startup receipt, stale sources,
+rejection/Stop, legacy gates and translated narrow reviews. A separate retained test
+process verifies actual initialization, score increment, sound-animation start and
+pickup removal. This proves the fixture workflow, not general gameplay or live-model
+quality. See `docs/PROJECT_WORKFLOW.md` and `tests/README.md`.
 
 ## Unreleased: project exploration, practical authoring and final startup checks
 
@@ -2020,6 +2077,7 @@ The published current-scene strategies described above are explicit exceptions
 to the closed-tab disk-replacement contract below. Script attach/detach retains
 two approvals; allowlisted native property changes use exact Apply without script
 trust in scriptless/resource-free/connection-free scenes. Both require a user save.
+The newer linked 2D instance-placement contract above also supports open levels.
 Other structured operations still require closed existing scene tabs.
 
 Input:
@@ -2038,7 +2096,7 @@ Supported operations:
 - `reparent_node`: Moves exactly one local leaf to a different canonical local parent while preserving root ownership.
 - `attach_script`: Attaches one exact hash-bound, dependency-free `.gd` script with a compatible native Node base after preliminary execution trust.
 - `detach_script`: Detaches the exact hash-bound script from one node after preliminary execution trust.
-- `instantiate_child_scene`: Adds one independently hash-bound dependency-free `.tscn` as a real child-scene instance.
+- `instantiate_child_scene`: Adds one independently hash-bound `.tscn` as a real child-scene instance. The expanded native 2D contract supports resource-bearing levels/assets and optional typed local `position`; legacy Cloud retains dependency-free closed-scene instances.
 - `connect_signal`: Adds one persistent bindless built-in signal-to-method connection with optional deferred and one-shot flags.
 - `disconnect_signal`: Removes exactly one matching supported persistent bindless connection.
 
@@ -2470,6 +2528,34 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-02 — Linked 2D placement in real levels and open editor scenes (unreleased)
+
+- Added bounded text-only saved-level insertion and a separate live native Undo
+  transaction for ordinary scripted/resource-bearing 2D child scenes, including
+  platform-instance parents, reviewed local position and existing-tab focus.
+- Extended exact child execution Trust/Apply, immutable source/review/Undo checks,
+  native ownership/Redo, Stop/rejection cleanup, public structural save receipts and
+  startup evidence. Native-only children retain exact Apply without script trust.
+- Added strict turn-fixed Cloud `scene_instances`, matching local backend coordinate
+  schemas/advertisement, localized reviews and permanent realistic editor/runtime cases.
+  Original/malformed catalogs retain legacy contracts. Backend rollout remains needed.
+- Godot 4.7.2 isolated actual-workspace initialization passes. The new editor case
+  passes headlessly and Linux X11/OpenGL with clean diagnostics/exits; actual score
+  increment and animation-driven pickup removal pass in an owned child process.
+  Copied owner Game/coin sources pass bounded read-only preflight without changing
+  the owner project. Existing startup, native transform/property/script, practical
+  authoring and Auto apply editor regressions pass. Twelve focused components and
+  the 22-request dedicated-provider transport pass; deliberate invalid-source controls
+  retain their expected parser evidence. Translation/runner checks pass.
+- Compact source-bound finalization remains **24540/24576**, with **34867/55296**
+  64k continuation. Prompt duplication was reduced without changing reserves or
+  dropping tool/result/context evidence. Matching Cloud checks: **56 passed, no skips**
+  on disposable PostgreSQL; Ruff/format and full mypy pass. Temporary fixtures are
+  isolated; owner credentials/services and paid inference are unused.
+- Next: install/reload the development addon for real owner-task acceptance, authorized
+  Cloud API rollout/catalog refresh, broader platform/model acceptance and release.
+  The owner game's installed Orca copy has not yet received these new files.
 
 ### 2026-12-01 — Agent-owned verification and simpler Work composer (unreleased)
 

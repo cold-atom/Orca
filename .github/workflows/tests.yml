@@ -126,6 +126,7 @@ jobs:
           python3 tests/run_editor_test.py card_status_editor_test.gd
           python3 tests/run_editor_test.py startup_verification_editor_test.gd
           python3 tests/run_editor_test.py practical_authoring_editor_test.gd
+          python3 tests/run_editor_test.py scene_instance_editor_test.gd
           python3 tests/run_editor_test.py task_resume_editor_test.gd
           python3 tests/run_editor_test.py editor_scene_script_test.gd
           python3 tests/run_editor_test.py editor_scene_property_test.gd

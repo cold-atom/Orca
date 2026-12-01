@@ -6,6 +6,7 @@ All notable changes to Orca are documented in this file.
 
 ### Added
 
+- Linked native 2D scene-instance placement with ordinary animation/collision/image/WAV resources and non-`@tool` scripts, optional reviewed local position, text-preserving closed-level insertion and native Undo in open levels with earlier unsaved edits preserved. Orca handles focus of an already-open target tab.
 - Default final startup checks after runtime-affecting Work edits, with saved-source/scene binding, reuse of applicable run evidence, bounded error/fix follow-up, explicit blocked/skipped outcomes and historical verification cards. System Settings offers a turn-bound opt-out.
 - Bounded filename-pattern discovery, exact-file text search, skipped/incomplete coverage reporting and explicit read-range continuation.
 - Explicit supporting-file reads for loaded project skills, with relative-path confinement and no execution/edit authority.
@@ -16,6 +17,7 @@ All notable changes to Orca are documented in this file.
 
 ### Fixed
 
+- Scene-instance eligibility now checks both parent and child before tab navigation, avoiding the close-tab → unsupported-resources dead end. Scripted live instances use exact Trust then Apply; source/Undo/save conflicts remain guarded.
 - A clean menu startup no longer counts for a separate player script. Checks use the relevant saved scene, reject undone editor changes, and reuse a valid run when optional verification fields were omitted.
 - The **Final startup check** setting now wraps in narrow docks at larger translated font sizes.
 - [#12](https://github.com/cold-atom/Orca/issues/12): Bounded Finder `.DS_Store` files, empty `.localized` markers and validated metadata-only AppleDouble sidecars no longer block addon verification. Metadata stays with the retained addon through installation and rollback; local changes, unknown files, symlinks and resource-fork content remain protected.

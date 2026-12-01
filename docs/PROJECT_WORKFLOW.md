@@ -44,6 +44,35 @@ references. It preserves the existing scene bytes and checks the images again at
 Apply and Revert. Scripted, instanced or subresource-bearing scenes still have
 stricter structural limits, even when assigning an image itself is supported.
 
+## Place ordinary scene assets without closing tabs
+
+Ask: “Add a matching coin just above this platform.” Orca can insert an existing
+saved native 2D scene with sprite frames/images, collision shapes, animations,
+signals, WAV sound and non-`@tool` GDScript. The child remains linked to its original
+scene. Local parents and existing level-owned platform-instance roots are supported.
+
+The review includes the child source, destination, name and local position together.
+An open level stays open: Orca focuses an already-open target tab when needed and
+uses one native Undo action, preserving earlier unsaved edits. Scripted instances
+first ask for **Trust and Prepare**, then **Apply in editor**. Trust prepares the
+exact child off-tree; it does not add it or save the level. Script Auto apply never
+approves these scene changes. Native-only children need ordinary Apply.
+
+Closed levels use a text-preserving insertion instead of loading or rebuilding the
+whole level. Existing scripts, tilesets, resources and other instances remain intact.
+If the level opens or changes after a saved-file review, Orca needs a fresh review
+of the actual editor state. It never discards work to make the operation possible.
+
+Undo/Redo preserve instance ownership. Explicit Revert removes only Orca's addition
+when the live scene, sources and Undo/save evidence still match. Saving is under
+your control. The new instance's position is set in its insertion review; further
+transform edits to brand-new unsaved targets still need saved provenance.
+
+The first contract requires a saved local native level root and saved child sources.
+Inherited child scenes, `@tool` code, scripted/custom resources and unsupported
+asset formats need dedicated support. Orca checks eligibility before asking you
+to change editor state and names the actual unsupported condition.
+
 ## Finish runtime work with evidence
 
 Verification is part of completing Work: ask for the feature and Orca chooses useful
@@ -87,7 +116,8 @@ authorize a run.
 
 ## Orca Cloud availability
 
-New exploration and authoring tools require the matching backend deployment and a
-model-catalog refresh. Older catalogs keep the original tool set. Final startup
+New exploration, authoring and `scene_instances` placement require the matching
+backend deployment and a model-catalog refresh. Older catalogs keep the original
+tool set and dependency-free instance contract. Final startup
 checking uses local Godot machinery and existing managed readiness; it adds no
 remote project execution. BYOK/local tools retain their existing compatibility gates.
