@@ -195,7 +195,8 @@ static func preflight_editor_property_content(content: String) -> String:
 	return ""
 
 
-static func promote_script_trust(proposal: Dictionary) -> Dictionary:
+static func promote_script_trust(proposal: Dictionary, authorization: Callable = Callable()) -> Dictionary:
+	if (proposal.get("_auto_apply", false) and not authorization.is_valid()) or (authorization.is_valid() and not authorization.call()): return _failure("The exact script preparation authorization is unavailable.")
 	if str(proposal.get("kind", "")) != "scene" or str(proposal.get("tool_name", "")) != "propose_scene_changes" or str(proposal.get("approval_stage", "")) != "script_trust":
 		return _failure("The retained proposal is not a pending script trust review.")
 	var operation_result := _normalize_operations(proposal.get("operations"))
@@ -224,7 +225,7 @@ static func promote_script_trust(proposal: Dictionary) -> Dictionary:
 		return _failure("The script changed after script execution trust was requested.")
 	if str(proposal.get("trust_binding", "")) != _script_trust_binding(scene_path, str(proposal.get("old_hash", "")), operation):
 		return _failure("The retained script trust binding no longer matches the reviewed scene, script, and operation.")
-	var candidate_result := _build_existing_candidate(str(current_scene.get("content", "")), operation)
+	var candidate_result := _build_existing_candidate(str(current_scene.get("content", "")), operation, false, authorization)
 	if not candidate_result.get("success", false):
 		return candidate_result
 	var new_content := str(candidate_result.get("content", ""))
@@ -339,10 +340,10 @@ static func validate_current(proposal: Dictionary, expect_new: bool) -> String:
 		if not trust_error.is_empty():
 			return trust_error
 		if not _operation_dependencies(operation, expect_new).is_empty():
-			var script_result := _validate_script_operation(operation)
+			var script_result := _validate_script_operation(operation, proposal.get("_execution_authorization", Callable()))
 			if not script_result.get("success", false):
 				return str(script_result.get("error", "The reviewed script is no longer valid."))
-	return _preflight_content(content, _operation_dependencies(operation, expect_new))
+	return _preflight_content(content, _operation_dependencies(operation, expect_new), proposal.get("_execution_authorization", Callable()))
 
 
 static func validate_candidate(proposal: Dictionary) -> String:
@@ -463,15 +464,16 @@ static func _validate_proposal_contents(proposal: Dictionary, rebuild: bool) -> 
 		var trust_error := _validate_script_trust_fields(proposal, operation)
 		if not trust_error.is_empty():
 			return trust_error
-		var script_result := _validate_script_operation(operation)
+		var script_result := _validate_script_operation(operation, proposal.get("_execution_authorization", Callable()))
 		if not script_result.get("success", false):
 			return str(script_result.get("error", "The reviewed script is no longer valid."))
 	var old_dependencies := _operation_dependencies(operation, false)
 	var new_dependencies := _operation_dependencies(operation, true)
-	var old_result := _snapshot_content(old_content, old_dependencies)
+	var authorization: Callable = proposal.get("_execution_authorization", Callable())
+	var old_result := _snapshot_content(old_content, old_dependencies, authorization)
 	if not old_result.get("success", false):
 		return str(old_result.get("error", "The retained original scene is invalid."))
-	var new_result := _snapshot_content(new_content, new_dependencies)
+	var new_result := _snapshot_content(new_content, new_dependencies, authorization)
 	if not new_result.get("success", false):
 		return str(new_result.get("error", "The retained scene candidate is invalid."))
 	var summary: Dictionary = proposal.get("scene_summary", {})
@@ -494,10 +496,10 @@ static func _validate_proposal_contents(proposal: Dictionary, rebuild: bool) -> 
 	if not semantic_error.is_empty():
 		return semantic_error
 	if rebuild:
-		var rebuilt_existing := _build_existing_candidate(old_content, operation, proposal.get("application_strategy") == "editor_current" and operation_name == "set_property")
+		var rebuilt_existing := _build_existing_candidate(old_content, operation, proposal.get("application_strategy") == "editor_current" and operation_name == "set_property", authorization)
 		if not rebuilt_existing.get("success", false) or rebuilt_existing.get("summary") != summary:
 			return "The reviewed structured scene operation could not be packed again."
-		var rebuilt_snapshot := _snapshot_content(str(rebuilt_existing.get("content", "")), new_dependencies)
+		var rebuilt_snapshot := _snapshot_content(str(rebuilt_existing.get("content", "")), new_dependencies, authorization)
 		if not rebuilt_snapshot.get("success", false) or rebuilt_snapshot.get("snapshot") != new_result.get("snapshot"):
 			return "Rebuilding the reviewed operation no longer produces the same complete scene semantics."
 	return ""
@@ -707,18 +709,19 @@ static func _build_create_candidate(operation: Dictionary) -> Dictionary:
 	return serialized
 
 
-static func _build_existing_candidate(old_content: String, operation: Dictionary, editor_property: bool = false) -> Dictionary:
+static func _build_existing_candidate(old_content: String, operation: Dictionary, editor_property: bool = false, authorization: Callable = Callable()) -> Dictionary:
+	if authorization.is_valid() and not authorization.call(): return _failure("The exact scene preparation authorization ended.")
 	if str(operation.get("operation", "")) == "add_node":
 		return _build_add_candidate(old_content, operation)
 	var child_result := _validate_child_scene_operation(operation)
 	if not child_result.get("success", false):
 		return child_result
-	var script_result := _validate_script_operation(operation)
+	var script_result := _validate_script_operation(operation, authorization)
 	if not script_result.get("success", false):
 		return script_result
 	var old_dependencies := _operation_dependencies(operation, false)
 	var new_dependencies := _operation_dependencies(operation, true)
-	var source_result := _load_content(old_content, old_dependencies)
+	var source_result := _load_content(old_content, old_dependencies, authorization)
 	if not source_result.get("success", false):
 		return source_result
 	var packed: PackedScene = source_result["packed"]
@@ -726,23 +729,30 @@ static func _build_existing_candidate(old_content: String, operation: Dictionary
 	if not old_snapshot_result.get("success", false):
 		return old_snapshot_result
 	var old_snapshot: Dictionary = old_snapshot_result["snapshot"]
+	if authorization.is_valid() and not authorization.call(): return _failure("Scene initialization authorization ended.")
 	var root = packed.instantiate(PackedScene.GEN_EDIT_STATE_MAIN)
 	if not root is Node:
 		return _failure("Could not instantiate the saved scene for structured mutation.")
+	if authorization.is_valid() and not authorization.call():
+		root.free()
+		return _failure("Scene initialization authorization ended during preparation.")
 	var mutation_resource = script_result.get("script") if str(operation.get("operation", "")) in ["attach_script", "detach_script"] else child_result.get("packed")
 	var mutation_result := _apply_simple_mutation(root, old_snapshot, operation, mutation_resource, editor_property)
 	if not mutation_result.get("success", false):
 		root.free()
 		return mutation_result
+	if authorization.is_valid() and not authorization.call():
+		root.free()
+		return _failure("The exact scene mutation authorization ended during preparation.")
 	var new_packed := PackedScene.new()
 	var pack_error := new_packed.pack(root)
 	root.free()
 	if pack_error != OK:
 		return _failure("Could not pack the modified scene (error %d)." % pack_error)
-	var serialized := _serialize_packed_scene(new_packed)
+	var serialized := _serialize_packed_scene(new_packed, authorization)
 	if not serialized.get("success", false):
 		return serialized
-	var new_snapshot_result := _snapshot_content(serialized["content"], new_dependencies)
+	var new_snapshot_result := _snapshot_content(serialized["content"], new_dependencies, authorization)
 	if not new_snapshot_result.get("success", false):
 		return new_snapshot_result
 	var summary: Dictionary = mutation_result["summary"]
@@ -1012,7 +1022,8 @@ static func _instantiate_native_node(node_type: String, node_name: String):
 	return node
 
 
-static func _serialize_packed_scene(packed: PackedScene) -> Dictionary:
+static func _serialize_packed_scene(packed: PackedScene, authorization: Callable = Callable()) -> Dictionary:
+	if authorization.is_valid() and not authorization.call(): return _failure("Scene serialization authorization ended.")
 	var scratch_error := _prepare_scratch_directory()
 	if not scratch_error.is_empty():
 		return _failure(scratch_error)
@@ -1023,17 +1034,19 @@ static func _serialize_packed_scene(packed: PackedScene) -> Dictionary:
 		return _failure("Could not serialize the proposed PackedScene (error %d)." % save_error)
 	var read_result := _read_scene_file(scratch_path)
 	_remove_scratch(scratch_path)
+	if authorization.is_valid() and not authorization.call(): return _failure("Scene serialization authorization ended during preparation.")
 	return read_result
 
 
-static func _snapshot_content(content: String, allowed_dependencies: Array = []) -> Dictionary:
-	var loaded := _load_content(content, allowed_dependencies)
+static func _snapshot_content(content: String, allowed_dependencies: Array = [], authorization: Callable = Callable()) -> Dictionary:
+	var loaded := _load_content(content, allowed_dependencies, authorization)
 	if not loaded.get("success", false):
 		return loaded
 	return _snapshot_state((loaded["packed"] as PackedScene).get_state(), allowed_dependencies)
 
 
-static func _load_content(content: String, allowed_dependencies: Array = []) -> Dictionary:
+static func _load_content(content: String, allowed_dependencies: Array = [], authorization: Callable = Callable()) -> Dictionary:
+	if authorization.is_valid() and not authorization.call(): return _failure("Scene loading authorization ended.")
 	if content.to_utf8_buffer().size() > MAX_SCENE_FILE_BYTES:
 		return _failure("The retained scene exceeds the 2 MB limit.")
 	var scratch_error := _prepare_scratch_directory()
@@ -1049,8 +1062,12 @@ static func _load_content(content: String, allowed_dependencies: Array = []) -> 
 	if not dependency_error.is_empty():
 		_remove_scratch(scratch_path)
 		return _failure(dependency_error)
+	if authorization.is_valid() and not authorization.call():
+		_remove_scratch(scratch_path)
+		return _failure("Scene loading authorization ended before loading.")
 	var packed = ResourceLoader.load(scratch_path, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
 	_remove_scratch(scratch_path)
+	if authorization.is_valid() and not authorization.call(): return _failure("Scene loading authorization ended during loading.")
 	if not packed is PackedScene or not packed.can_instantiate() or packed.get_state() == null:
 		return _failure("The proposed bytes could not be reloaded as a valid PackedScene.")
 	var preflight := _preflight_state(packed.get_state(), allowed_dependencies)
@@ -1059,8 +1076,8 @@ static func _load_content(content: String, allowed_dependencies: Array = []) -> 
 	return {"success": true, "packed": packed}
 
 
-static func _preflight_content(content: String, allowed_dependencies: Array = []) -> String:
-	var result := _snapshot_content(content, allowed_dependencies)
+static func _preflight_content(content: String, allowed_dependencies: Array = [], authorization: Callable = Callable()) -> String:
+	var result := _snapshot_content(content, allowed_dependencies, authorization)
 	return "" if result.get("success", false) else str(result.get("error", "The scene is not safe for structured mutation."))
 
 
@@ -1613,9 +1630,10 @@ static func _operation_dependencies(operation: Dictionary, candidate: bool) -> A
 	return []
 
 
-static func _validate_script_operation(operation: Dictionary) -> Dictionary:
+static func _validate_script_operation(operation: Dictionary, authorization: Callable = Callable()) -> Dictionary:
 	if str(operation.get("operation", "")) not in ["attach_script", "detach_script"]:
 		return {"success": true, "script": null}
+	if authorization.is_valid() and not authorization.call(): return _failure("The exact script preparation authorization ended.")
 	var script_path := str(operation.get("script_path", ""))
 	if EditorContext.has_unsaved_file(script_path):
 		return _failure("The reviewed script has unsaved editor changes.")
@@ -1628,12 +1646,15 @@ static func _validate_script_operation(operation: Dictionary) -> Dictionary:
 	var dependencies := ResourceLoader.get_dependencies(script_path)
 	if not dependencies.is_empty():
 		return _failure("The initial script operation accepts dependency-free GDScript files only.")
+	if authorization.is_valid() and not authorization.call(): return _failure("Script compilation authorization ended.")
 	var validation := DiagnosticsService.validate_source(script_path, script_content)
 	if not validation.get("valid", false):
 		var failure := _failure(str(validation.get("message", "GDScript validation failed.")))
 		failure["diagnostics"] = validation.get("diagnostics", [])
 		return failure
+	if authorization.is_valid() and not authorization.call(): return _failure("Script loading authorization ended after compilation.")
 	var loaded = ResourceLoader.load(script_path, "GDScript", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
+	if authorization.is_valid() and not authorization.call(): return _failure("Script loading authorization ended during loading.")
 	var confirmed := _read_script_file(script_path)
 	if not confirmed.get("success", false) or str(confirmed.get("content", "")).sha256_text() != str(operation.get("script_hash", "")):
 		return _failure("The script changed while its trusted code was being loaded.")

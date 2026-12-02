@@ -6,6 +6,8 @@ All notable changes to Orca are documented in this file.
 
 ### Added
 
+- Unified versioned project Auto apply for supported Godot scripts/text, scene and resource references, Input Map, main-scene and project-settings edits, including exact-source non-`@tool` preparation. Existing script-only grants use an explicit upgrade through the same control.
+- Compact automatic structured results with Details and Undo/Revert, guarded saving of eligible initially clean editor scenes, source-bound startup receipts and durable project-edit recovery checkpoints. Earlier unsaved work stays intact.
 - Linked native 2D scene-instance placement with ordinary animation/collision/image/WAV resources and non-`@tool` scripts, optional reviewed local position, text-preserving closed-level insertion and native Undo in open levels with earlier unsaved edits preserved. Orca handles focus of an already-open target tab.
 - Default final startup checks after runtime-affecting Work edits, with saved-source/scene binding, reuse of applicable run evidence, bounded error/fix follow-up, explicit blocked/skipped outcomes and historical verification cards. System Settings offers a turn-bound opt-out.
 - Bounded filename-pattern discovery, exact-file text search, skipped/incomplete coverage reporting and explicit read-range continuation.
@@ -17,6 +19,8 @@ All notable changes to Orca are documented in this file.
 
 ### Fixed
 
+- Supported Input Map and integer project-setting arguments now normalize finite, integral JSON numbers to native integers without accepting booleans, strings or fractional/out-of-range values.
+- Save-related startup blocking displays Waiting for save while preserving the canonical blocked state and untested qualification.
 - Scene-instance eligibility now checks both parent and child before tab navigation, avoiding the close-tab → unsupported-resources dead end. Scripted live instances use exact Trust then Apply; source/Undo/save conflicts remain guarded.
 - A clean menu startup no longer counts for a separate player script. Checks use the relevant saved scene, reject undone editor changes, and reuse a valid run when optional verification fields were omitted.
 - The **Final startup check** setting now wraps in narrow docks at larger translated font sizes.

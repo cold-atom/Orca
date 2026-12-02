@@ -17,6 +17,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
+    "project_auto_apply_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "scene_instance_editor_test.gd": ["scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "practical_authoring_editor_test.gd": ["startup_verification_editor_test.gd"],
     "startup_verification_editor_test.gd": ["fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -30,7 +31,7 @@ CASES = {
     "card_status_editor_test.gd": [],
     "task_resume_editor_test.gd": ["auto_apply_test.gd"],
     "editor_scene_script_test.gd": ["auto_apply_test.gd", "fixtures/editor_attach_scene.tscn", "fixtures/editor_attach_other.tscn", "fixtures/editor_attach_script.gd", "fixtures/editor_attach_tool.gd"],
-    "auto_apply_editor_test.gd": ["auto_apply_test.gd"],
+    "auto_apply_editor_test.gd": ["auto_apply_test.gd", "fixtures/auto_apply_platforms.tscn", "fixtures/editor_transform_coin.tscn", "fixtures/editor_transform_coin.gd"],
     "editor_ui_scale_test.gd": ["fixtures/gdscript_function_reader_fixture.gd"],
     "remembered_edit_editor_test.gd": ["auto_apply_test.gd"],
     "update_editor_test.gd": [],
@@ -303,6 +304,7 @@ def main() -> int:
         if args.ui_only:
             command += ["--", "--ui-only"]
         marker = {
+            "project_auto_apply_editor_test.gd": "project_auto_apply_editor_test: 0 failures",
             "scene_instance_editor_test.gd": "scene_instance_editor_test: 0 failures",
             "practical_authoring_editor_test.gd": "practical_authoring_editor_test: 0 failures",
             "startup_verification_editor_test.gd": "startup_verification_editor_test: 0 failures",

@@ -735,24 +735,26 @@ func _build_system_view() -> ScrollContainer:
 	startup_toggle.toggled.connect(Config.set_final_startup_check_enabled)
 	content.add_child(startup_toggle)
 	var startup_help := Label.new()
-	startup_help.text = "After runtime-affecting Work edits, check the latest saved game version once before finishing. Unsaved work is never saved automatically. Startup checks do not verify gameplay. Changes apply to the next turn."
+	startup_help.text = "After runtime-affecting Work edits, check the latest saved game version before finishing. Project Auto apply can save eligible initially clean scenes; earlier unsaved work is preserved. Startup checks do not verify gameplay. Changes apply to the next turn."
 	startup_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	content.add_child(startup_help)
 	content.add_child(HSeparator.new())
-	content.add_child(_field_label("Script edits"))
+	content.add_child(_field_label("Project edits"))
 	script_edit_default_selector = OptionButton.new()
 	script_edit_default_selector.name = "ScriptEditDefault"
 	script_edit_default_selector.fit_to_longest_item = false
 	script_edit_default_selector.add_item("Review edits (default)", 0)
 	script_edit_default_selector.add_item("Auto apply for this project", 1)
+	script_edit_default_selector.add_item("Scripts only (legacy)", 2)
+	script_edit_default_selector.set_item_disabled(2, true)
 	script_edit_default_selector.clip_text = true
-	script_edit_default_selector.tooltip_text = "Default script-edit behavior for this project on this computer. Auto apply requires explicit confirmation."
-	script_edit_default_selector.accessibility_name = "Default script edits for this project"
+	script_edit_default_selector.tooltip_text = "Default project-edit behavior on this computer. Auto apply includes supported Godot edits and requires explicit confirmation."
+	script_edit_default_selector.accessibility_name = "Default project edits for this project"
 	script_edit_default_selector.item_selected.connect(_on_script_edit_default_selected)
 	content.add_child(script_edit_default_selector)
 	var edit_help := Label.new()
 	edit_help.name = "ScriptEditDefaultHelp"
-	edit_help.text = "Remember Auto apply for new Work conversations and editor restarts in this project. Plan stays read-only. Scene/configuration changes still require review. Clicking the green edit icon beside ORCA turns it off and clears the remembered choice."
+	edit_help.text = "Remember Auto apply for supported scripts, scenes, resource references and project settings in new Work conversations and editor restarts. Plan stays read-only. Older scripts-only permission needs an explicit upgrade. The green header edit icon revokes the remembered choice."
 	edit_help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	edit_help.add_theme_color_override("font_color", Color(0.66, 0.69, 0.74))
 	content.add_child(edit_help)
@@ -788,7 +790,8 @@ func _on_language_selected(index: int) -> void:
 
 func sync_script_edit_default() -> void:
 	if script_edit_default_selector != null:
-		script_edit_default_selector.select(1 if Config.project_script_edit_preference()["enabled"] else 0)
+		var preference := Config.project_edit_preference()
+		script_edit_default_selector.select((1 if preference["scope"] == "project" else 2) if preference["enabled"] else 0)
 	if blender_edit_default_selector != null:
 		blender_edit_default_selector.select(1 if Config.project_blender_edit_preference()["enabled"] else 0)
 
@@ -996,7 +999,7 @@ func _build_about_view() -> ScrollContainer:
 	content.add_child(HSeparator.new())
 	content.add_child(_about_heading("REVIEW-FIRST"))
 	var safety := Label.new()
-	safety.text = "Plan mode is read-only. Work defaults to Review edits. You can allow bounded automatic script edits for one session or explicitly remember Auto apply for this project; scene/configuration changes retain approval."
+	safety.text = "Plan mode is read-only. Work defaults to Review edits. Auto apply covers supported Godot project edits after one explicit session or exact-project choice; validation, recovery and Undo remain available."
 	safety.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	safety.add_theme_color_override("font_color", Color(0.72, 0.75, 0.8))
 	content.add_child(safety)

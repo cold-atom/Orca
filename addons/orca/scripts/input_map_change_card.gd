@@ -16,6 +16,10 @@ var _review_label: RichTextLabel
 var _apply_button: Button
 var _reject_button: Button
 var _revert_button: Button
+var _details_button: Button
+var _automatic_button: Button
+var _automatic := false
+var _expanded := false
 
 
 func _enter_tree() -> void:
@@ -64,6 +68,12 @@ func _ready() -> void:
 	open_button.flat = true
 	open_button.pressed.connect(func(): open_requested.emit("res://project.godot", 1, 1))
 	footer.navigation.add_child(open_button)
+	_details_button = Button.new()
+	_details_button.text = "Details"
+	_details_button.flat = true
+	_details_button.hide()
+	_details_button.pressed.connect(func(): _expanded = not _expanded; _sync_details())
+	footer.navigation.add_child(_details_button)
 	_reject_button = Button.new()
 	_reject_button.text = "Reject"
 	_reject_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "reject"))
@@ -72,6 +82,10 @@ func _ready() -> void:
 	_apply_button.text = "Apply"
 	_apply_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "apply"))
 	actions.add_child(_apply_button)
+	_automatic_button = Button.new()
+	_automatic_button.text = "Auto apply edits…"
+	_automatic_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "auto_apply"))
+	actions.add_child(_automatic_button)
 	_revert_button = Button.new()
 	_revert_button.text = "Revert"
 	_revert_button.visible = false
@@ -81,10 +95,23 @@ func _ready() -> void:
 
 func configure(proposal: Dictionary) -> void:
 	_proposal = proposal
+	_automatic = proposal.get("_auto_apply", false)
 	var review: Array = proposal.get("review", [])
 	Localization.bind(_status_label, &"text", "%d action" if review.size() == 1 else "%d actions", [review.size()])
 	Localization.bind(_validation_label, &"text", "Validated: %s", [Localization.source(str(proposal.get("validation", {}).get("message", "Passed")))])
 	_bind_review(review)
+	_apply_button.visible = not _automatic
+	_reject_button.visible = not _automatic
+	_automatic_button.visible = not _automatic and proposal.get("_can_auto_apply", false)
+	if _automatic: CardHeader.set_status(_status_label, "applying")
+	_sync_details()
+
+
+func _sync_details() -> void:
+	_details_button.visible = _automatic
+	CardHeader.set_disclosure(_details_button, _expanded)
+	_validation_label.visible = not _automatic or _expanded
+	_review_label.visible = not _automatic or _expanded
 
 
 func set_status(status: String, message: String) -> void:
@@ -92,9 +119,19 @@ func set_status(status: String, message: String) -> void:
 	CardHeader.set_status(_status_label, status, message)
 	_apply_button.visible = false
 	_reject_button.visible = false
+	_automatic_button.hide()
 	_revert_button.visible = status in ["applied", "applied_recovery", "revert_failed"]
 	if status in ["applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required"]:
 		_validation_label.text = message
+	if _automatic and status in ["failed", "revert_failed", "apply_recovery_required", "revert_recovery_required"]:
+		_validation_label.text = message
+		_expanded = true
+	_sync_details()
+
+
+func set_revert_available(available: bool) -> void:
+	_revert_button.disabled = not available
+	_revert_button.tooltip_text = "Revert is available in idle Work mode." if not available else "Revert rechecks the exact saved and live Input Map state."
 
 
 func _bind_review(review: Array) -> void:

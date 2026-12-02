@@ -2700,6 +2700,84 @@ msgstr "Blender 实时操作"
 msgid "Auto applied in Blender · Save pending"
 msgstr "已自动应用到 Blender · 待保存"
 
+msgid "Allow automatic project edits"
+msgstr "允许自动编辑项目"
+
+msgid "Upgrade Auto apply"
+msgstr "升级自动应用权限"
+
+msgid "Auto apply edits…"
+msgstr "自动应用编辑…"
+
+msgid "Project edits"
+msgstr "项目编辑"
+
+msgid "Project edit permission: %s"
+msgstr "项目编辑权限：%s"
+
+msgid "Default project edits for this project"
+msgstr "此项目的默认编辑方式"
+
+msgid "Default project-edit behavior on this computer. Auto apply includes supported Godot edits and requires explicit confirmation."
+msgstr "此计算机上的默认项目编辑方式。自动应用涵盖受支持的 Godot 编辑，需要明确确认。"
+
+msgid "Scripts only (legacy)"
+msgstr "仅脚本（旧权限）"
+
+msgid "Details"
+msgstr "详情"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Preparing: %s"
+msgstr "正在准备：%s"
+
+msgid "Waiting for save"
+msgstr "等待保存"
+
+msgid "Save pending; startup has not run."
+msgstr "待保存；尚未进行启动检查。"
+
+msgid "Your previous permission covered scripts only. This choice also includes supported scenes, resource references and project settings."
+msgstr "此前的权限仅涵盖脚本。此选择还将涵盖受支持的场景、资源引用和项目设置。"
+
+msgid "Supported Godot project edits and non-tool script preparation apply automatically. Eligible initially clean scenes are saved; earlier unsaved work is preserved."
+msgstr "受支持的 Godot 项目编辑和非 @tool 脚本准备会自动执行。符合条件且初始无待保存编辑的场景会被保存；此前未保存的工作会保留。"
+
+msgid "Scripts-only Auto apply is enabled. Choose Auto apply in System settings to upgrade it to supported Godot project edits."
+msgstr "已启用仅脚本自动应用。在系统设置中选择自动应用，可升级为受支持的 Godot 项目编辑权限。"
+
+msgid "Project edits still require review."
+msgstr "项目编辑仍需审核。"
+
+msgid "Review edits is active. Click in idle Work or while reviewing a supported project edit to allow Auto apply, optionally remembered for this project."
+msgstr "已启用审核编辑。在工作模式空闲时或审核受支持的项目编辑时点击，可允许自动应用，并可选择为此项目记住该设置。"
+
+msgid "Remember Auto apply for supported scripts, scenes, resource references and project settings in new Work conversations and editor restarts. Plan stays read-only. Older scripts-only permission needs an explicit upgrade. The green header edit icon revokes the remembered choice."
+msgstr "为新的工作会话和编辑器重启记住受支持脚本、场景、资源引用及项目设置的自动应用权限。规划模式保持只读。旧的仅脚本权限需要明确升级。点击顶部绿色编辑图标可撤销已记住的选择。"
+
+msgid "After runtime-affecting Work edits, check the latest saved game version before finishing. Project Auto apply can save eligible initially clean scenes; earlier unsaved work is preserved. Startup checks do not verify gameplay. Changes apply to the next turn."
+msgstr "完成影响运行的工作编辑前，检查最新保存的游戏版本。项目自动应用可保存符合条件且初始无待保存编辑的场景；此前未保存的工作会保留。启动检查不验证游戏玩法。设置从下一轮生效。"
+
+msgid "Plan mode is read-only. Work defaults to Review edits. Auto apply covers supported Godot project edits after one explicit session or exact-project choice; validation, recovery and Undo remain available."
+msgstr "规划模式只读。工作模式默认审核编辑。明确选择本会话或此确切项目的自动应用后，受支持的 Godot 项目编辑可自动执行；验证、恢复与撤销仍然可用。"
+
+msgid "Revert rechecks the exact saved and live Input Map state."
+msgstr "还原前会重新检查已保存和当前输入映射的确切状态。"
+
+msgid "Revert rechecks the exact saved and live main scene."
+msgstr "还原前会重新检查已保存和当前主场景的确切状态。"
+
+msgid "Revert rechecks the exact saved and live project settings."
+msgstr "还原前会重新检查已保存和当前项目设置的确切状态。"
+
+msgid "\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved."
+msgstr "\n\n项目自动应用使用原生撤销；当编辑前状态及原生序列化符合条件时，可自动保存此场景。此前未保存的工作会保留。"
+
+msgid "Orca can apply supported project edits automatically in Work: scripts, text files, scenes, resource references, Input Map and project settings. Godot may load and initialize the exact saved non-@tool scripts needed to prepare scene changes.\n\nDisk edits are validated and checkpointed. Editor changes use native Undo. Eligible scenes that were clean before Orca's edit are saved automatically; earlier unsaved work stays unsaved. Conflicts and recovery failures pause automation.\n\nPermission lasts for this session unless remembered for this exact project. Plan stays read-only. Click the green edit icon beside ORCA to revoke permission and clear the remembered choice."
+msgstr "Orca 可在工作模式下自动应用受支持的项目编辑：脚本、文本文件、场景、资源引用、输入映射及项目设置。Godot 可能加载并初始化准备场景更改所需的确切已保存非 @tool 脚本。\n\n磁盘编辑会经过验证并建立恢复检查点。编辑器更改使用原生撤销。符合条件且在 Orca 编辑前没有待保存更改的场景会自动保存；此前未保存的工作仍保持未保存。冲突与恢复失败会暂停自动化。\n\n权限仅适用于本会话，除非选择为此确切项目记住权限。规划模式保持只读。点击 ORCA 旁的绿色编辑图标可撤销权限并清除已记住的选择。"
+
 msgid "Allow automatic live Blender operations"
 msgstr "允许自动执行 Blender 实时操作"
 

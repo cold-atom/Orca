@@ -17,6 +17,10 @@ var _open_button: Button
 var _apply_button: Button
 var _reject_button: Button
 var _revert_button: Button
+var _details_button: Button
+var _automatic_button: Button
+var _automatic := false
+var _expanded := false
 
 
 func _enter_tree() -> void:
@@ -63,6 +67,12 @@ func _ready() -> void:
 	_open_button.disabled = true
 	_open_button.pressed.connect(func(): open_requested.emit(str(_proposal.get("filepath", "")), 1, 1))
 	footer.navigation.add_child(_open_button)
+	_details_button = Button.new()
+	_details_button.text = "Details"
+	_details_button.flat = true
+	_details_button.hide()
+	_details_button.pressed.connect(func(): _expanded = not _expanded; _sync_details())
+	footer.navigation.add_child(_details_button)
 	var actions := footer.actions
 	_reject_button = Button.new()
 	_reject_button.text = "Reject"
@@ -72,6 +82,10 @@ func _ready() -> void:
 	_apply_button.text = "Apply"
 	_apply_button.pressed.connect(func(): _request_decision("apply"))
 	actions.add_child(_apply_button)
+	_automatic_button = Button.new()
+	_automatic_button.text = "Auto apply edits…"
+	_automatic_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "auto_apply"))
+	actions.add_child(_automatic_button)
 	_revert_button = Button.new()
 	_revert_button.text = "Revert"
 	_revert_button.visible = false
@@ -81,18 +95,20 @@ func _ready() -> void:
 
 func configure(proposal: Dictionary) -> void:
 	_proposal = proposal
+	_automatic = proposal.get("_auto_apply", false)
 	var summary: Dictionary = proposal.get("scene_summary", {})
 	var trust_review := str(proposal.get("approval_stage", "")) in ["script_trust", "instance_trust"]
 	var editor_current: bool = proposal.get("application_strategy") == "editor_current"
-	CardHeader.set_status(_status_label, "trust_review" if trust_review else "review")
-	Localization.bind(_validation_label, &"text", "Warning: %s" if trust_review else "Validated: %s", [Localization.source(str(proposal.get("validation", {}).get("message", "Passed")))])
+	CardHeader.set_status(_status_label, "applying" if _automatic else "trust_review" if trust_review else "review")
+	Localization.bind(_validation_label, &"text", "Preparing: %s" if trust_review and _automatic else "Warning: %s" if trust_review else "Validated: %s", [Localization.source(str(proposal.get("validation", {}).get("message", "Passed")))])
 	_validation_label.add_theme_color_override("font_color", Color(0.95, 0.68, 0.28) if trust_review else Color(0.48, 0.78, 0.58))
 	_apply_button.text = "Trust and Prepare" if trust_review else "Apply in editor" if editor_current else "Apply"
-	_apply_button.visible = true
+	_apply_button.visible = not _automatic
 	_apply_button.disabled = false
-	_reject_button.visible = true
+	_reject_button.visible = not _automatic
 	_reject_button.disabled = false
 	_revert_button.visible = false
+	_automatic_button.visible = not _automatic and proposal.get("_can_auto_apply", false)
 	_open_button.disabled = true
 	var details := _find_details(self)
 	if details != null:
@@ -103,7 +119,7 @@ func configure(proposal: Dictionary) -> void:
 				Localization.bind(details, &"text", "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed.", [target, str(summary.get("node_path", "")), str(summary.get("before_texture", "")), str(summary.get("texture_path", "")), str(summary.get("width", "")), str(summary.get("height", ""))])
 			"attach_script", "detach_script":
 				var attaching := str(summary.get("operation", "")) == "attach_script"
-				_title_label.text = ("Authorize Script Attach" if attaching else "Authorize Script Detach") if trust_review else ("Attach Scene Script" if attaching else "Detach Scene Script")
+				_title_label.text = ("Authorize Script Attach" if attaching else "Authorize Script Detach") if trust_review and not _automatic else ("Attach Scene Script" if attaching else "Detach Scene Script")
 				if trust_review:
 					Localization.bind(details, &"text", "Target  %s\nNode    %s\nScript  %s\n\nThis first approval permits Godot to compile, load, and instantiate the reviewed script after an immediate hash recheck while preparing and revalidating a candidate. It does not modify the scene. Godot cannot lock the file against external replacement during loading.", [target, str(summary.get("node_path", "")), str(summary.get("script_path", ""))])
 				else:
@@ -146,7 +162,7 @@ func configure(proposal: Dictionary) -> void:
 				_title_label.text = "Reparent Scene Node"
 				Localization.bind(details, &"text", "Target    %s\nNode      %s\nPrevious  %s\nProposed  %s", [target, str(summary.get("node_name", "")), str(summary.get("old_parent_path", "")), str(summary.get("new_parent_path", ""))])
 			"instantiate_child_scene":
-				_title_label.text = "Authorize Scene Instance" if trust_review else "Add Scene Instance"
+				_title_label.text = "Authorize Scene Instance" if trust_review and not _automatic else "Add Scene Instance"
 				var instance: Dictionary = summary.get("instance", {})
 				var parts := [["Target  %s\nParent  %s\nScene   %s\nNode    %s", [target, str(instance.get("parent_path", "")), str(instance.get("scene_path", "")), str(instance.get("path", ""))]]]
 				if instance.has("position"): parts.append(["\nPosition  %s (local to parent)", [JSON.stringify(instance["position"])]])
@@ -167,13 +183,24 @@ func configure(proposal: Dictionary) -> void:
 			# Add a translated disclosure without replacing the existing bound review.
 			var bindings: Dictionary = details.get_meta(Localization.BINDINGS, {})
 			var parts: Array = bindings.get(&"text", {}).get("parts", []).duplicate(true)
-			if str(summary.get("operation")) == "set_property":
+			if _automatic:
+				parts.append(["\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved.", []])
+			elif str(summary.get("operation")) == "set_property":
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies the reviewed native property in the editor only; save the scene before running it.", []])
 			elif str(summary.get("operation")) == "instantiate_child_scene":
 				parts.append(["\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control.", []])
 			else:
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies in the editor only; save the scene before running it. Script trust also covers live attachment, property restoration and revalidation.", []])
 			Localization.bind_parts(details, &"text", parts)
+	_sync_details()
+
+
+func _sync_details() -> void:
+	_details_button.visible = _automatic
+	CardHeader.set_disclosure(_details_button, _expanded)
+	_validation_label.visible = not _automatic or _expanded
+	var details := _find_details(self)
+	if details != null: details.visible = not _automatic or _expanded
 
 
 func set_status(status: String, message: String) -> void:
@@ -182,13 +209,18 @@ func set_status(status: String, message: String) -> void:
 	var editor_statuses := ["applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
 	_apply_button.visible = false
 	_reject_button.visible = false
+	_automatic_button.hide()
 	_revert_button.visible = status in ["applied", "applied_recovery", "revert_failed", "applied_editor", "saved_editor", "save_observed_editor"]
-	_revert_button.text = "Revert in editor" if _proposal.get("application_strategy") == "editor_current" else "Revert"
+	_revert_button.text = ("Undo" if _automatic else "Revert in editor") if _proposal.get("application_strategy") == "editor_current" else "Revert"
 	_open_button.disabled = status not in ["applied", "applied_recovery", "revert_failed", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
 	if editor_statuses.has(status):
 		_validation_label.text = message
 	if status in ["applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required"]:
 		_validation_label.text = message
+	if _automatic and status in ["failed", "revert_failed", "editor_changed", "apply_recovery_required", "revert_recovery_required"]:
+		_validation_label.text = message
+		_expanded = true
+	_sync_details()
 
 
 func set_revert_available(available: bool) -> void:

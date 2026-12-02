@@ -7,6 +7,8 @@ const Store = preload("res://addons/orca/scripts/session_store.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const Metrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Component = preload("res://tests/auto_apply_test.gd")
+const LEVEL := "res://tests/fixtures/auto_apply_platforms.tscn"
+const COIN := "res://tests/fixtures/editor_transform_coin.tscn"
 
 class FixtureChat extends "res://addons/orca/scripts/chat_window.gd":
 	var fixture_storage := ""
@@ -44,7 +46,8 @@ func _run() -> void:
 	await create_timer(0.5).timeout
 	root.size = Vector2i(Metrics.scaled_int(1200), Metrics.scaled_int(900))
 	settings = EditorInterface.get_editor_settings()
-	for key in [Config.SETTING_PROVIDER, "orca/providers/openai/api_key", "orca/providers/openai/model"]:
+	var project_key := ProjectSettings.globalize_path("res://").simplify_path().sha256_text()
+	for key in [Config.SETTING_PROVIDER, "orca/providers/openai/api_key", "orca/providers/openai/model", Config.PROJECT_SCRIPT_EDITS_PREFIX + project_key, Config.PROJECT_BLENDER_EDITS_PREFIX + project_key]:
 		originals[key] = {"exists": settings.has_setting(key), "value": settings.get_setting(key) if settings.has_setting(key) else null}
 	settings.set_setting(Config.SETTING_PROVIDER, "openai")
 	settings.set_setting("orca/providers/openai/api_key", "synthetic-not-a-real-key")
@@ -77,6 +80,7 @@ func _run() -> void:
 	view._edit_permission_blender.set_pressed_no_signal(true)
 	view._edit_permission_dialog.confirmed.emit()
 	check(view.agent_controller.auto_apply_enabled() and view._edit_permission_status.is_visible_in_tree() and not view._edit_permission_button.visible, "confirmation replaces the floating chip with the active header indicator")
+	check(view.agent_controller.project_auto_apply_enabled(), "the actual shared confirmation grants supported Godot project editing, not scripts only")
 	check(view.agent_controller.blender_auto_apply_enabled(), "shared explicit confirmation can include the separate Blender workspace scope")
 	await _layout()
 	await _overlay_interaction()
@@ -165,7 +169,90 @@ func _run() -> void:
 	view._edit_permission_status.pressed.emit()
 	check(not view.agent_controller.auto_apply_enabled() and _permission_control().disabled, "one active-turn header click revokes permission immediately")
 	view._set_request_active(false)
+	await _pending_coin_upgrade(client)
 	await _finish_fixture()
+
+func _pending_coin_upgrade(client: Component.Client) -> void:
+	EditorInterface.open_scene_from_path(LEVEL)
+	await _settle()
+	var level := EditorInterface.get_edited_scene_root() as Node2D
+	check(level != null and level.scene_file_path == LEVEL, "the two-platform level opens in the editor")
+	if level == null or level.scene_file_path != LEVEL: return
+	var manager := EditorInterface.get_editor_undo_redo()
+	manager.create_action("Earlier platform edit", UndoRedo.MERGE_DISABLE, level)
+	manager.add_do_property(level, "position", Vector2(7, 5))
+	manager.add_undo_property(level, "position", level.position)
+	manager.commit_action()
+	var history := manager.get_history_undo_redo(manager.get_object_history_id(level))
+	var original := FileAccess.get_file_as_string(LEVEL)
+	var controller = view.agent_controller
+	for include_blender in [true, false]:
+		check(Config.set_project_script_edit_default(true) and Config.set_project_blender_edit_default(true), "seed the legacy scripts and separate workspace preferences")
+		view._start_new_session()
+		var before := client.requests.size()
+		view.prompt_input.text = "Place a coin on each floating platform. Do not run the game."
+		view._on_send_button_pressed()
+		for platform in ["LeftPlatform", "RightPlatform"]:
+			_request_coin(client, platform, original.sha256_text())
+			var card = view._change_cards.get(platform)
+			check(card != null, "coin placement must produce a scene card: " + platform)
+			if card == null:
+				controller.cancel_current_request()
+				return
+			if platform == "LeftPlatform":
+				check(card._automatic_button.is_visible_in_tree() and card._proposal.get("approval_stage") == "instance_trust", "the scripted coin offers Auto apply on its pending trust card")
+				card._automatic_button.pressed.emit()
+				check(view._edit_permission_dialog.visible and view._edit_permission_dialog.title == "Upgrade Auto apply" and view._edit_permission_blender.button_pressed and not view._edit_permission_remember.button_pressed, "the upgrade dialog reflects the existing workspace grant and defaults to session only")
+				check(not controller.project_auto_apply_enabled() and not level.has_node(platform + "/Coin"), "opening the upgrade does not place or authorize the coin")
+				view._edit_permission_blender.button_pressed = include_blender
+				view._edit_permission_remember.button_pressed = not include_blender
+				view._edit_permission_dialog.get_ok_button().pressed.emit()
+			await _settle()
+			check(controller.project_auto_apply_enabled() and controller.blender_auto_apply_enabled() == include_blender, "Allow edits honors the chosen scopes while a scene is waiting (Blender: %s)" % include_blender)
+			check(client.is_requesting() and controller._pending_change_id.is_empty() and not view._edit_permission_dialog.visible, "coin placement must continue without a Trust or Apply click: " + platform)
+			if not client.is_requesting():
+				controller.cancel_current_request()
+				return
+			var coin := level.get_node_or_null(platform + "/Coin") as Area2D
+			check(coin != null and coin.scene_file_path == COIN and coin.position == Vector2(0, -11) and level.get_node(platform).get_child_count() == 1, "exactly one linked coin is placed above " + platform)
+			check(not card._apply_button.visible and not card._reject_button.visible and not card._automatic_button.visible, "the placement card is a result, not another approval")
+			check(controller.message_history.filter(func(m): return m.get("role") == "tool" and m.get("tool_call_id") == platform).size() == 1, "each placement returns one matching tool result")
+		check(client.requests.size() == before + 3 and Config.project_edit_preference()["scope"] == ("scripts" if include_blender else "project"), "both tool continuations are sent once; only Remember upgrades the saved project preference")
+		client.complete({"content": "Placed both coins."})
+		await _settle()
+		history.undo()
+		check(level.has_node("LeftPlatform/Coin") and not level.has_node("RightPlatform/Coin"), "native Undo removes only the second coin")
+		history.undo()
+		check(not level.has_node("LeftPlatform/Coin") and level.position == Vector2(7, 5) and FileAccess.get_file_as_string(LEVEL) == original, "Undo removes the first coin and preserves earlier unsaved work")
+	# Change the actual scene history while the last confirmation is open.
+	view._edit_permission_status.pressed.emit()
+	view._start_new_session()
+	view.prompt_input.text = "Place a coin on the left platform. Do not run the game."
+	view._on_send_button_pressed()
+	_request_coin(client, "LeftPlatform", original.sha256_text())
+	var stale_card = view._change_cards.get("LeftPlatform")
+	if stale_card == null:
+		check(false, "the stale-placement case must reach the original review")
+		controller.cancel_current_request()
+		return
+	stale_card._automatic_button.pressed.emit()
+	history.undo() # Undo the earlier platform edit, invalidating the reviewed baseline.
+	view._edit_permission_blender.button_pressed = true
+	view._edit_permission_dialog.get_ok_button().pressed.emit()
+	await _settle()
+	check(not level.has_node("LeftPlatform/Coin") and level.position == Vector2.ZERO and not controller.project_auto_apply_enabled(), "an expired placement cannot overwrite the new scene state")
+	check(stale_card._validation_label.is_visible_in_tree() and stale_card._validation_label.text.contains("Undo history changed") and client.is_requesting(), "the card explains the stale placement and returns control to the agent")
+	if client.is_requesting(): client.complete({"content": "The level changed before placement."})
+	else: controller.cancel_current_request()
+
+func _request_coin(client: Component.Client, platform: String, base_hash: String) -> void:
+	var operation := {
+		"operation": "instantiate_child_scene", "parent_path": "./" + platform, "node_name": "Coin",
+		"child_scene_path": COIN, "child_hash": FileAccess.get_file_as_string(COIN).sha256_text(),
+		"position": {"type": "Vector2", "x": 0, "y": -11}
+	}
+	var args := {"scene_path": LEVEL, "base_hash": base_hash, "operations": [operation]}
+	client.complete({"content": "", "tool_calls": [{"id": platform, "type": "function", "function": {"name": "propose_scene_changes", "arguments": JSON.stringify(args)}}]})
 
 func _finish_fixture() -> void:
 	view._session = {}
@@ -235,7 +322,7 @@ func _layout() -> void:
 	check(view.header.get_child_count() == 2, "edit permission does not reserve a third header row")
 	check(view.composer_content.get_child_count() == 2 and not view.composer_content.has_node("EditPermissionRow"), "composer contains only prompt and its original actions")
 	check(overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE and overlay.get_combined_minimum_size() == Vector2.ZERO, "transparent overlay passes input through and contributes no layout minimum")
-	check(button.icon != null and button.accessibility_name.contains("Script edit permission"), "floating chip has an edit icon and accessible state")
+	check(button.icon != null and button.accessibility_name.contains("Project edit permission"), "floating chip has an edit icon and accessible project state")
 	var original_layout := _chat_layout_snapshot()
 	for multiplier in [1.0, 1.5, 2.0]:
 		button.add_theme_font_size_override("font_size", roundi(original_font * multiplier))

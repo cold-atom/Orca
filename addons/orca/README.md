@@ -114,7 +114,7 @@ counters are stored, without project/account identity, conversation data or tele
 
 - Plan mode is read-only.
 - A Plan turn can ask once to switch to Work, but it waits for an explicit user decision and the switch does not approve a file change.
-- Work defaults to Review edits. Explicit Auto apply can authorize bounded project `.gd` patches for one session or be remembered locally for this project; other changes retain original-proposal approval.
+- Work defaults to Review edits. The unreleased versioned project Auto apply choice authorizes supported Godot edits and necessary non-tool preparation for one session or this exact project. Older script-only grants need an explicit upgrade.
 - File proposals use content hashes, validation, stale-state checks, and guarded revert data.
 - Project access, tool output, network inactivity, and Orca-owned game processes are bounded.
 - Root project instructions and skill catalog metadata are request-scoped guidance; skill bodies load only through the read-only `read_project_skill` tool.
@@ -123,34 +123,42 @@ counters are stored, without project/account identity, conversation data or tele
 
 Review recorded changes and use source control. Orca does not replace code review, backups, or project testing.
 
-## Auto Apply & Script Recovery (1.6.0)
+## Project Auto Apply & Recovery (unreleased)
 
 Click **Review edits** in an empty chat, or the small edit icon beside **ORCA** in an existing conversation, and confirm
-**Allow edits**, in idle Work or while reviewing an eligible script. Orca will
-apply validated project `.gd` patches automatically and continue, retaining
-inline red/green diff cards with Open File, Expand Diff and guarded Revert. Click
+**Allow edits**, in idle Work or while reviewing a supported project change. Orca
+applies supported scripts/text, scenes/resource references, Input Map, main-scene
+and allowlisted project settings automatically, including exact-source non-`@tool`
+script preparation. Automatic structured cards show Details and Undo/Revert;
+scripts retain their inline red/green diff. Click
 the green edit icon beside **ORCA** to revoke before the next write, including during a request.
 The large floating chip disappears when Auto apply is enabled or the conversation
 starts; the compact header icon leaves response text and diffs unobstructed.
 
 Leave **Remember for this project** unchecked for one session, or check it to use
 Auto apply in future Work conversations and editor restarts for this project.
-**Settings → System → Script edits** exposes the same confirmed choice. Clicking
+**Settings → System → Project edits** exposes the same confirmed choice. Clicking
 the green header edit icon immediately revokes permission and clears the remembered default.
 The preference lives in local EditorSettings outside project files/history.
 
 Old runtime grants clear on New Session, History restoration, Plan selection and
 reload; only resumable Work sessions may reacquire the exact remembered default.
-Plan and view-only history remain read-only. Scripts in `addons/`, scene/configuration changes and
-script-execution trust keep explicit review. Dirty files, stale hashes and invalid
-source remain blocked. Each automatic source version is limited to 256 KiB / 8000
-lines; larger patches use review.
+Plan and view-only history remain read-only. Old 1.6.0–1.10.0 script-only settings
+show **Scripts only (legacy)**; choose Auto apply to explicitly upgrade their scope.
+Existing tool eligibility, protected addons, dirty disk-patch checks and validation
+remain enforced. Standalone script versions retain 256 KiB/8000-line limits.
+
+Eligible editor scenes that were clean before Orca's action may save automatically
+and receive a source-bound startup check. Earlier unsaved work stays intact and
+unsaved. Unproven native serialization shows Save pending; startup then waits for
+save. Native Undo remains available.
 
 Automatic edits require a durable previous/proposed-source checkpoint before
 writing. History can expand the recorded diff and explicitly revert after restart,
 provided current disk/editor state still matches. Interrupted records offer
 **Check recovery** and never replay a write. The journal is plaintext local data,
-bounded to 64 records / 4 MiB per conversation and deleted with that conversation.
+bounded to 64 script records/4 MiB plus 64 project records/8 MiB per conversation,
+and deleted with that conversation. Other project sources are at most 2 MiB.
 It does not enter model continuation/support reports or restore permission.
 Stop keeps completed edits; Revert is a separate idle-Work action.
 
@@ -163,10 +171,11 @@ Ask about the selected nodes or current scene to inspect native UI layout, 2D/3D
 In Work, ask Orca to change a Node2D position/rotation/scale/skew in the current
 scene, including existing unsaved edits, or Control anchors/offsets in a clean
 saved scene. Review the typed previous/proposed
-values and any derived anchor-preset transition, then choose **Apply in editor**.
-The scene stays open with native Undo/Redo; save it before running. **Revert in
-editor** adds a conflict-checked inverse action. Script Auto apply does not approve
-native properties. Node2D transforms accept existing saved-provenance local nodes
+values and any derived anchor-preset transition in Review edits, or let project
+Auto apply handle the change. The scene stays open with native Undo/Redo; eligible
+initially clean scenes may save automatically. **Undo/Revert in editor** adds a
+conflict-checked inverse action. Legacy script-only grants do not approve native
+properties. Node2D transforms accept existing saved-provenance local nodes
 and instance roots with non-@tool GDScript, resources and signals. Their live baseline
 preserves earlier edits and allows consecutive moves without saving between them.
 Revert restores the value immediately before Orca's move, including after a matching

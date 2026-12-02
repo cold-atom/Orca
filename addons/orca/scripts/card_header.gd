@@ -57,6 +57,7 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		"startup_passed": ["Passed", ""], "startup_failed": ["Failed", ""],
 		"startup_inconclusive": ["Inconclusive", ""], "startup_blocked": ["Blocked", ""],
 		"startup_skipped": ["Skipped", ""], "startup_cancelled": ["Cancelled", ""],
+		"startup_waiting_for_save": ["Waiting for save", ""],
 	}
 	var caption: Array = captions.get(outcome, [outcome.replace("_", " ").capitalize(), ""])
 	Localization.bind(label, &"text", str(caption[0]))

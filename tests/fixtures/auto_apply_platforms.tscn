@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[node name="Level" type="Node2D"]
+
+[node name="LeftPlatform" type="AnimatableBody2D" parent="."]
+position = Vector2(24, 64)
+
+[node name="RightPlatform" type="AnimatableBody2D" parent="."]
+position = Vector2(104, 32)

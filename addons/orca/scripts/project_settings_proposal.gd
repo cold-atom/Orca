@@ -176,6 +176,9 @@ static func _normalize_changes(raw_changes) -> Dictionary:
 		seen[path] = true
 		var value = raw["value"]
 		var spec: Dictionary = SETTING_SPECS[path]
+		# Godot JSON represents schema integers as floats. Normalize only exact,
+		# finite in-range integers, never booleans, strings or fractional values.
+		if spec["type"] == TYPE_INT and typeof(value) == TYPE_FLOAT and is_finite(value) and value == floorf(value) and value >= spec["minimum"] and value <= spec["maximum"]: value = int(value)
 		if typeof(value) != int(spec["type"]):
 			return _failure("%s requires %s, not %s." % [path, type_string(spec["type"]), type_string(typeof(value))])
 		if spec["type"] == TYPE_INT and (value < spec["minimum"] or value > spec["maximum"]):

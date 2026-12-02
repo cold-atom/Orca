@@ -48,7 +48,7 @@ func _test_validation_and_defaults() -> void:
 	for changes in [
 		[],
 		[{"setting_path": "rendering/renderer/rendering_method", "value": "gl_compatibility"}],
-		[{"setting_path": "display/window/size/viewport_width", "value": 1920.0}],
+		[{"setting_path": "display/window/size/viewport_width", "value": 1920.5}],
 		[{"setting_path": "display/window/size/viewport_width", "value": 0}],
 		[{"setting_path": "display/window/size/viewport_height", "value": 4321}],
 		[{"setting_path": "display/window/stretch/mode", "value": "invalid"}],

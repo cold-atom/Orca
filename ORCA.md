@@ -12,6 +12,14 @@ Instead of just answering questions, Orca uses **Function Calling** to actively 
 
 ## What We Have (Current State)
 
+**Unreleased unified Auto apply** extends the existing editing choice to supported
+Godot scripts, text, scene/resource edits and project settings, including necessary
+non-tool scripted-asset preparation. One session/project choice enables autonomous
+application with compact Details and Undo/Revert results. Older script-only grants
+need an explicit upgrade. Eligible initially clean editor scenes can save and receive
+a startup check; earlier unsaved work stays intact with a Save pending qualification.
+Durable project checkpoints support explicit historical recovery without replay.
+
 **Unreleased development** adds startup checks after runtime edits, bounded filename
 discovery and richer search coverage, skill supporting-file reads, more native
 child nodes and reviewed Sprite2D image references. Verification is part of Work
@@ -120,7 +128,7 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
       - `propose_main_scene_change`: Proposes a validated saved scene as the project launch scene with path/UID normalization and guarded revert.
       - `propose_project_settings_changes`: Proposes an atomic typed batch of allowlisted viewport and stretch settings.
        - `propose_scene_changes`: Proposes reviewed typed-root creation, node/property/structure changes, two-stage dependency-free script attach/detach, dependency-free child instances, and bindless signal changes.
-          - In the current scene, native Node2D transforms support existing saved-provenance local/instance-root nodes with non-tool GDScript/resources/signals and earlier unsaved edits. Review/Undo/Revert use the live value; consecutive transforms do not require saving. Control layout retains clean scriptless/resource-free/connection-free and non-Container limits. Both use explicit Apply in editor, native Undo and user-controlled saving; Auto apply does not approve them.
+          - In the current scene, native Node2D transforms support saved-provenance local/instance-root nodes with non-tool GDScript/resources/signals and earlier unsaved edits. Review/Undo use live values; consecutive moves need no saving. Control retains clean/native/non-Container limits. Original Apply or project Auto apply authorizes native Undo actions; eligible initially clean scenes may save automatically, while earlier dirty work stays intact.
       - `run_current_scene` / `run_main_scene`: Start one saved scene in a bounded nonblocking process owned by Orca.
       - `stop_game`: Stops only the active direct process started by Orca.
       - `observe_game_run`: Reads bounded evidence for an exact Orca run without waiting or changing process state.
@@ -129,7 +137,7 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
    - **Project Guidance:** Orca automatically loads a bounded root `res://AGENTS.md` and bounded skill catalog metadata into private request-scoped context. Guidance is subordinate to Orca's permissions and safety rules, removed after the turn, and skill bodies require an explicit read-only tool call.
 5. **Agent Modes and Review**
    - Plan mode exposes only read-only tools plus one explicit `request_work_mode` escalation when the user asked for implementation or execution. Orca waits for `Stay in Plan` or `Switch to Work`; approval applies only to the next provider continuation and does not approve a project change.
-    - Work defaults to Review edits. The user can enable Auto apply for bounded standalone project `.gd` patches outside addons, with required durable pre-write recovery, optionally remembering it through a separately confirmed exact-project local editor preference. Other changes retain explicit approval. Old grants clear on New Session/restoration/Plan/reload; only resumable Work sessions may acquire fresh remembered authorization. Clicking the green header edit icon revokes it and clears the saved default; Plan/view-only history cannot enable it.
+   - Work defaults to Review edits. A confirmed versioned Auto apply choice covers supported Godot project edits and necessary non-tool preparation, with durable pre-write recovery and native Undo. It can be remembered through an exact-project local editor preference. Legacy script-only grants need explicit upgrade. Session/Plan/reload boundaries clear runtime grants; resumable Work may acquire fresh remembered authorization. The green header edit icon revokes permission and its default; Plan/view-only history cannot enable it.
    - Consecutive read-only activity is grouped with aggregate status and duration while retaining each call's details and navigation.
     - Unified diffs, expanded side-by-side review, and file navigation make agent work visible. Automatic scripts retain the same inline diff cards as manual reviews, lazy historical diff review and explicit conflict-checked recovery after restart; history never replays changes or provides edit authorization. A discoverable Review edits chip appears only in an empty review-state chat. Auto apply and existing conversations use a small edit icon beside ORCA, leaving response text and diffs unobstructed.
    - Completed responses render fenced code in bounded selectable blocks with language labels, Copy actions, and native GDScript highlighting.

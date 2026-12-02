@@ -318,7 +318,7 @@ class FakeTools:
 	func apply_reviewed_change(proposal: Dictionary) -> String:
 		return apply_file_edit(proposal)
 
-	func promote_script_trust(proposal: Dictionary) -> Dictionary:
+	func promote_script_trust(proposal: Dictionary, _authorization: Callable = Callable()) -> Dictionary:
 		promote_calls += 1
 		var operation: Dictionary = proposal.get("operations", [])[0]
 		return {

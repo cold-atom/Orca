@@ -18,6 +18,7 @@ var revision := 0
 var changed_paths: Dictionary = {}
 var status := "pending"
 var reason := ""
+var reason_code := ""
 var scene_path := ""
 var _enabled := true
 var _explicit_no_run := false
@@ -31,6 +32,7 @@ func reset(user_text: String = "", enabled: bool = true) -> void:
 	changed_paths.clear()
 	status = "pending"
 	reason = ""
+	reason_code = ""
 	scene_path = ""
 	_blocked_change = ""
 	_evidence.clear()
@@ -40,7 +42,7 @@ func reset(user_text: String = "", enabled: bool = true) -> void:
 
 func record_change(proposal: Dictionary, outcome: String) -> bool:
 	var path := str(proposal.get("filepath", ""))
-	if path.get_extension().to_lower() not in RUNTIME_EXTENSIONS or outcome not in ["applied", "applied_recovery", "applied_editor", "apply_recovery_required"] or proposal.get("no_changes", false):
+	if path.get_extension().to_lower() not in RUNTIME_EXTENSIONS or outcome not in ["applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required"] or proposal.get("no_changes", false):
 		return false
 	if outcome == "applied" and path.get_extension().to_lower() == "gd" and _record_comment_only_change(proposal, path):
 		return false
@@ -49,11 +51,12 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 	scene_path = ""
 	status = "pending" if _enabled else "skipped"
 	reason = "" if _enabled else "Execution was disabled for this turn."
+	reason_code = ""
 	if changed_paths.size() >= MAX_FILES and not changed_paths.has(path):
 		_blocked_change = "The changed-source binding exceeds its 32-file limit."
 	else:
 		# Keep the latest expected saved text identity, not an edit/revert authority.
-		if outcome == "applied_editor":
+		if outcome in ["applied_editor", "saved_editor"]:
 			changed_paths[path] = {"editor_change_id": str(proposal.get("id", ""))}
 		else:
 			changed_paths[path] = {"text_hash": str(proposal.get("new_content", "")).sha256_text()}
@@ -273,17 +276,19 @@ func evidence_run_id() -> int:
 	return int(_evidence.get("run_id", 0))
 
 
-func set_disposition(value: String, explanation: String = "") -> void:
+func set_disposition(value: String, explanation: String = "", cause: String = "") -> void:
 	status = value if value in STATUSES else "inconclusive"
 	reason = explanation.left(512)
+	reason_code = cause if cause == "unsaved_editor_state" and status == "blocked" else ""
 
 
 func snapshot() -> Dictionary:
-	return {"status": status, "reason": reason, "scene_path": scene_path, "changed_file_count": changed_paths.size(), "scope": "startup_only"}
+	return {"status": status, "reason": reason, "reason_code": reason_code, "scene_path": scene_path, "changed_file_count": changed_paths.size(), "scope": "startup_only"}
 
 
 func summary() -> String:
 	if not has_changes(): return ""
+	if status == "blocked" and reason_code == "unsaved_editor_state": return "Orca verification: Save pending; startup has not run."
 	var title := {"pending": "Not runtime-tested", "running": "Startup check running", "passed": "Startup smoke passed", "failed": "Startup smoke failed", "inconclusive": "Startup check inconclusive", "blocked": "Startup test blocked", "skipped": "Not runtime-tested", "cancelled": "Startup test cancelled"}.get(status, "Not runtime-tested")
 	return "Orca verification: %s%s. %s" % [title, " (%s)" % scene_path if not scene_path.is_empty() else "", reason]
 

@@ -31,6 +31,7 @@ const ScriptReferenceTray = preload("res://addons/orca/scripts/script_reference_
 const UpdatePanel = preload("res://addons/orca/scripts/update_panel.gd")
 const ConnectionSetupPanel = preload("res://addons/orca/scripts/connection_setup_panel.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
+const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const SupportReminder = preload("res://addons/orca/scripts/support_reminder.gd")
 const SupportCard = preload("res://addons/orca/scripts/support_card.gd")
 const StartupCheckCard = preload("res://addons/orca/scripts/startup_check_card.gd")
@@ -349,6 +350,7 @@ func _ready() -> void:
 	_setup_connection_overlay()
 	session_store = SessionStore.new()
 	agent_controller.script_change_writer = _checkpoint_script_change
+	agent_controller.project_change_writer = _checkpoint_project_change
 	history_view = HistoryView.new()
 	history_view.hide()
 	add_child(history_view)
@@ -1604,6 +1606,8 @@ func _on_change_action_requested(change_id: String, action: String, origin_turn_
 			agent_controller.revert_edit(change_id)
 		"inspect_recovery":
 			agent_controller.inspect_script_change(change_id)
+		"auto_apply":
+			if change_id == agent_controller._pending_change_id and origin_turn_id == agent_controller._active_turn_id and agent_controller.can_authorize_pending_project_edits(): _show_edit_permission_confirmation(false, false)
 
 
 func _on_open_file_requested(filepath: String, line: int, column: int) -> void:
@@ -1828,7 +1832,7 @@ func _setup_edit_permission_control() -> void:
 	_edit_permission_dialog_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_edit_permission_dialog_body.selection_enabled = true
 	_edit_permission_dialog_body.add_theme_font_size_override("normal_font_size", _body_font_size)
-	_edit_permission_dialog_body.text = "Orca can create and edit eligible project .gd scripts automatically in Work mode. Every edit is validated, shown in the feed, and checkpointed before writing.\n\nScene/configuration changes and script-execution trust still require approval. Unsaved files and conflicts remain protected.\n\nWithout remembering, permission is for this session only. Remembering enables Auto apply for new Work conversations and editor restarts in this project. Plan stays read-only.\n\nClick the green edit icon beside ORCA in the header to revoke permission and clear any remembered default."
+	_edit_permission_dialog_body.text = _project_edit_permission_text()
 	var content := VBoxContainer.new()
 	content.add_theme_constant_override("separation", UiMetrics.scaled_int(8))
 	_edit_permission_dialog.add_child(content)
@@ -1952,7 +1956,7 @@ func _on_script_edit_default_requested(enabled: bool) -> void:
 func _show_edit_permission_confirmation(remember: bool, default_only: bool) -> void:
 	if agent_controller == null:
 		return
-	var pending: bool = agent_controller.can_authorize_pending_script_edits()
+	var pending: bool = agent_controller.can_authorize_pending_project_edits()
 	if default_only and agent_controller.is_busy():
 		return
 	if not default_only and ((_request_active and not pending) or not _session_resumable or agent_controller.get_mode() != AgentController.AgentMode.BUILD):
@@ -1968,10 +1972,14 @@ func _show_edit_permission_confirmation(remember: bool, default_only: bool) -> v
 	_edit_permission_blender_call_id = ""
 	_edit_permission_blender.show()
 	_edit_permission_blender.set_pressed_no_signal(agent_controller.blender_auto_apply_enabled() or Config.project_blender_edit_preference()["enabled"])
-	_edit_permission_dialog.title = "Allow automatic script edits"
+	_edit_permission_dialog.title = "Allow automatic project edits"
 	_edit_permission_dialog.ok_button_text = "Allow edits"
 	Localization.clear(_edit_permission_dialog_body, &"text")
-	_edit_permission_dialog_body.text = "Orca can create and edit eligible project .gd scripts automatically in Work mode. Every edit is validated, shown in the feed, and checkpointed before writing.\n\nScene/configuration changes and script-execution trust still require approval. Unsaved files and conflicts remain protected.\n\nWithout remembering, permission is for this session only. Remembering enables Auto apply for new Work conversations and editor restarts in this project. Plan stays read-only.\n\nClick the green edit icon beside ORCA in the header to revoke permission and clear any remembered default."
+	_edit_permission_dialog_body.text = _project_edit_permission_text()
+	var previous := Config.project_edit_preference()
+	if (agent_controller.auto_apply_enabled() and not agent_controller.project_auto_apply_enabled()) or (previous["enabled"] and previous["scope"] == "scripts"):
+		_edit_permission_dialog.title = "Upgrade Auto apply"
+		Localization.bind_parts(_edit_permission_dialog_body, &"text", [["Your previous permission covered scripts only. This choice also includes supported scenes, resource references and project settings.", []], ["\n\n", []], [_project_edit_permission_text(), []]])
 	_edit_permission_default_only = default_only
 	_edit_permission_remember.set_pressed_no_signal(remember)
 	_edit_permission_remember.disabled = default_only
@@ -1979,6 +1987,10 @@ func _show_edit_permission_confirmation(remember: bool, default_only: bool) -> v
 	_edit_permission_dialog_change_id = agent_controller._pending_change_id if pending else ""
 	_edit_permission_dialog_turn_id = agent_controller._active_turn_id if pending else 0
 	_edit_permission_dialog.popup_centered(_edit_permission_dialog_size())
+
+
+func _project_edit_permission_text() -> String:
+	return "Orca can apply supported project edits automatically in Work: scripts, text files, scenes, resource references, Input Map and project settings. Godot may load and initialize the exact saved non-@tool scripts needed to prepare scene changes.\n\nDisk edits are validated and checkpointed. Editor changes use native Undo. Eligible scenes that were clean before Orca's edit are saved automatically; earlier unsaved work stays unsaved. Conflicts and recovery failures pause automation.\n\nPermission lasts for this session unless remembered for this exact project. Plan stays read-only. Click the green edit icon beside ORCA to revoke permission and clear the remembered choice."
 
 
 func _show_blender_permission_confirmation(call_id: String = "", turn_id: int = 0) -> void:
@@ -2050,13 +2062,13 @@ func _enable_session_edits() -> void:
 		if not _session_resumable or agent_controller.get_mode() != AgentController.AgentMode.BUILD:
 			return
 		if not _edit_permission_dialog_change_id.is_empty():
-			if not agent_controller.can_authorize_pending_script_edits() or _edit_permission_dialog_change_id != agent_controller._pending_change_id or _edit_permission_dialog_turn_id != agent_controller._active_turn_id:
+			if not agent_controller.can_authorize_pending_project_edits() or _edit_permission_dialog_change_id != agent_controller._pending_change_id or _edit_permission_dialog_turn_id != agent_controller._active_turn_id:
 				return
 		elif _request_active or agent_controller.is_busy():
 			return
 	var remember := _edit_permission_remember.button_pressed
-	if remember and not Config.set_project_script_edit_default(true):
-		_add_message("Script edits", "The project preference could not be saved. No automatic edit permission was granted.", Color.INDIAN_RED, "error")
+	if remember and not Config.set_project_edit_default(true):
+		_add_message("Project edits", "The project preference could not be saved. No automatic edit permission was granted.", Color.INDIAN_RED, "error")
 		return
 	var include_blender := _edit_permission_blender.button_pressed
 	if remember and not Config.set_project_blender_edit_default(include_blender):
@@ -2079,9 +2091,9 @@ func _enable_session_edits() -> void:
 	# simply because this confirmation deliberately updated one scope itself.
 	if agent_controller._edit_permission_revision != expected_revision or _edit_permission_dialog_session_id != str(_session.get("id", "")): return
 	if not _edit_permission_dialog_change_id.is_empty():
-		agent_controller.authorize_pending_script_edits(_edit_permission_dialog_change_id, _edit_permission_dialog_turn_id, expected_revision, remember)
+		agent_controller.authorize_pending_project_edits(_edit_permission_dialog_change_id, _edit_permission_dialog_turn_id, expected_revision, remember)
 	elif not _request_active:
-		agent_controller.set_auto_apply_enabled(true, remember)
+		agent_controller.set_project_auto_apply_enabled(true, remember)
 
 
 func _sync_edit_permission_ui(_enabled: bool = false) -> void:
@@ -2097,7 +2109,7 @@ func _sync_edit_permission_ui(_enabled: bool = false) -> void:
 	_edit_permission_status.visible = compact
 	var caption := "Auto apply" if enabled else "Review edits"
 	if paused: caption = "Auto apply · Blender paused" if enabled else "Auto apply paused"
-	var disabled: bool = not enabled and ((_request_active and not agent_controller.can_authorize_pending_script_edits()) or not _session_resumable or not work)
+	var disabled: bool = not enabled and ((_request_active and not agent_controller.can_authorize_pending_project_edits()) or not _session_resumable or not work)
 	var parts: Array
 	if enabled:
 		var remembered: bool = agent_controller.auto_apply_uses_project_default() or (agent_controller.blender_auto_apply_enabled() and not agent_controller._blender_auto_apply_default_revision.is_empty())
@@ -2105,16 +2117,18 @@ func _sync_edit_permission_ui(_enabled: bool = false) -> void:
 		parts = [[scope, []], [" Click to revoke before the next write and clear the remembered default. Stop keeps completed edits; Revert is a separate action.", []]]
 		parts.append([" Blender workspace Auto apply is enabled." if agent_controller.blender_auto_apply_enabled() else " Blender workspace operations still require review.", []])
 		parts.append([" ", []])
-		parts.append(["Script Auto apply is enabled." if agent_controller.auto_apply_enabled() else "Project scripts still require review.", []])
+		if agent_controller.project_auto_apply_enabled(): parts.append(["Supported Godot project edits and non-tool script preparation apply automatically. Eligible initially clean scenes are saved; earlier unsaved work is preserved.", []])
+		elif agent_controller.auto_apply_enabled(): parts.append(["Scripts-only Auto apply is enabled. Choose Auto apply in System settings to upgrade it to supported Godot project edits.", []])
+		else: parts.append(["Project edits still require review.", []])
 		if agent_controller.live_auto_apply_enabled(): parts.append([" Live Blender Auto apply is enabled for the confirmed session only; import and placement still require review.", []])
 	else:
-		parts = [["Auto apply paused", []]] if paused else [["Review edits is active. Click in idle Work or while reviewing a project script to allow session Auto apply, optionally remembered for this project. Scene/configuration proposals still require approval.", []]]
+		parts = [["Auto apply paused", []]] if paused else [["Review edits is active. Click in idle Work or while reviewing a supported project edit to allow Auto apply, optionally remembered for this project.", []]]
 		if Config.project_script_edit_preference()["enabled"] or Config.project_blender_edit_preference()["enabled"]:
 			parts.append([" The project default remains saved; Auto apply is paused here or unavailable in this mode/session.", []])
 	if not workspace_pause.is_empty(): parts.append_array([[" ", []], ["Workspace Auto apply paused: %s", [workspace_pause]]])
 	if not live_pause.is_empty(): parts.append_array([[" ", []], ["Live Blender Auto apply paused: %s", [live_pause]]])
 	for control in [_edit_permission_button, _edit_permission_status]:
-		Localization.bind(control, &"accessibility_name", "Script edit permission: %s", [Localization.source(caption)])
+		Localization.bind(control, &"accessibility_name", "Project edit permission: %s", [Localization.source(caption)])
 		control.disabled = disabled
 		Localization.bind_parts(control, &"tooltip_text", parts)
 		var color := Color(0.68, 0.9, 0.72) if enabled else Color(0.58, 0.61, 0.66) if control == _edit_permission_status else Color(0.7, 0.73, 0.78)
@@ -2369,6 +2383,7 @@ func _restore_session(session: Dictionary) -> bool:
 		return false
 	_session = session.duplicate(true)
 	agent_controller.restore_script_changes(_session.get("script_changes", []))
+	agent_controller.restore_project_changes(_session.get("project_changes", []))
 	_response_attribution.clear()
 	_draft_images.clear()
 	_draft_script_paths.clear()
@@ -2392,6 +2407,8 @@ func _restore_session(session: Dictionary) -> bool:
 	for checkpoint in _session.get("script_changes", []):
 		if not _change_cards.has(checkpoint["id"]):
 			_render_script_checkpoint(checkpoint["id"])
+	for checkpoint in _session.get("project_changes", []):
+		if not _change_cards.has(checkpoint["id"]): _render_script_checkpoint(checkpoint["id"])
 	_close_active_tool_group()
 	_has_session_content = not _session.get("events", []).is_empty()
 	_sync_metrics_visibility()
@@ -2470,9 +2487,18 @@ func _ensure_session() -> void:
 func _checkpoint_script_change(record: Dictionary) -> bool:
 	if session_store == null or not ScriptChangeJournal.validate_record(record).is_empty():
 		return false
+	return _checkpoint_project_record(record, "script_changes")
+
+
+func _checkpoint_project_change(record: Dictionary) -> bool:
+	if session_store == null or not ProjectChangeJournal.validate_record(record).is_empty(): return false
+	return _checkpoint_project_record(record, "project_changes")
+
+
+func _checkpoint_project_record(record: Dictionary, collection: String) -> bool:
 	_ensure_session()
 	var candidate := _session.duplicate(true)
-	var records: Array = candidate.get("script_changes", [])
+	var records: Array = candidate.get(collection, [])
 	var replaced := false
 	for index in records.size():
 		if records[index].get("id") == record["id"]:
@@ -2481,7 +2507,7 @@ func _checkpoint_script_change(record: Dictionary) -> bool:
 			break
 	if not replaced:
 		records.append(record.duplicate(true))
-	candidate["script_changes"] = records
+	candidate[collection] = records
 	var snapshot: Dictionary = agent_controller.snapshot_session_state()
 	candidate["continuation"] = snapshot["continuation"]
 	candidate["usage"] = snapshot["usage"]
@@ -2494,7 +2520,7 @@ func _checkpoint_script_change(record: Dictionary) -> bool:
 		candidate["clean"] = true
 	var result: Dictionary = session_store.save_session(candidate)
 	if not result.get("success", false):
-		_add_message("Recovery storage", str(result.get("error", "Could not save the script-change checkpoint.")), Color.INDIAN_RED, "error")
+		_add_message("Recovery storage", str(result.get("error", "Could not save the automatic-edit checkpoint.")), Color.INDIAN_RED, "error")
 		return false
 	_session = result.get("session", candidate)
 	_has_session_content = true

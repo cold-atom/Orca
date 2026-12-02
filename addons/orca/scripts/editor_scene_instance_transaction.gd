@@ -14,6 +14,7 @@ func prepare(proposal: Dictionary) -> String:
 	_proposal = proposal.duplicate(true)
 	_proposal.erase("_editor_transaction")
 	_root = proposal.get("_editor_root")
+	_clean_before = not EditorContext.has_unsaved_file(str(proposal.get("filepath", "")))
 	var error := _check_identity(true)
 	if not error.is_empty(): return error
 	var parent := (_root.get_ref() as Node).get_node_or_null(NodePath(proposal["operations"][0]["parent_path"]))
@@ -48,6 +49,23 @@ func begin_trust(proposal: Dictionary, authorization: Callable) -> String:
 	return ""
 
 
+func prepare_automatic_save(proposal: Dictionary, authorization: Callable) -> String:
+	var error := super.prepare_automatic_save(proposal, authorization)
+	if error.is_empty() and is_instance_valid(_candidate): _extend_automatic_save_candidate()
+	return error
+
+
+func _extend_automatic_save_candidate() -> void:
+	if not _save_review.get("success", false): return
+	var resources := PublicSave.resource_state(_candidate, _save_review["hashes"], _save_review["authorization"])
+	if not resources.get("success", false):
+		_save_review.clear()
+		_save_expected.clear()
+	else:
+		_save_expected["nodes"].merge(resources["snapshot"]["nodes"], true)
+		_save_expected["resources"].merge(resources["snapshot"]["resources"], true)
+
+
 func prepare_candidate(proposal: Dictionary, packed: PackedScene) -> String:
 	if _candidate != null or packed == null: return "The instance candidate is unavailable or was already constructed."
 	var state := packed.get_state()
@@ -76,6 +94,7 @@ func prepare_candidate(proposal: Dictionary, packed: PackedScene) -> String:
 	if not _history_matches() or not live.get("success", false) or live["snapshot"] != _before or not _check_identity(true).is_empty(): return "The level or source changed while constructing the trusted child. Prepare a fresh placement."
 	var candidate := NativeSnapshot.native_scene_snapshot(child)
 	if not candidate.get("success", false): return str(candidate.get("error", "The child snapshot is unavailable."))
+	_extend_automatic_save_candidate()
 	_after = _before.duplicate(true)
 	for record in candidate["snapshot"]["nodes"]:
 		if record["id"] == child.get_instance_id():

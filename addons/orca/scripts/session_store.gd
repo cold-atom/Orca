@@ -6,6 +6,7 @@ const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd
 const ResponseAttribution = preload("res://addons/orca/scripts/response_attribution.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
+const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 
 const SCHEMA_VERSION := 1
 const MAX_SESSIONS := 50
@@ -56,6 +57,7 @@ func create_session(mode: int, provider: String, model: String) -> Dictionary:
 
 func save_session(session: Dictionary, make_active: bool = true) -> Dictionary:
 	var checkpoint_error := ScriptChangeJournal.validate_records(session.get("script_changes", []))
+	if checkpoint_error.is_empty(): checkpoint_error = ProjectChangeJournal.validate_records(session.get("project_changes", []))
 	if not checkpoint_error.is_empty():
 		return {"success": false, "error": checkpoint_error}
 	# Ordinary display/continuation saves may come from a stale in-memory copy.
@@ -64,6 +66,18 @@ func save_session(session: Dictionary, make_active: bool = true) -> Dictionary:
 	if _valid_session_id(session_id):
 		var previous := _read_json(_session_path(session_id), MAX_SESSION_BYTES)
 		if not previous.is_empty():
+			checkpoint_error = ProjectChangeJournal.validate_records(previous.get("project_changes", []))
+			if not checkpoint_error.is_empty(): return {"success": false, "error": "Existing project-edit recovery is corrupt; its bytes were preserved."}
+			var project_records: Array = session.get("project_changes", []).duplicate(true)
+			var project_incoming := {}
+			for record in project_records: project_incoming[record["id"]] = record
+			for record in previous.get("project_changes", []):
+				if not project_incoming.has(record["id"]): project_records.append(record)
+				elif not ProjectChangeJournal.immutable_matches(record, project_incoming[record["id"]]): return {"success": false, "error": "An immutable project-edit checkpoint changed; the saved bytes were preserved."}
+			checkpoint_error = ProjectChangeJournal.validate_records(project_records)
+			if not checkpoint_error.is_empty(): return {"success": false, "error": checkpoint_error}
+			session = session.duplicate(true)
+			session["project_changes"] = project_records
 			checkpoint_error = ScriptChangeJournal.validate_records(previous.get("script_changes", []))
 			if not checkpoint_error.is_empty():
 				return {"success": false, "error": "Existing script-change recovery is corrupt; its bytes were preserved."}
@@ -222,7 +236,8 @@ func _sanitize_session(raw: Dictionary) -> Dictionary:
 	var raw_events = raw.get("events", [])
 	var was_truncated := bool(raw.get("truncated", false)) or _requires_truncation(raw)
 	var checkpoints_valid := ScriptChangeJournal.validate_records(raw.get("script_changes", [])).is_empty()
-	was_truncated = was_truncated or not checkpoints_valid
+	var project_checkpoints_valid := ProjectChangeJournal.validate_records(raw.get("project_changes", [])).is_empty()
+	was_truncated = was_truncated or not checkpoints_valid or not project_checkpoints_valid
 	for collection_name in ["events", "continuation"]:
 		var collection = raw.get(collection_name, [])
 		if typeof(collection) != TYPE_ARRAY:
@@ -258,6 +273,7 @@ func _sanitize_session(raw: Dictionary) -> Dictionary:
 		"usage": usage,
 		"tasks": tasks,
 		"script_changes": raw.get("script_changes", []).duplicate(true) if checkpoints_valid else [],
+		"project_changes": raw.get("project_changes", []).duplicate(true) if project_checkpoints_valid else [],
 		"changed_file_count": maxi(0, int(raw.get("changed_file_count", 0))),
 		"last_prompt": _bounded_text(str(raw.get("last_prompt", "")), 240),
 		"truncated": was_truncated or events.size() < (raw_events.size() if typeof(raw_events) == TYPE_ARRAY else 0)
@@ -284,6 +300,7 @@ func _sanitize_event(raw) -> Dictionary:
 			var status := str(raw.get("status", "blocked"))
 			event["status"] = status if status in preload("res://addons/orca/scripts/startup_verification.gd").STATUSES else "inconclusive"
 			event["reason"] = _bounded_text(str(raw.get("reason", "")), 512)
+			event["reason_code"] = "unsaved_editor_state" if event["status"] == "blocked" and raw.get("reason_code") == "unsaved_editor_state" else ""
 			event["scene_path"] = _bounded_text(str(raw.get("scene_path", "")), 512)
 			event["changed_file_count"] = clampi(int(raw.get("changed_file_count", 0)), 0, 32)
 			event["scope"] = "startup_only"
@@ -329,7 +346,7 @@ func _sanitize_event(raw) -> Dictionary:
 			event["additions"] = maxi(0, int(raw.get("additions", 0)))
 			event["deletions"] = maxi(0, int(raw.get("deletions", 0)))
 			event["existed"] = bool(raw.get("existed", false))
-			if typeof(raw.get("checkpoint_id")) == TYPE_STRING and ScriptChangeJournal._valid_id(raw["checkpoint_id"]):
+			if typeof(raw.get("checkpoint_id")) == TYPE_STRING and (ScriptChangeJournal._valid_id(raw["checkpoint_id"]) or ProjectChangeJournal.valid_id(raw["checkpoint_id"])):
 				event["checkpoint_id"] = raw["checkpoint_id"]
 			return event
 	return {}

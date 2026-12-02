@@ -14,6 +14,7 @@ const SETTING_PROVIDER_MODEL_CACHE = "orca/cache/provider_models_v3"
 const MAX_CACHED_PROVIDER_MODELS := 200
 const PROJECT_SCRIPT_EDITS_PREFIX := "orca/script_edits/projects/"
 const PROJECT_BLENDER_EDITS_PREFIX := "orca/blender/auto_apply/projects/"
+const PROJECT_EDIT_CONTRACT := "godot-project-edits-v1"
 const SETTING_UI_LANGUAGE := "orca/interface/language"
 const UI_LANGUAGES := ["en", "zh_CN", "es", "ja", "ko"]
 const SETTING_FINAL_STARTUP_CHECK := "orca/workflow/final_startup_check"
@@ -51,7 +52,12 @@ static func set_ui_language(locale: String) -> bool:
 
 
 static func project_script_edit_preference() -> Dictionary:
-	var fallback := {"enabled": false, "revision": ""}
+	var preference := project_edit_preference()
+	return {"enabled": preference["enabled"], "revision": preference["revision"]}
+
+
+static func project_edit_preference() -> Dictionary:
+	var fallback := {"enabled": false, "revision": "", "scope": "scripts"}
 	var settings := _get_editor_settings()
 	var root := ProjectSettings.globalize_path("res://").simplify_path()
 	if settings == null or root.is_empty() or root.length() > 4096:
@@ -60,7 +66,14 @@ static func project_script_edit_preference() -> Dictionary:
 	if not settings.has_setting(key):
 		return fallback
 	var record = settings.get_setting(key)
-	if typeof(record) != TYPE_DICTIONARY or record.size() != 4 or typeof(record.get("version")) != TYPE_INT or record.get("version") != 1 or record.get("project_root") != root or typeof(record.get("enabled")) != TYPE_BOOL or typeof(record.get("revision")) != TYPE_STRING:
+	if typeof(record) != TYPE_DICTIONARY or typeof(record.get("version")) != TYPE_INT or record.get("project_root") != root or typeof(record.get("enabled")) != TYPE_BOOL or typeof(record.get("revision")) != TYPE_STRING:
+		return fallback
+	var scope := "scripts"
+	if record["version"] == 1 and record.size() == 4:
+		pass
+	elif record["version"] == 2 and record.size() == 5 and record.get("contract") == PROJECT_EDIT_CONTRACT:
+		scope = "project"
+	else:
 		return fallback
 	var revision: String = record["revision"]
 	if revision.length() != 32:
@@ -68,7 +81,17 @@ static func project_script_edit_preference() -> Dictionary:
 	for character in revision:
 		if not "0123456789abcdef".contains(character):
 			return fallback
-	return {"enabled": record["enabled"], "revision": revision}
+	return {"enabled": record["enabled"], "revision": revision, "scope": scope}
+
+
+static func set_project_edit_default(enabled: bool) -> bool:
+	var settings := _get_editor_settings()
+	var root := ProjectSettings.globalize_path("res://").simplify_path()
+	if settings == null or root.is_empty() or root.length() > 4096: return false
+	var revision := Crypto.new().generate_random_bytes(16).hex_encode()
+	if revision.length() != 32: return false
+	settings.set_setting(PROJECT_SCRIPT_EDITS_PREFIX + root.sha256_text(), {"version": 2, "contract": PROJECT_EDIT_CONTRACT, "project_root": root, "enabled": enabled, "revision": revision})
+	return project_edit_preference() == {"enabled": enabled, "revision": revision, "scope": "project"}
 
 
 static func set_project_script_edit_default(enabled: bool) -> bool:

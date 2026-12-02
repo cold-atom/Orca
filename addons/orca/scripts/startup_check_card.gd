@@ -41,14 +41,17 @@ func configure(check: Dictionary, historical: bool = false) -> void:
 	var status := str(check.get("status", "blocked"))
 	if status not in Verification.STATUSES: status = "inconclusive"
 	if historical and status in ["pending", "running"]: status = "cancelled"
-	CardHeader.set_status(_badge, "startup_" + status)
+	var waiting_for_save: bool = not historical and status == "blocked" and check.get("reason_code") == "unsaved_editor_state"
+	CardHeader.set_status(_badge, "startup_waiting_for_save" if waiting_for_save else "startup_" + status)
 	var parts: Array = []
 	if historical:
 		parts.append(["Historical result; current saved version is not verified.", []])
+	elif waiting_for_save:
+		parts.append(["Save pending; startup has not run.", []])
 	else:
 		parts.append(["Startup only; gameplay is not verified.", []])
 	var path := str(check.get("scene_path", "")).left(512)
 	if not path.is_empty(): parts.append(["\n%s", [path]])
 	var reason := str(check.get("reason", "")).left(512)
-	if not reason.is_empty(): parts.append(["\n%s", [reason]])
+	if not reason.is_empty() and not waiting_for_save: parts.append(["\n%s", [reason]])
 	Localization.bind_parts(_details, &"text", parts)

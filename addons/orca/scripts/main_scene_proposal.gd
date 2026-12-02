@@ -157,15 +157,17 @@ static func validate_scene(scene_path: String) -> String:
 
 static func validate_live_against_config(config: ConfigFile) -> String:
 	var disk_value = config.get_value(SECTION, KEY) if config.has_section_key(SECTION, KEY) else null
-	var live_value = ProjectSettings.get_setting(SETTING_PATH, null)
+	var live_value = ProjectSettings.get_setting(SETTING_PATH) if ProjectSettings.has_setting(SETTING_PATH) else null
 	if not _setting_values_equivalent(disk_value, live_value):
 		return "The live main scene setting differs from project.godot. Save or close Project Settings and retry."
 	return ""
 
 
 static func sync_live(value, expected_path: String) -> String:
-	ProjectSettings.set_setting(SETTING_PATH, value)
-	var live_value = ProjectSettings.get_setting(SETTING_PATH, null)
+	# Keep Godot's built-in empty default available even when the original disk
+	# key was absent. Removing the built-in setting makes editor reads warn.
+	ProjectSettings.set_setting(SETTING_PATH, "" if value == null else value)
+	var live_value = ProjectSettings.get_setting(SETTING_PATH) if ProjectSettings.has_setting(SETTING_PATH) else null
 	if _empty_setting(value):
 		if not _empty_setting(live_value):
 			return "ProjectSettings still contains a main scene after it should have been cleared."

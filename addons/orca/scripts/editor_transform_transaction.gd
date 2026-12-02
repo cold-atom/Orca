@@ -154,16 +154,7 @@ func _target_matches_saved() -> bool:
 static func capture_save_receipt(path: String) -> Dictionary:
 	# Called synchronously from the public EditorPlugin.scene_saved signal. A
 	# bounded hash/identity receipt is evidence only, never an Apply/Revert grant.
-	if not Engine.is_editor_hint() or not DependencyInspector._validate_project_file(path).is_empty(): return {}
-	var scene := EditorInterface.get_edited_scene_root()
-	if scene == null or str(ClassDB.class_get_property(scene, "scene_file_path")) != path: return {}
-	var manager := EditorInterface.get_editor_undo_redo()
-	var history_id := manager.get_object_history_id(scene)
-	if history_id <= 0 or manager.is_committing_action(): return {}
-	var history := manager.get_history_undo_redo(history_id)
-	var file := Contract._read_scene_file(path)
-	if not file.get("success", false): return {}
-	return {"path": path, "hash": str(file["content"]).sha256_text(), "root": weakref(scene), "history": weakref(history), "version": history.get_version(), "index": history.get_current_action(), "count": history.get_history_count(), "action": history.get_current_action_name()}
+	return PublicSave.capture_receipt(path)
 
 
 func _matches_save_receipt(receipt: Dictionary) -> bool:

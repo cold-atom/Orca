@@ -2700,6 +2700,84 @@ msgstr "Blender 실시간 작업"
 msgid "Auto applied in Blender · Save pending"
 msgstr "Blender에 자동 적용됨 · 저장 대기"
 
+msgid "Allow automatic project edits"
+msgstr "프로젝트 자동 편집 허용"
+
+msgid "Upgrade Auto apply"
+msgstr "자동 적용 권한 확장"
+
+msgid "Auto apply edits…"
+msgstr "편집 자동 적용…"
+
+msgid "Project edits"
+msgstr "프로젝트 편집"
+
+msgid "Project edit permission: %s"
+msgstr "프로젝트 편집 권한: %s"
+
+msgid "Default project edits for this project"
+msgstr "이 프로젝트의 기본 편집 방식"
+
+msgid "Default project-edit behavior on this computer. Auto apply includes supported Godot edits and requires explicit confirmation."
+msgstr "이 컴퓨터의 기본 프로젝트 편집 방식입니다. 자동 적용에는 지원되는 Godot 편집이 포함되며 명시적인 확인이 필요합니다."
+
+msgid "Scripts only (legacy)"
+msgstr "스크립트만 (이전 권한)"
+
+msgid "Details"
+msgstr "상세 정보"
+
+msgid "Undo"
+msgstr "실행 취소"
+
+msgid "Preparing: %s"
+msgstr "준비 중: %s"
+
+msgid "Waiting for save"
+msgstr "저장 대기"
+
+msgid "Save pending; startup has not run."
+msgstr "저장 대기 중이며 시작 검사는 아직 실행하지 않았습니다."
+
+msgid "Your previous permission covered scripts only. This choice also includes supported scenes, resource references and project settings."
+msgstr "이전 권한은 스크립트만 포함했습니다. 이 선택에는 지원되는 씬, 리소스 참조 및 프로젝트 설정도 포함됩니다."
+
+msgid "Supported Godot project edits and non-tool script preparation apply automatically. Eligible initially clean scenes are saved; earlier unsaved work is preserved."
+msgstr "지원되는 Godot 프로젝트 편집과 비 @tool 스크립트 준비를 자동으로 수행합니다. 편집 전에 저장되지 않은 변경이 없고 조건을 충족하는 씬은 저장하며 이전의 저장하지 않은 작업은 보존합니다."
+
+msgid "Scripts-only Auto apply is enabled. Choose Auto apply in System settings to upgrade it to supported Godot project edits."
+msgstr "스크립트 전용 자동 적용이 활성화되어 있습니다. 시스템 설정에서 자동 적용을 선택하면 지원되는 Godot 프로젝트 편집까지 권한을 확장할 수 있습니다."
+
+msgid "Project edits still require review."
+msgstr "프로젝트 편집에는 계속 검토가 필요합니다."
+
+msgid "Review edits is active. Click in idle Work or while reviewing a supported project edit to allow Auto apply, optionally remembered for this project."
+msgstr "편집 검토가 활성화되어 있습니다. Work 대기 중이나 지원되는 편집 검토 중 클릭하여 자동 적용을 허용하고 이 프로젝트에 선택을 기억할 수 있습니다."
+
+msgid "Remember Auto apply for supported scripts, scenes, resource references and project settings in new Work conversations and editor restarts. Plan stays read-only. Older scripts-only permission needs an explicit upgrade. The green header edit icon revokes the remembered choice."
+msgstr "새 Work 대화와 편집기 재시작에서도 지원되는 스크립트, 씬, 리소스 참조 및 프로젝트 설정의 자동 적용을 기억합니다. Plan은 읽기 전용입니다. 이전 스크립트 전용 권한은 명시적인 확장이 필요합니다. 헤더의 녹색 편집 아이콘으로 기억된 선택을 해제할 수 있습니다."
+
+msgid "After runtime-affecting Work edits, check the latest saved game version before finishing. Project Auto apply can save eligible initially clean scenes; earlier unsaved work is preserved. Startup checks do not verify gameplay. Changes apply to the next turn."
+msgstr "실행에 영향을 주는 Work 편집 후 완료하기 전에 최신 저장된 게임을 검사합니다. 프로젝트 자동 적용은 편집 전에 저장되지 않은 변경이 없고 조건을 충족하는 씬을 저장할 수 있으며 이전의 저장하지 않은 작업은 보존합니다. 시작 검사는 게임 플레이를 검증하지 않습니다. 설정은 다음 턴부터 적용됩니다."
+
+msgid "Plan mode is read-only. Work defaults to Review edits. Auto apply covers supported Godot project edits after one explicit session or exact-project choice; validation, recovery and Undo remain available."
+msgstr "Plan은 읽기 전용이며 Work의 기본값은 편집 검토입니다. 세션이나 정확한 프로젝트에 대해 한 번 명시적으로 선택하면 지원되는 Godot 편집을 자동 적용할 수 있습니다. 검증, 복구 및 실행 취소는 계속 사용할 수 있습니다."
+
+msgid "Revert rechecks the exact saved and live Input Map state."
+msgstr "되돌리기는 저장된 입력 맵과 현재 입력 맵의 정확한 상태를 다시 확인합니다."
+
+msgid "Revert rechecks the exact saved and live main scene."
+msgstr "되돌리기는 저장된 메인 씬과 현재 메인 씬을 다시 확인합니다."
+
+msgid "Revert rechecks the exact saved and live project settings."
+msgstr "되돌리기는 저장된 프로젝트 설정과 현재 프로젝트 설정을 다시 확인합니다."
+
+msgid "\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved."
+msgstr "\n\n프로젝트 자동 적용은 네이티브 실행 취소를 사용하며 편집 전 상태와 네이티브 직렬화가 조건을 충족할 때 씬을 저장할 수 있습니다. 이전의 저장하지 않은 작업은 보존합니다."
+
+msgid "Orca can apply supported project edits automatically in Work: scripts, text files, scenes, resource references, Input Map and project settings. Godot may load and initialize the exact saved non-@tool scripts needed to prepare scene changes.\n\nDisk edits are validated and checkpointed. Editor changes use native Undo. Eligible scenes that were clean before Orca's edit are saved automatically; earlier unsaved work stays unsaved. Conflicts and recovery failures pause automation.\n\nPermission lasts for this session unless remembered for this exact project. Plan stays read-only. Click the green edit icon beside ORCA to revoke permission and clear the remembered choice."
+msgstr "Orca는 Work에서 지원되는 프로젝트 편집을 자동 적용할 수 있습니다. 스크립트, 텍스트 파일, 씬, 리소스 참조, 입력 맵 및 프로젝트 설정이 포함됩니다. Godot이 씬 변경을 준비하는 데 필요한 정확한 저장된 비 @tool 스크립트를 불러오고 초기화할 수 있습니다.\n\n디스크 편집은 검증하고 복구 체크포인트를 보관합니다. 편집기 변경은 네이티브 실행 취소를 사용합니다. Orca 편집 전에 저장되지 않은 변경이 없고 조건을 충족하는 씬은 자동 저장하며 이전의 저장하지 않은 작업은 그대로 보존합니다. 충돌과 복구 실패는 자동화를 일시 중지합니다.\n\n권한은 현재 세션에만 적용되지만 이 정확한 프로젝트에 대해 기억할 수 있습니다. Plan은 읽기 전용입니다. ORCA 옆의 녹색 편집 아이콘으로 권한과 기억된 선택을 해제할 수 있습니다."
+
 msgid "Allow automatic live Blender operations"
 msgstr "Blender 실시간 작업 자동 적용 허용"
 

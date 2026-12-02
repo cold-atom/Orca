@@ -6,6 +6,36 @@ restores owner credentials nor sends update checks/background component download
 
 ## Normal-editor fixture runner
 
+### Unified project Auto apply (unreleased)
+
+```bash
+"$GODOT_BIN" --headless --path . --script res://tests/project_change_journal_test.gd
+python3 tests/run_editor_test.py project_auto_apply_editor_test.gd
+python3 tests/run_editor_test.py project_auto_apply_editor_test.gd --graphical
+python3 tests/run_editor_test.py auto_apply_editor_test.gd
+python3 tests/run_editor_test.py remembered_edit_editor_test.gd
+```
+
+Use isolated project/XDG state and the startup suppressions below. The new normal-
+editor case uses synthetic model replies with actual GDScript/text/scene/texture/
+attachment/Input Map/settings/main-scene tools, one legacy-to-project grant,
+animated/scripted/resource-bearing placement, native Undo, initially clean public
+save and one actual source-bound startup check, plus preserved earlier dirty work.
+It verifies revocation, Stop after preparation, pre-write cancellation/conflicts,
+failed checkpoints and explicit historical scene/configuration recovery. Compact
+automatic cards are measured in all five locales at narrow width.
+
+The pure journal case verifies strict fields/paths, immutable observed save hashes,
+record/serialized-byte bounds, stale display-save retention and no restored edit
+authority. `auto_apply_editor_test.gd` also drives the real dock from a waiting
+scripted coin's **Auto apply edits…** button through **Allow edits**. It checks
+two platforms, both Blender checkbox choices, one tool result per placement,
+separate native Undo actions, preservation of earlier unsaved work, and a visible
+conflict if the editor baseline changes during confirmation. The five-process
+remembered-grant case covers persistence of the upgrade. Public saves omit thumbnails and
+wait for Godot's deferred AnimationPlayer restoration; diagnostics and exit gates
+remain strict. Real-model and Windows/macOS interactive acceptance are separate.
+
 ### Linked 2D scene placement (unreleased)
 
 ```bash

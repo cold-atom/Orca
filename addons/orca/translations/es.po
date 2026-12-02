@@ -2703,6 +2703,84 @@ msgstr "Operación en Blender abierto"
 msgid "Auto applied in Blender · Save pending"
 msgstr "Aplicado automáticamente en Blender · Pendiente de guardar"
 
+msgid "Allow automatic project edits"
+msgstr "Permitir ediciones automáticas del proyecto"
+
+msgid "Upgrade Auto apply"
+msgstr "Ampliar la aplicación automática"
+
+msgid "Auto apply edits…"
+msgstr "Aplicar ediciones automáticamente…"
+
+msgid "Project edits"
+msgstr "Ediciones del proyecto"
+
+msgid "Project edit permission: %s"
+msgstr "Permiso de edición del proyecto: %s"
+
+msgid "Default project edits for this project"
+msgstr "Ediciones predeterminadas para este proyecto"
+
+msgid "Default project-edit behavior on this computer. Auto apply includes supported Godot edits and requires explicit confirmation."
+msgstr "Comportamiento predeterminado de edición en este equipo. La aplicación automática incluye las ediciones de Godot compatibles y requiere confirmación explícita."
+
+msgid "Scripts only (legacy)"
+msgstr "Solo scripts (anterior)"
+
+msgid "Details"
+msgstr "Detalles"
+
+msgid "Undo"
+msgstr "Deshacer"
+
+msgid "Preparing: %s"
+msgstr "Preparando: %s"
+
+msgid "Waiting for save"
+msgstr "Esperando guardado"
+
+msgid "Save pending; startup has not run."
+msgstr "Pendiente de guardar; aún no se ha comprobado el arranque."
+
+msgid "Your previous permission covered scripts only. This choice also includes supported scenes, resource references and project settings."
+msgstr "Tu permiso anterior solo cubría scripts. Esta opción también incluye escenas, referencias a recursos y ajustes del proyecto compatibles."
+
+msgid "Supported Godot project edits and non-tool script preparation apply automatically. Eligible initially clean scenes are saved; earlier unsaved work is preserved."
+msgstr "Las ediciones compatibles del proyecto Godot y la preparación de scripts sin @tool se aplican automáticamente. Se guardan las escenas aptas que inicialmente no tenían cambios pendientes; se conserva el trabajo previo sin guardar."
+
+msgid "Scripts-only Auto apply is enabled. Choose Auto apply in System settings to upgrade it to supported Godot project edits."
+msgstr "La aplicación automática está activa solo para scripts. Elige Aplicación automática en los ajustes del sistema para ampliarla a las ediciones compatibles del proyecto Godot."
+
+msgid "Project edits still require review."
+msgstr "Las ediciones del proyecto aún requieren revisión."
+
+msgid "Review edits is active. Click in idle Work or while reviewing a supported project edit to allow Auto apply, optionally remembered for this project."
+msgstr "Revisar ediciones está activo. Haz clic con Trabajo inactivo o mientras revisas una edición compatible para permitir la aplicación automática, con la opción de recordarla para este proyecto."
+
+msgid "Remember Auto apply for supported scripts, scenes, resource references and project settings in new Work conversations and editor restarts. Plan stays read-only. Older scripts-only permission needs an explicit upgrade. The green header edit icon revokes the remembered choice."
+msgstr "Recuerda la aplicación automática para scripts, escenas, referencias a recursos y ajustes compatibles en nuevas conversaciones de Trabajo y al reiniciar el editor. Plan sigue siendo de solo lectura. El permiso anterior, solo para scripts, necesita una ampliación explícita. El icono verde de edición del encabezado revoca la opción guardada."
+
+msgid "After runtime-affecting Work edits, check the latest saved game version before finishing. Project Auto apply can save eligible initially clean scenes; earlier unsaved work is preserved. Startup checks do not verify gameplay. Changes apply to the next turn."
+msgstr "Tras las ediciones de Trabajo que afectan a la ejecución, comprueba la última versión guardada antes de terminar. La aplicación automática del proyecto puede guardar escenas aptas que inicialmente no tenían cambios pendientes; se conserva el trabajo previo sin guardar. Las comprobaciones de arranque no verifican la jugabilidad. Los cambios se aplican al siguiente turno."
+
+msgid "Plan mode is read-only. Work defaults to Review edits. Auto apply covers supported Godot project edits after one explicit session or exact-project choice; validation, recovery and Undo remain available."
+msgstr "Plan es de solo lectura. Trabajo usa Revisar ediciones de forma predeterminada. La aplicación automática cubre las ediciones compatibles de Godot tras una elección explícita para la sesión o el proyecto exacto; la validación, recuperación y Deshacer siguen disponibles."
+
+msgid "Revert rechecks the exact saved and live Input Map state."
+msgstr "Revertir vuelve a comprobar el estado exacto del mapa de entradas guardado y activo."
+
+msgid "Revert rechecks the exact saved and live main scene."
+msgstr "Revertir vuelve a comprobar la escena principal exacta guardada y activa."
+
+msgid "Revert rechecks the exact saved and live project settings."
+msgstr "Revertir vuelve a comprobar los ajustes exactos guardados y activos del proyecto."
+
+msgid "\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved."
+msgstr "\n\nLa aplicación automática del proyecto usa Deshacer nativo y puede guardar esta escena si su estado previo y la serialización nativa lo permiten. Se conserva el trabajo previo sin guardar."
+
+msgid "Orca can apply supported project edits automatically in Work: scripts, text files, scenes, resource references, Input Map and project settings. Godot may load and initialize the exact saved non-@tool scripts needed to prepare scene changes.\n\nDisk edits are validated and checkpointed. Editor changes use native Undo. Eligible scenes that were clean before Orca's edit are saved automatically; earlier unsaved work stays unsaved. Conflicts and recovery failures pause automation.\n\nPermission lasts for this session unless remembered for this exact project. Plan stays read-only. Click the green edit icon beside ORCA to revoke permission and clear the remembered choice."
+msgstr "Orca puede aplicar automáticamente las ediciones compatibles en Trabajo: scripts, archivos de texto, escenas, referencias a recursos, mapa de entradas y ajustes del proyecto. Godot puede cargar e inicializar los scripts exactos guardados sin @tool necesarios para preparar los cambios de escena.\n\nLas ediciones en disco se validan y conservan puntos de recuperación. Los cambios del editor usan Deshacer nativo. Las escenas aptas que no tenían cambios pendientes antes de Orca se guardan automáticamente; el trabajo previo sin guardar se mantiene sin guardar. Los conflictos y fallos de recuperación pausan la automatización.\n\nEl permiso dura esta sesión salvo que se recuerde para este proyecto exacto. Plan sigue siendo de solo lectura. Haz clic en el icono verde de edición junto a ORCA para revocar el permiso y borrar la opción recordada."
+
 msgid "Allow automatic live Blender operations"
 msgstr "Permitir operaciones automáticas en Blender abierto"
 

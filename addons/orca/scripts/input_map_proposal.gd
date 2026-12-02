@@ -229,12 +229,12 @@ static func _normalize_event(raw, change_index: int, event_index: int) -> Dictio
 	for key in raw:
 		if str(key) not in allowed:
 			return _failure("Unknown event field at changes[%d].events[%d]: %s" % [change_index, event_index, key])
-	var event := {"type": str(type), "device": int(raw.get("device", -1))}
-	if typeof(raw.get("device", -1)) != TYPE_INT or event["device"] < -1 or event["device"] > 31:
+	if not _bounded_integer(raw.get("device", -1), -1, 31):
 		return _failure("Event device must be an integer from -1 to 31.")
+	var event := {"type": str(type), "device": int(raw.get("device", -1))}
 	if type == "key":
 		for field in ["keycode", "physical_keycode", "unicode"]:
-			if typeof(raw.get(field, 0)) != TYPE_INT or int(raw.get(field, 0)) < 0:
+			if not _bounded_integer(raw.get(field, 0), 0, 0xFFFFFFFF):
 				return _failure("Key event %s must be a non-negative integer." % field)
 			event[field] = int(raw.get(field, 0))
 		if event["unicode"] > 0x10FFFF or (event["unicode"] >= 0xD800 and event["unicode"] <= 0xDFFF):
@@ -246,7 +246,7 @@ static func _normalize_event(raw, change_index: int, event_index: int) -> Dictio
 				return _failure("Key modifier %s must be a boolean." % field)
 			event[field] = bool(raw.get(field, false))
 	elif type in ["mouse_button", "joypad_button"]:
-		if typeof(raw.get("button_index")) != TYPE_INT:
+		if not _bounded_integer(raw.get("button_index"), 0, maxi(9, JOY_BUTTON_MAX - 1)):
 			return _failure("Button events require integer button_index.")
 		event["button_index"] = int(raw["button_index"])
 		var maximum := 9 if type == "mouse_button" else JOY_BUTTON_MAX - 1
@@ -258,13 +258,17 @@ static func _normalize_event(raw, change_index: int, event_index: int) -> Dictio
 					return _failure("Mouse modifier %s must be a boolean." % field)
 				event[field] = bool(raw.get(field, false))
 	else:
-		if typeof(raw.get("axis")) != TYPE_INT or int(raw.get("axis")) < 0 or int(raw.get("axis")) >= JOY_AXIS_MAX:
+		if not _bounded_integer(raw.get("axis"), 0, JOY_AXIS_MAX - 1):
 			return _failure("Joypad motion axis is outside Godot's supported range.")
 		if typeof(raw.get("axis_value")) not in [TYPE_INT, TYPE_FLOAT] or float(raw.get("axis_value")) not in [-1.0, 1.0]:
 			return _failure("Joypad motion axis_value must be -1 or 1.")
 		event["axis"] = int(raw["axis"])
 		event["axis_value"] = float(raw["axis_value"])
 	return {"success": true, "event": event}
+
+
+static func _bounded_integer(value, minimum: int, maximum: int) -> bool:
+	return typeof(value) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(value)) and float(value) == floorf(float(value)) and float(value) >= minimum and float(value) <= maximum
 
 
 static func _build_action_value(change: Dictionary) -> Dictionary:

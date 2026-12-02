@@ -6,6 +6,7 @@ extends RefCounted
 const Contract = preload("res://addons/orca/scripts/scene_proposal.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const DependencyInspector = preload("res://addons/orca/scripts/dependency_inspector.gd")
+const PublicSave = preload("res://addons/orca/scripts/editor_scene_save.gd")
 
 var _root: WeakRef
 var _node: WeakRef
@@ -24,6 +25,13 @@ var _action_name := ""
 var _applied := false
 var _before_value
 var _after_value
+var _clean_before := false
+var _save_review: Dictionary = {}
+var _save_expected: Dictionary = {}
+var _automatic_saved_hash := ""
+var _save_history_invalidated := false
+var _own_undo_commit := false
+var _native_saving := false
 
 const NODE2D_PROPERTIES := ["position", "rotation", "scale", "skew"]
 const CONTROL_PROPERTIES := ["anchor_left", "anchor_top", "anchor_right", "anchor_bottom", "offset_left", "offset_top", "offset_right", "offset_bottom"]
@@ -35,6 +43,7 @@ func prepare(proposal: Dictionary) -> String:
 	if not normalized.get("success", false) or normalized["operation"]["operation"] not in ["attach_script", "detach_script", "set_property"]: return "The editor scene operation is invalid."
 	_proposal = proposal.duplicate(true)
 	_root = proposal.get("_editor_root")
+	_clean_before = not EditorContext.has_unsaved_file(str(proposal.get("filepath", "")))
 	var error := _check_identity(true)
 	if not error.is_empty(): return error
 	var operation: Dictionary = _proposal["operations"][0]
@@ -78,6 +87,92 @@ func _release_review_observer() -> void:
 
 func dispose_pending() -> void:
 	_release_review_observer()
+	release_automatic_save_review()
+
+
+func prepare_automatic_save(proposal: Dictionary, authorization: Callable) -> String:
+	if not _clean_before or EditorContext.has_unsaved_file(_proposal["filepath"]): return "Earlier unsaved work is preserved; save pending."
+	if not _same_proposal(proposal) or not _check_identity(true).is_empty() or not _history_matches(): return "The scene changed before automatic save preparation."
+	var extra: Array = []
+	var operation: Dictionary = _proposal["operations"][0]
+	for field in ["script_path", "child_scene_path"]:
+		if operation.has(field): extra.append(operation[field])
+	_save_review = PublicSave.inspect(_root.get_ref(), extra, authorization)
+	if not _save_review.get("success", false): return str(_save_review.get("error", "Native saving is unavailable."))
+	_save_review["authorization"] = authorization
+	if _save_review["hashes"].get(_proposal["filepath"]) != _proposal["old_hash"]: return "The saved scene changed before automatic save preparation."
+	_save_expected = _save_review["resources"].duplicate(true)
+	if _is_property():
+		var id := str(_node.get_ref().get_instance_id())
+		_save_expected["nodes"][id][operation["property_name"]] = var_to_str(Contract._decode_typed_value(operation["value"])["value"])
+		if _proposal.get("scene_summary", {}).has("derived_anchors_preset"):
+			_save_expected["nodes"][id]["anchors_preset"] = var_to_str(Contract._decode_typed_value(_proposal["scene_summary"]["derived_anchors_preset"]["after"])["value"])
+	_save_history_invalidated = false
+	var manager := EditorInterface.get_editor_undo_redo()
+	if not manager.version_changed.is_connected(_on_save_history_changed): manager.version_changed.connect(_on_save_history_changed)
+	return ""
+
+
+func _on_save_history_changed() -> void:
+	if not _own_undo_commit and not _native_saving: _save_history_invalidated = true
+
+
+func release_automatic_save_review() -> void:
+	if Engine.is_editor_hint():
+		var manager := EditorInterface.get_editor_undo_redo()
+		if manager.version_changed.is_connected(_on_save_history_changed): manager.version_changed.disconnect(_on_save_history_changed)
+	_save_review.clear()
+	_save_expected.clear()
+
+
+func automatic_save(proposal: Dictionary, authorization: Callable) -> Dictionary:
+	_proposal["_execution_authorization"] = authorization
+	var result: Dictionary = await _automatic_save_authorized(proposal, authorization)
+	_proposal.erase("_execution_authorization")
+	return result
+
+
+func _automatic_save_authorized(proposal: Dictionary, authorization: Callable) -> Dictionary:
+	if not _clean_before or not _save_review.get("success", false) or _save_expected.is_empty(): return {"success": false, "saved": false, "message": "Save pending; earlier work or native serialization eligibility prevented automatic saving."}
+	if not authorization.is_valid() or not authorization.call() or not _applied or not _same_proposal(proposal) or _save_history_invalidated or not _check_identity(false).is_empty() or not _history_matches(): return {"success": false, "saved": false, "message": "Automatic saving stopped because permission, scene or Undo state changed."}
+	var error := PublicSave.check_hashes(_save_review["hashes"], "", _proposal["filepath"])
+	if not error.is_empty(): return {"success": false, "saved": false, "message": error}
+	var resources := PublicSave.resource_state(_root.get_ref(), _save_review["hashes"], authorization)
+	var live := _live_snapshot()
+	if not resources.get("success", false) or resources.get("snapshot") != _save_expected or not live.get("success", false) or live["snapshot"] != _after or not _history_matches() or _save_history_invalidated: return {"success": false, "saved": false, "message": "Native scene/resource state changed before saving; save pending."}
+	if not authorization.call(): return {"success": false, "saved": false, "message": "Automatic saving was revoked."}
+	_native_saving = true
+	EditorInterface.save_scene_as(_proposal["filepath"], false)
+	_native_saving = false
+	var receipt := PublicSave.capture_receipt(_proposal["filepath"])
+	# Godot temporarily substitutes reset AnimationPlayers while saving, then
+	# restores the original native objects through deferred editor work. Retain
+	# the synchronous save receipt and validate only after that work settles.
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	if not _check_identity(false).is_empty(): return {"success": false, "saved": true, "recovery_required": true, "message": "The editor scene changed while public saving settled. Check recovery."}
+	var source := Contract._read_scene_file(_proposal["filepath"])
+	var hashes: Dictionary = _save_review["hashes"].duplicate()
+	hashes.erase(_proposal["filepath"])
+	resources = PublicSave.resource_state(_root.get_ref(), hashes, authorization)
+	live = _live_snapshot()
+	if receipt.is_empty() or not _matches_save_receipt(receipt) or not source.get("success", false) or source["content"].sha256_text() != receipt.get("hash") or not _history_matches() or not resources.get("success", false) or resources.get("snapshot") != _save_expected or not live.get("success", false) or live["snapshot"] != _after or not authorization.call():
+		return {"success": false, "saved": true, "recovery_required": true, "message": "Godot saving returned without matching live/source evidence. Check recovery before further automatic edits."}
+	record_saved_state(receipt)
+	var saved := _safe_saved_snapshot(source["content"])
+	if not saved.get("success", false) or saved["snapshot"] != _after or not authorization.call() or not PublicSave.check_hashes(hashes).is_empty(): return {"success": false, "saved": true, "recovery_required": true, "message": "The saved scene could not be bound to the exact editor change. Check recovery."}
+	live = _live_snapshot()
+	resources = PublicSave.resource_state(_root.get_ref(), hashes, authorization)
+	var confirmed := PublicSave.capture_receipt(_proposal["filepath"])
+	if _save_history_invalidated or not _history_matches() or not live.get("success", false) or live["snapshot"] != _after or not resources.get("success", false) or resources.get("snapshot") != _save_expected or confirmed.get("hash") != receipt["hash"] or not _matches_save_receipt(confirmed): return {"success": false, "saved": true, "recovery_required": true, "message": "The editor or saved source changed during final save validation. Check recovery."}
+	_automatic_saved_hash = receipt["hash"]
+	return {"success": true, "saved": true, "receipt": receipt, "hash": receipt["hash"], "message": "Saved automatically; earlier user work was clean. Startup remains unverified."}
+
+
+func _matches_save_receipt(receipt: Dictionary) -> bool:
+	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return false
+	var history := EditorInterface.get_editor_undo_redo().get_history_undo_redo(_history_id)
+	return receipt.get("history") is WeakRef and receipt["history"].get_ref() == history and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
 
 
 func _prepare_property(operation: Dictionary) -> String:
@@ -105,7 +200,7 @@ func _prepare_property(operation: Dictionary) -> String:
 
 
 func _prepare_script(operation: Dictionary) -> String:
-	var validated := Contract._validate_script_operation(operation)
+	var validated := Contract._validate_script_operation(operation, _proposal.get("_execution_authorization", Callable()))
 	if not validated.get("success", false): return str(validated.get("error", "Script validation failed."))
 	_script = validated["script"]
 	if _script.is_tool(): return "Open-scene attachment currently supports non-@tool scripts only. No editor change was made."
@@ -129,6 +224,13 @@ func _prepare_script(operation: Dictionary) -> String:
 
 
 func apply(proposal: Dictionary, authorization: Callable) -> String:
+	_proposal["_execution_authorization"] = authorization
+	var result := _apply_authorized(proposal, authorization)
+	_proposal.erase("_execution_authorization")
+	return result
+
+
+func _apply_authorized(proposal: Dictionary, authorization: Callable) -> String:
 	if not authorization.is_valid() or not authorization.call(): return "Error: Apply requires the current Work-mode original-proposal approval."
 	if _applied or not _same_proposal(proposal): return "Error: The editor scene proposal is stale."
 	var error := _check_identity(true)
@@ -147,7 +249,9 @@ func apply(proposal: Dictionary, authorization: Callable) -> String:
 	if not _history_matches(): return "Conflict: The scene Undo history changed during validation."
 	if not authorization.is_valid() or not authorization.call(): return "Error: The original scene approval is no longer active."
 	_release_review_observer()
+	_own_undo_commit = true
 	_commit(false)
+	_own_undo_commit = false
 	_applied = true
 	live = _live_snapshot()
 	if not live.get("success", false) or live.get("snapshot") != _after or not _history_matches():
@@ -156,6 +260,13 @@ func apply(proposal: Dictionary, authorization: Callable) -> String:
 
 
 func revert(authorization: Callable) -> String:
+	_proposal["_execution_authorization"] = authorization
+	var result := _revert_authorized(authorization)
+	_proposal.erase("_execution_authorization")
+	return result
+
+
+func _revert_authorized(authorization: Callable) -> String:
 	if not authorization.is_valid() or not authorization.call(): return "Error: Revert requires current Work-mode user authorization."
 	if not _applied: return "Conflict: This editor change was not applied."
 	var error := _check_identity(false)
@@ -188,7 +299,7 @@ func matches_saved_startup(content: String, receipt: Dictionary) -> bool:
 func _startup_content_matches(content: String, _receipt: Dictionary) -> bool:
 	# Control and script receipts with different serialization are observation only.
 	# Do not reload a scripted scene to try to promote that observation to proof.
-	return content.sha256_text() == _proposal["new_hash"]
+	return content.sha256_text() in [_proposal["new_hash"], _automatic_saved_hash]
 
 
 func record_saved_state(_receipt: Dictionary) -> void:
@@ -318,14 +429,14 @@ func _content_snapshot(candidate: bool) -> Dictionary:
 	if _is_property():
 		var error := Contract.preflight_editor_property_content(_proposal["new_content" if candidate else "old_content"])
 		if not error.is_empty(): return {"success": false, "error": error}
-	return _normalized(Contract._snapshot_content(_proposal["new_content" if candidate else "old_content"], Contract._operation_dependencies(_proposal["operations"][0], candidate)))
+	return _normalized(Contract._snapshot_content(_proposal["new_content" if candidate else "old_content"], Contract._operation_dependencies(_proposal["operations"][0], candidate), _proposal.get("_execution_authorization", Callable())))
 
 
 func _safe_saved_snapshot(content: String) -> Dictionary:
 	if _is_property():
 		var error := Contract.preflight_editor_property_content(content)
 		if not error.is_empty(): return {"success": false, "error": error}
-	return _normalized(Contract._snapshot_content(content, Contract._operation_dependencies(_proposal["operations"][0], true)))
+	return _normalized(Contract._snapshot_content(content, Contract._operation_dependencies(_proposal["operations"][0], true), _proposal.get("_execution_authorization", Callable())))
 
 
 func _normalized(result: Dictionary) -> Dictionary:

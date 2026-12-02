@@ -17,6 +17,7 @@ const EditorSceneTransaction = preload("res://addons/orca/scripts/editor_scene_t
 const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_transform_transaction.gd")
 const EditorSceneInstanceTransaction = preload("res://addons/orca/scripts/editor_scene_instance_transaction.gd")
 const SceneInstanceProposal = preload("res://addons/orca/scripts/scene_instance_proposal.gd")
+const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const ProjectSkills = preload("res://addons/orca/scripts/project_skills.gd")
 const GodotApiInspector = preload("res://addons/orca/scripts/godot_api_inspector.gd")
 const GDScriptFunctionReader = preload("res://addons/orca/scripts/gdscript_function_reader.gd")
@@ -393,7 +394,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 	if include_edit_tools:
 		definitions.append({"type": "function", "function": {
 			"name": "propose_sprite_texture_change",
-			"description": "Proposes one reviewed texture assignment to a local native Sprite2D in a saved closed non-inherited scene. Read the scene for base_hash; choose an existing project PNG/JPEG/WebP. Text-only scene editing and native image validation never load scene scripts. Exact Apply is required, including under Auto apply.",
+			"description": "Proposes one texture assignment under review or confirmed project Auto apply. The target is a local Sprite2D in a saved closed non-inherited scene. Read base_hash; choose a project PNG/JPEG/WebP. Text-only editing/native image validation never load scene scripts.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["base_hash", "scene_path", "node_path", "texture_path"], "properties": {
 				"base_hash": {"type": "string", "maxLength": 64}, "scene_path": {"type": "string", "maxLength": 512},
 				"node_path": {"type": "string", "maxLength": 512, "description": "Canonical saved path such as ./Player/Sprite."},
@@ -417,7 +418,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "propose_scene_changes",
-				"description": "Proposes one scene operation with exact review, including under Auto apply. Open-scene Node2D position/rotation/scale/skew uses saved local/instance-root provenance and a live baseline, preserving unsaved edits and non-@tool scripts/resources/signals. No saving between transforms. Position/scale use Vector2; rotation/skew float radians; scale 0.001-1000, other components finite within +/-1000000. Control anchors (float 0-1)/offsets require a clean scriptless/resource-free/connection-free non-Container scene. Script attach/detach requires a clean scene, exact script_hash and Trust then Apply. instantiate_child_scene supports ordinary saved native 2D assets with bounded resources and non-@tool scripts in resource-bearing levels. Read parent base_hash and child_hash; include optional typed position for placement in the same review. Local and instance-root parents are supported. Open levels preserve earlier unsaved work with native Undo; Orca focuses existing target tabs. Closed levels use text-preserving insertion. Scripted live instances require Trust then Apply; save pending before run. Other structural operations retain closed-tab contracts. New unsaved transform targets, internal prefab nodes and @tool assets need dedicated support; never bypass with raw .tscn.",
+				"description": "Proposes one scene operation under review or confirmed project Auto apply. Open Node2D position/rotation/scale/skew uses saved local/instance-root provenance and a live baseline, preserving earlier unsaved edits with native Undo; no saving between moves. Position/scale use Vector2; rotation/skew float radians; scale 0.001-1000, other components finite within +/-1000000. Control anchors (float 0-1)/offsets need a clean scriptless/resource-free/connection-free non-Container scene. Attachment needs clean state/exact script_hash. Script preparation uses exact Trust or the project grant. instantiate_child_scene places linked native 2D assets with bounded resources/non-@tool scripts in resource-bearing levels: read parent base_hash/child_hash, optional typed local position, local or instance-root parent. Focus existing tabs internally; open levels use Undo, closed levels text insertion. Eligible initially clean scenes may save under the project grant; report save state. Other structure retains closed-tab contracts. New unsaved targets/internal prefab nodes/@tool assets need dedicated support; no raw .tscn bypass.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -543,7 +544,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "apply_patch",
-				"description": "Prepares precise validated line-range edits to one file. Review edits waits for approval. Eligible project .gd patches may apply under the user's current-session Auto apply permission; other changes still require review. The matching result confirms whether anything was written.",
+				"description": "Prepares validated line-range edits to one file. Runtime permission selects original review or confirmed project Auto apply with a durable checkpoint. Legacy script-only grants cover eligible .gd patches only. The matching result confirms application.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -1248,7 +1249,8 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 	return {"success": false, "error": "Unknown reviewed mutation tool: " + tool_name}
 
 
-static func promote_script_trust(proposal: Dictionary) -> Dictionary:
+static func promote_script_trust(proposal: Dictionary, authorization: Callable = Callable()) -> Dictionary:
+	if (proposal.get("_auto_apply", false) and not authorization.is_valid()) or (authorization.is_valid() and not authorization.call()): return {"success": false, "error": "Script preparation requires its current Work authorization."}
 	var operations: Array = proposal.get("operations", [])
 	if operations.size() != 1 or typeof(operations[0]) != TYPE_DICTIONARY:
 		return {"success": false, "error": "The retained script trust operation is invalid."}
@@ -1259,12 +1261,14 @@ static func promote_script_trust(proposal: Dictionary) -> Dictionary:
 	var script_error := _validate_path(str(operation.get("script_path", "")), false)
 	if not script_error.is_empty():
 		return {"success": false, "error": script_error}
-	var promoted := SceneProposal.promote_script_trust(proposal)
+	var promoted := SceneProposal.promote_script_trust(proposal, authorization)
 	if promoted.get("success", false) and promoted.get("application_strategy") == "editor_current":
+		promoted["_execution_authorization"] = authorization
 		var transaction := EditorSceneTransaction.new()
 		var error := transaction.prepare(promoted)
 		if not error.is_empty(): return {"success": false, "error": error}
 		promoted["_editor_transaction"] = transaction
+		promoted.erase("_execution_authorization")
 	return promoted
 
 
@@ -1288,6 +1292,9 @@ static func promote_scene_instance_trust(proposal: Dictionary, authorization: Ca
 
 
 static func apply_reviewed_change(proposal: Dictionary) -> String:
+	if proposal.get("_auto_apply", false):
+		var authorization: Callable = proposal.get("_editor_authorization", Callable()) if proposal.get("application_strategy") == "editor_current" else proposal.get("_write_authorization", Callable())
+		if not authorization.is_valid() or not authorization.call(): return "Error: Automatic project edit authorization is unavailable or revoked."
 	var result := ""
 	if proposal.get("kind", "file_patch") == "scene":
 		result = _apply_scene_change(proposal)
@@ -1315,6 +1322,100 @@ static func revert_reviewed_change(proposal: Dictionary) -> String:
 	else:
 		result = _revert_file_edit(proposal)
 	return _append_recorded_cleanup(result, proposal)
+
+
+static func revert_project_checkpoint(record: Dictionary, authorization: Callable) -> String:
+	if not authorization.is_valid() or not authorization.call(): return "Error: Recovery requires current Work-mode user authorization."
+	var error := ProjectChangeJournal.validate_record(record)
+	if not error.is_empty(): return "Error: " + error
+	error = _validate_path(record["filepath"], true)
+	if not error.is_empty(): return "Error: " + error
+	if EditorContext.has_unsaved_file(record["filepath"]) or (record["filepath"].get_extension() == "tscn" and EditorContext.is_scene_open(record["filepath"])): return "Conflict: The checkpoint target has open scene or unsaved editor state. Use its native Undo or close the saved scene before historical recovery."
+	var current := ProjectChangeJournal.inspect_current(record)
+	if current.get("state") != "applied": return "Conflict: " + str(current.get("error", "The exact applied checkpoint no longer matches."))
+	var proposal := record.duplicate(true)
+	proposal["new_content"] = current["content"]
+	proposal["new_hash"] = str(current["content"]).sha256_text()
+	proposal["_write_authorization"] = authorization
+	if record["kind"] in ["input_map", "main_scene", "project_settings"]:
+		var rebuilt := _checkpoint_configuration(proposal)
+		if not rebuilt.get("success", false): return "Conflict: " + str(rebuilt["error"])
+		proposal = rebuilt["proposal"]
+		proposal["_write_authorization"] = authorization
+		if not authorization.call(): return "Error: Recovery authorization ended before synchronization."
+		return revert_reviewed_change(proposal)
+	if not authorization.call(): return "Error: Recovery authorization ended before writing."
+	return _revert_file_edit(proposal)
+
+
+static func _checkpoint_configuration(record: Dictionary) -> Dictionary:
+	for content in [record["old_content"], record["new_content"]]:
+		var objects := RegEx.new()
+		objects.compile("\\bObject\\s*\\(\\s*([A-Za-z0-9_]+)")
+		var matches := objects.search_all(content)
+		if matches.size() > 4096: return {"success": false, "error": "Configuration recovery exceeds its native event bound."}
+		for found in matches:
+			var name := found.get_string(1)
+			if not ClassDB.class_exists(name) or ClassDB.class_get_api_type(name) != ClassDB.API_CORE or not ClassDB.is_parent_class(name, "InputEvent"): return {"success": false, "error": "Configuration recovery cannot construct arbitrary objects."}
+		var references := RegEx.new()
+		references.compile("\\b(?:Resource|ExtResource|SubResource|GDScript|CSharpScript)\\s*\\(")
+		if references.search(content) != null: return {"success": false, "error": "Configuration recovery contains unsupported object references."}
+	var before := ConfigFile.new()
+	var after := ConfigFile.new()
+	if before.parse(record["old_content"]) != OK or after.parse(record["new_content"]) != OK: return {"success": false, "error": "The retained configuration is invalid."}
+	var changed: Array = []
+	var sections: Array = Array(before.get_sections())
+	for section in after.get_sections():
+		if section not in sections: sections.append(section)
+	var work := [8192]
+	for section in sections:
+		var keys: Array = Array(before.get_section_keys(section)) if before.has_section(section) else []
+		if after.has_section(section):
+			for key in after.get_section_keys(section):
+				if key not in keys: keys.append(key)
+		for key in keys:
+			var left = before.get_value(section, key) if before.has_section_key(section, key) else null
+			var right = after.get_value(section, key) if after.has_section_key(section, key) else null
+			if not _bounded_configuration_value(left, work, 0) or not _bounded_configuration_value(right, work, 0): return {"success": false, "error": "Configuration recovery reached its value-work bound."}
+			var equivalent := JSON.stringify(InputMapProposal._summarize_action(left)) == JSON.stringify(InputMapProposal._summarize_action(right)) if section == "input" else var_to_str(left) == var_to_str(right)
+			if not equivalent: changed.append(section + "/" + key)
+	var expected: Array = []
+	for path in record["sync_paths"]: expected.append("input/" + path if record["kind"] == "input_map" else path)
+	changed.sort()
+	expected.sort()
+	if changed != expected: return {"success": false, "error": "The complete configuration delta does not match its bounded checkpoint paths."}
+	var proposal := record.duplicate(true)
+	proposal["old_values"] = {}
+	proposal["new_values"] = {}
+	match str(record["kind"]):
+		"input_map":
+			proposal["action_names"] = record["sync_paths"].duplicate()
+			for action in record["sync_paths"]:
+				proposal["old_values"][action] = before.get_value("input", action) if before.has_section_key("input", action) else null
+				proposal["new_values"][action] = after.get_value("input", action) if after.has_section_key("input", action) else null
+		"project_settings":
+			proposal["setting_paths"] = record["sync_paths"].duplicate()
+			for path in record["sync_paths"]:
+				proposal["old_values"][path] = ProjectSettingsProposal._effective_disk_value(before, path)
+				proposal["new_values"][path] = ProjectSettingsProposal._effective_disk_value(after, path)
+		"main_scene":
+			proposal["old_value"] = before.get_value("application", "run/main_scene") if before.has_section_key("application", "run/main_scene") else null
+			proposal["new_value"] = after.get_value("application", "run/main_scene") if after.has_section_key("application", "run/main_scene") else null
+			proposal["old_scene_path"] = MainSceneProposal.resolve_setting_value(proposal["old_value"])
+			proposal["new_scene_path"] = MainSceneProposal.resolve_setting_value(proposal["new_value"])
+	return {"success": true, "proposal": proposal}
+
+
+static func _bounded_configuration_value(value, work: Array, depth: int) -> bool:
+	work[0] -= 1
+	if work[0] < 0 or depth > 16: return false
+	if value is Object: return value is InputEvent and value.get_script() == null and ClassDB.class_get_api_type(value.get_class()) == ClassDB.API_CORE
+	if typeof(value) in [TYPE_ARRAY, TYPE_DICTIONARY]:
+		if value.size() > work[0]: return false
+		for item in value:
+			if not _bounded_configuration_value(value[item] if typeof(value) == TYPE_DICTIONARY else item, work, depth + 1): return false
+	elif typeof(value) >= TYPE_PACKED_BYTE_ARRAY and value.size() > work[0]: return false
+	return true
 
 
 static func _apply_scene_change(proposal: Dictionary) -> String:
@@ -1351,7 +1452,7 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
 	var existed := bool(proposal.get("existed", false))
-	var write_result := _write_file_safely(filepath, str(proposal.get("new_content", "")), str(proposal.get("old_hash", "")), existed)
+	var write_result := _write_file_safely(filepath, str(proposal.get("new_content", "")), str(proposal.get("old_hash", "")), existed, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1421,7 +1522,7 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 			return "Conflict: " + state_error
 	var existed := bool(proposal.get("existed", false))
 	if existed:
-		var write_result := _write_file_safely(filepath, str(proposal.get("old_content", "")), str(proposal.get("new_hash", "")), true)
+		var write_result := _write_file_safely(filepath, str(proposal.get("old_content", "")), str(proposal.get("new_hash", "")), true, proposal.get("_write_authorization", Callable()))
 		_record_write_cleanup(proposal, write_result)
 		var write_block := _safe_write_blocking_result(write_result)
 		if not write_block.is_empty():
@@ -1449,6 +1550,8 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 			_scan_filesystem()
 			return "Cleanup required: Reverted the scene change, but cleanup requires attention. " + write_warning
 	else:
+		var authorization: Callable = proposal.get("_write_authorization", Callable())
+		if authorization.is_valid() and not authorization.call(): return "Error: Scene removal authorization ended."
 		var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath))
 		if remove_error != OK or FileAccess.file_exists(filepath) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(filepath)):
 			return "Error: Could not remove the scene created by Orca."
@@ -1466,7 +1569,7 @@ static func _apply_input_map_change(proposal: Dictionary) -> String:
 	var candidate_error := InputMapProposal.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
-	var write_result := _write_file_safely(InputMapProposal.PROJECT_PATH, proposal.get("new_content", ""), proposal.get("old_hash", ""), true)
+	var write_result := _write_file_safely(InputMapProposal.PROJECT_PATH, proposal.get("new_content", ""), proposal.get("old_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1521,7 +1624,7 @@ static func _revert_input_map_change(proposal: Dictionary) -> String:
 	var state_error := InputMapProposal.validate_current(proposal, true)
 	if not state_error.is_empty():
 		return "Error: " + state_error
-	var write_result := _write_file_safely(InputMapProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true)
+	var write_result := _write_file_safely(InputMapProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1577,7 +1680,7 @@ static func _apply_main_scene_change(proposal: Dictionary) -> String:
 	var candidate_error := MainSceneProposal.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
-	var write_result := _write_file_safely(MainSceneProposal.PROJECT_PATH, proposal.get("new_content", ""), proposal.get("old_hash", ""), true)
+	var write_result := _write_file_safely(MainSceneProposal.PROJECT_PATH, proposal.get("new_content", ""), proposal.get("old_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1629,7 +1732,7 @@ static func _revert_main_scene_change(proposal: Dictionary) -> String:
 	var state_error := MainSceneProposal.validate_current(proposal, true)
 	if not state_error.is_empty():
 		return "Error: " + state_error
-	var write_result := _write_file_safely(MainSceneProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true)
+	var write_result := _write_file_safely(MainSceneProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1679,7 +1782,7 @@ static func _apply_project_settings_change(proposal: Dictionary) -> String:
 	var candidate_error := ProjectSettingsProposal.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
-	var write_result := _write_file_safely(ProjectSettingsProposal.PROJECT_PATH, proposal.get("new_content", ""), proposal.get("old_hash", ""), true)
+	var write_result := _write_file_safely(ProjectSettingsProposal.PROJECT_PATH, proposal.get("new_content", ""), proposal.get("old_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1731,7 +1834,7 @@ static func _revert_project_settings_change(proposal: Dictionary) -> String:
 	var state_error := ProjectSettingsProposal.validate_current(proposal, true)
 	if not state_error.is_empty():
 		return "Error: " + state_error
-	var write_result := _write_file_safely(ProjectSettingsProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true)
+	var write_result := _write_file_safely(ProjectSettingsProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
 	if not write_block.is_empty():
@@ -1919,11 +2022,13 @@ static func _revert_file_edit(proposal: Dictionary) -> String:
 		return "Error: The file changed after Orca applied it. Revert was blocked to protect those changes."
 
 	if not proposal.get("existed", false):
+		var authorization: Callable = proposal.get("_write_authorization", Callable())
+		if authorization.is_valid() and not authorization.call(): return "Error: File removal authorization ended."
 		var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath))
 		if remove_error != OK:
 			return "Error: Could not remove the file created by Orca."
 	else:
-		var write_result := _write_file_safely(filepath, proposal.get("old_content", ""), proposal.get("new_hash", ""), true)
+		var write_result := _write_file_safely(filepath, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 		_record_write_cleanup(proposal, write_result)
 		var write_block := _safe_write_blocking_result(write_result)
 		if not write_block.is_empty():

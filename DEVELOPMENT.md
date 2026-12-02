@@ -56,6 +56,99 @@ The smoke ZIP is not the final four-platform release asset set. Temporary projec
 ZIPs and runners are removed after verification. Hosted compact finalization remains
 **24562/24576**, with the 64k continuation intact.
 
+## Unreleased: unified project Auto apply
+
+The existing **Review edits / Auto apply** choice now covers supported Godot
+project edits together: bounded standalone GDScript/text patches, typed saved-scene
+operations and texture references, current-scene native edits, Input Map,
+main-scene selection and allowlisted ProjectSettings. It also authorizes the exact
+saved non-`@tool`, dependency-free, direct-native GDScript preparation necessary for
+supported attachment and linked 2D placement. There is no per-asset permission or
+additional Trust/Apply click under this grant. Review mode retains original review
+and its two preparation/application stages.
+
+### Authorization and compatibility
+
+- The same project-bound EditorSettings key now accepts a strict **version 2**
+  record with the exact `godot-project-edits-v1` contract, project root, enabled
+  state and random preference revision. Version 1 remains script-only. New choices
+  use the broader disclosure; System shows **Scripts only (legacy)** for old
+  remembered grants and **Upgrade Auto apply** uses the existing confirmation.
+  Session-only and remembered choices use the same runtime scope. No copied,
+  malformed, provider, project-guidance or historical record can expand it.
+- A confirmation opened on a pending project edit resumes that same tool call.
+  The optional Blender workspace checkbox uses the same pending-project eligibility
+  as the dialog, including scene-instance trust reviews, while retaining its own
+  grant. Previously its scripts-only check could silently abort a mid-turn upgrade.
+- Before every preparation/loading/application stage, bind the exact originating
+  turn, current permission revision, source hashes, normalized operation and
+  candidate semantics. Recheck after callbacks and trusted initialization. Project
+  Auto apply does not expand scene eligibility, bypass raw-scene protections or
+  authorize Blender import/place, live Blender, arbitrary commands or plugin updates.
+  Existing separate Blender grants retain their contracts.
+- Native edits still make one Godot Undo action. Automatic structured cards show
+  compact outcomes with **Details** and explicit **Undo/Revert**; qualifications
+  remain visible. Automatic script edits retain their source diff. Runtime status
+  and decisions never depend on localized captions.
+
+### Durable project recovery
+
+`project_change_journal.gd` adds a separate strict `project_changes` collection to
+the existing session format. Saved-scene, configuration and other supported text
+writes require a durable checkpoint before replacement. Existing bounded `.gd`
+checkpoints keep their compatible `script_changes` collection and 256 KiB/8000-line
+source limits. Other project sources are capped at 2 MiB/64000 lines, with 64 records
+and 8 MiB serialized project recovery per conversation; the session remains 16 MiB.
+Capacity or persistence failures pause automatic writes without reacquisition.
+
+Records retain immutable old/projected-new text and hashes, not proposals,
+permissions, native objects or execution trust. A prepared native-save record may
+bind exactly one observed serialized hash on completion; that hash cannot later be
+replaced. Ordinary stale display saves preserve durable records. History offers
+lazy source review and explicit conflict-checked recovery. Closed-scene recovery
+restores bytes without loading scene scripts; configuration recovery independently
+checks the complete allowlisted delta, current disk/live state and native-only
+InputEvent constructors before synchronization. Open scenes/dirty buffers and
+independent newer changes block historical file recovery. History never replays an
+operation or restores a live transaction, save receipt or startup authority.
+
+### Guarded public saving
+
+- Under project Auto apply, eligible editor scenes that were clean before the
+  action may save automatically. Earlier dirty scenes remain dirty with their
+  user work preserved. The native-save eligibility helper bounds saved dependency
+  inspection and scriptless core-resource reads, rejects custom serialization/
+  getters and unproven formats, and compares external native resources with saved
+  source so earlier unsaved resource work is not silently saved.
+- `editor_scene_save.gd` is bounded to 32 files, 2 MiB/file, 8 MiB source/evidence,
+  512 nodes, 256 resources, 8192 value items and 500 ms per inspection phase.
+  The host is never loaded or packed by this helper. Only checked scriptless
+  core-resource property enumeration is used; custom/scripted resources are denied.
+- Retain a durable pre-save checkpoint, then recheck the exact root, live baseline,
+  native/resource state, source identities, permission and Undo history before
+  `EditorInterface.save_scene_as(the_same_path, false)`. This public operation
+  avoids headless thumbnail rendering. Capture its public receipt synchronously;
+  Godot temporarily substitutes reset AnimationPlayers during save, so wait two
+  editor frames for their deferred restoration and recheck the original identities.
+  Recheck again after semantic validation. No reload, close, host projection/pack or
+  automatic inverse is used. A cancelled/conflicting/unproven completion pauses
+  recovery and never receives a false save/startup pass.
+- Successful save receipts can cover the current turn's source-bound startup check.
+  Earlier dirty work displays **Waiting for save** using a strict reason code while
+  retaining canonical `blocked` runtime state. Startup remains scoped smoke evidence.
+
+Godot's JSON numbers are floats: Input Map event integers and allowlisted integer
+settings now accept only finite, integral, in-range numbers and normalize them to
+native integers. Booleans, strings, fractional and out-of-range values remain denied.
+
+The permanent project Auto apply editor case covers the shared grant across actual
+script/text/scene/texture/attachment/Input Map/settings/main-scene operations,
+resource-bearing scripted placement, native transforms, clean save/startup and dirty
+preservation, cancellation/revocation/checkpoint conflicts and historical recovery.
+The journal component covers strict sanitation, count/byte bounds, immutable native
+hash binding and stale-save retention. These are synthetic-model/real-Godot fixtures;
+real-model owner-task and Windows/macOS interactive acceptance remain separate.
+
 ## Unreleased: scene-instance placement without tab chores
 
 `instantiate_child_scene` now has a dedicated ordinary-2D placement contract in
@@ -80,8 +173,8 @@ roots and arbitrary resource formats remain outside this contract.
   target tab. Native property/script preparation can also focus an existing target;
   their separate clean-state/trust contracts remain. Nothing automatically opens a
   closed scene, saves, reloads or closes a tab.
-- Scripted live children use `instance_trust` then a separate candidate Apply in the
-  same tool call. Exact Work authorization and all source identities are checked
+- Scripted live children use `instance_trust` then candidate application in the
+  same tool call, under original review or the confirmed project grant. Exact Work authorization and all source identities are checked
   before/after compilation/loading. Construction is off-tree; the host is never
   packed or loaded. Native-only children need exact Apply without script trust.
   Trust is informed consent, not sandboxing; Godot initialization remains synchronous.
@@ -93,7 +186,8 @@ roots and arbitrary resource formats remain outside this contract.
 - Public save receipts plus bounded saved linked-instance/position checks bind actual
   serialization for conflict-checked inverse Revert and startup coverage. Earlier
   unsaved work stays intact. History persists only coarse outcomes, never live objects,
-  source bindings, trust authority or replay. Saving remains user-owned.
+  source bindings, trust authority or replay. Automatic saving follows the guarded
+  project-grant contract above; earlier dirty work remains user-owned.
 - Bounds: 24 source files, 2 MiB/file, 8 MiB total, 120 added dependency nodes,
   256 subresources, depth 8 and 500 ms inspection work; scripts <=256 KiB. Images
   retain the native texture proposal's size/pixel limits. The host native snapshot
@@ -2509,7 +2603,7 @@ Decision: Plan is strictly read-only; Work can inspect, debug, and prepare autho
 
 ### Explicit Approval
 
-Decision: Review edits is the default. A model tool call always prepares an immutable validated proposal. The user may authorize its exact application, explicitly grant current-session Auto apply for bounded project `.gd` patches, or separately confirm an exact-project local EditorSettings default that authorizes fresh eligible Work sessions. Runtime grants are never inferred from guidance or restored from conversations/checkpoints; remembered grants bind and recheck the strict saved preference revision. Automatic application requires durable pre-write recovery and runtime permission checks; structured changes and execution trust retain explicit approval. Review, conflict detection, validation and explicit recovery remain available throughout the workflow.
+Decision: Review edits is the default. Tools prepare immutable validated proposals. Original approval or the user-confirmed versioned project Auto apply scope authorizes supported Godot edits and necessary non-tool preparation; legacy grants remain script-only until explicitly upgraded. Grants are never inferred from guidance or restored from history. Fresh Work defaults bind exact-project EditorSettings revisions. Disk writes require durable checkpoints; native edits use Undo, and automatic saving requires the clean/native eligibility contract. Conflict checks, validation and explicit recovery remain available.
 
 ### Line Patches
 
@@ -2528,6 +2622,33 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-02 — Unified project Auto apply and guarded editor saving (unreleased)
+
+- Extended the existing user-owned session/exact-project edit choice to supported
+  Godot scripts/text, typed scene/resource/settings operations and necessary bounded
+  non-tool preparation. Versioned preferences preserve legacy script-only scope
+  until explicit upgrade; Plan/history/provider/project guidance cannot grant edits.
+- Added durable project checkpoints, strict immutable source/observed-save hashes,
+  conflict-checked historical scene/configuration recovery, compact Details and
+  Undo/Revert cards and a truthful Waiting for save startup qualification.
+- Bound automatic public saving to an initially clean native baseline, source and
+  resource evidence, checkpoint, root/Undo identity and the current grant. Native
+  AnimationPlayer restoration settles before final checks. Earlier dirty work stays
+  intact. Stop during final checkpoint persistence preserves the committed receipt.
+- Fixed bounded JSON integer normalization for Input Map and allowlisted settings;
+  historical main-scene removal retains Godot's empty live default without warnings.
+- Permanent project/journal fixtures, CI registrations, four catalogs and product/
+  workflow/testing guides are updated. The project editor case passes headlessly
+  and Linux X11/OpenGL, including actual clean save/startup, scripted/native assets,
+  live script attach/detach, supported Control layout, dirty preservation and failure/
+  cancellation/recovery. Actual Auto apply UI, five-process remembered/legacy upgrade,
+  three-process localization, native transform/property/script, startup and practical
+  authoring editors pass with strict diagnostics/exits. Thirteen focused components,
+  22 synthetic native-provider requests, translation and runner checks pass.
+- Hosted compact finalization remains within its fixed reserve; exact final numbers
+  are recorded in the local handover. Owner-game/paid-model acceptance and Windows/
+  macOS interactive use remain follow-ups. Published metadata stays 1.10.0.
 
 ### 2026-12-02 — Linked 2D placement in real levels and open editor scenes (unreleased)
 

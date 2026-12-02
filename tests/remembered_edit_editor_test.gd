@@ -104,6 +104,7 @@ func _enable() -> void:
 	view.settings_view.script_edit_default_selector.item_selected.emit(1)
 	_confirm(true)
 	check(Config.project_script_edit_preference()["enabled"] and not view.agent_controller.auto_apply_enabled(), "explicit Settings confirmation in Plan remembers future Work without enabling edits")
+	check(Config.project_edit_preference()["scope"] == "project", "new shared confirmations persist only the versioned project contract")
 	view.agent_controller.set_mode(1)
 	check(view.agent_controller.auto_apply_uses_project_default(), "explicit Work selection acquires fresh remembered authorization")
 	view._on_settings_done()
@@ -115,6 +116,7 @@ func _enable() -> void:
 
 func _verify() -> void:
 	check(view.agent_controller.auto_apply_uses_project_default(), "a separate editor process reloads the same-project preference")
+	check(view.agent_controller.project_auto_apply_enabled(), "a clean restart acquires the remembered project scope")
 	var original: Dictionary = settings.get_setting(preference_key).duplicate(true)
 	for malformed in [true, {"enabled": true}, original.merged({"enabled": "true"}, true), original.merged({"project_root": "/another/project"}, true), original.merged({"revision": "invalid"}, true), original.merged({"extra": true}, true)]:
 		settings.set_setting(preference_key, malformed)
@@ -192,6 +194,16 @@ func _other_project() -> void:
 	settings.set_setting(preference_key, record)
 	check(not Config.project_script_edit_preference()["enabled"], "copied preference records cannot authorize another project root")
 	settings.erase(preference_key)
+	Config.set_project_script_edit_default(true)
+	view.agent_controller.apply_project_edit_default()
+	check(view.agent_controller.auto_apply_enabled() and not view.agent_controller.project_auto_apply_enabled(), "a real legacy preference remains script-only")
+	view._on_settings_button_pressed()
+	view.settings_view._show_section("system")
+	check(view.settings_view.script_edit_default_selector.selected == 2, "System exposes the legacy permission without silently upgrading")
+	view.settings_view.script_edit_default_selector.item_selected.emit(1)
+	check(view._edit_permission_dialog.visible and view._edit_permission_dialog.title == "Upgrade Auto apply" and not view.agent_controller.project_auto_apply_enabled(), "upgrading uses the existing clear user-owned confirmation")
+	_confirm(true)
+	check(Config.project_edit_preference()["scope"] == "project" and view.agent_controller.project_auto_apply_enabled(), "one real upgrade confirmation enables the wider remembered scope")
 
 func _patch(id: String) -> Dictionary:
 	return {"id": id, "type": "function", "function": {"name": "apply_patch", "arguments": JSON.stringify({"filepath": fixture_path, "base_hash": Component.OLD.sha256_text(), "edits": [{"start_line": 2, "end_line": 2, "replacement": "const VALUE = 2"}]})}}
