@@ -17,6 +17,7 @@ func _init() -> void:
 	_test_stream_cancellation_reentry()
 	_test_streamed_tool_metadata()
 	_test_structured_error_metadata()
+	_test_cloud_interruption_metadata()
 	_test_provider_error_formatting()
 	_test_required_auth_configuration()
 	_test_timeout_policy()
@@ -145,6 +146,35 @@ func _test_structured_error_metadata() -> void:
 	_expect(error.get("bytes_received") == 4096, "failure metadata should retain received bytes")
 	_expect(error.get("partial_response") == true, "failure metadata should identify partial output")
 	client.free()
+
+
+func _test_cloud_interruption_metadata() -> void:
+	for code in ["rate_limited", "concurrency_limited", "free_budget_exhausted", "free_budget_unavailable"]:
+		var client := ApiClient.new()
+		client._configured_provider = "orca_cloud"
+		client._response_code = 503 if code == "free_budget_unavailable" else 429
+		client._cloud_metadata = {"retry_after": 17}
+		var error := client._normalized_cloud_error({"code": code, "message": "PRIVATE_PROVIDER_TEXT"})
+		_expect(error["code"] == code and error["known_pre_submission"] and error["retryable"], "Cloud admission failures retain their precise reason and safe retry guidance")
+		_expect(error["message"].contains("17 second") and not error["message"].contains("PRIVATE_PROVIDER_TEXT"), "bounded wait is displayed without raw provider data")
+		client._cloud_error = error
+		client._is_requesting = true
+		client._request_serial = 1
+		client._request_may_have_usage = true
+		client._fail_request(1, error["message"], "http", false)
+		_expect(not client.last_request_may_have_usage(), "verified pre-admission rejection must not erase previously settled session usage")
+		client.free()
+	var ambiguous := ApiClient.new()
+	ambiguous._response_code = 200
+	var streamed := ambiguous._normalized_cloud_error({"code": "rate_limited"})
+	_expect(not streamed["known_pre_submission"], "a streamed error on an accepted HTTP request cannot claim unmetered admission failure")
+	ambiguous._response_code = 429
+	var unknown := ambiguous._normalized_cloud_error({"code": "unexpected-provider-code"})
+	_expect(unknown["code"] == "capacity_limited" and not unknown["known_pre_submission"], "unknown HTTP 429 reasons must remain ambiguous rather than being invented as account rate exhaustion")
+	for invalid in ["", "-1", "+1", "1.5", "1e3", "3601", "99999", "Wed, 21 Oct 2026 07:28:00 GMT"]:
+		_expect(ApiClient._bounded_retry_after(invalid) == 0, "malformed or excessive Retry-After is omitted")
+	_expect(ApiClient._bounded_retry_after("17") == 17 and ApiClient._bounded_retry_after("3600") == 3600, "integer Retry-After is bounded and preserved")
+	ambiguous.free()
 
 
 func _test_tool_call_validation() -> void:

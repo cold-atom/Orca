@@ -104,6 +104,7 @@ var blender_edit_default_selector: OptionButton
 var image_support_toggle: CheckButton
 var about_version_label: Label
 var update_service
+var analytics_service
 var update_panel
 var support_report_status: Label
 var _trust_dialog: ConfirmationDialog
@@ -778,6 +779,11 @@ func _build_system_view() -> ScrollContainer:
 	update_panel.name = "PluginUpdates"
 	update_panel.service = update_service
 	content.add_child(update_panel)
+	content.add_child(HSeparator.new())
+	var analytics_panel := preload("res://addons/orca/scripts/analytics_panel.gd").new()
+	analytics_panel.name = "UsageSharing"
+	analytics_panel.service = analytics_service
+	content.add_child(analytics_panel)
 	return scroll
 
 
@@ -1570,16 +1576,24 @@ func _bind_model_metadata(model: Dictionary) -> void:
 	var parts: Array = []
 	if int(model.get("context_window", 0)) > 0:
 		parts.append(["Context: %s", [_format_tokens(int(model["context_window"]))]])
+	var budget: Dictionary = model.get("context_budget", {})
+	var input_limit := int(model.get("max_input_tokens", budget.get("max_input_tokens", 0)))
+	if input_limit > 0:
+		parts.append(["   ", []])
+		parts.append(["Maximum input: %s", [_format_tokens(input_limit)]])
 	for pair in [["input_per_million", "Input: $%.2f/M"], ["output_per_million", "Output: $%.2f/M"]]:
 		if float(model.get(pair[0], -1.0)) >= 0.0:
 			if not parts.is_empty():
 				parts.append(["   ", []])
 			parts.append([pair[1], [float(model[pair[0]])]])
+	for tier in model.get("pricing", {}).get("context_tiers", []):
+		parts.append(["\n", []])
+		parts.append(["Above %s input tokens: input $%.2f/M, cached $%.2f/M, output $%.2f/M", [_format_tokens(int(tier["context_threshold"])), float(tier["input_units_per_million"]) / 1000000.0, float(tier["cached_units_per_million"]) / 1000000.0, float(tier["output_units_per_million"]) / 1000000.0]])
 	Localization.bind_parts(metadata_label, &"text", parts)
 
 
 func _format_tokens(tokens: int) -> String:
-	return "%.1fM" % (tokens / 1000000.0) if tokens >= 1000000 else "%.0fk" % (tokens / 1000.0)
+	return "%.2fM" % (tokens / 1000000.0) if tokens >= 1000000 else "%.0fk" % (tokens / 1000.0)
 
 
 func _on_show_key_toggled(pressed: bool) -> void:

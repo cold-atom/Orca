@@ -110,6 +110,18 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 
 Please allow time for investigation and a coordinated fix before public disclosure.
 
+## Optional plugin analytics (unreleased)
+
+Usage sharing is off until an explicit System Settings choice. Model tools, history,
+provider/account readiness and edit grants cannot activate it. A random editor-profile
+identifier and small daily counters use a fixed account-independent HTTPS endpoint,
+with strict outgoing/server allowlists, no redirects and bounded queue/retries.
+Consent is rechecked from authoritative profile-scoped disk state across editors;
+revocation cancels owned transport and clears pending state/identity. Already-sent
+bytes cannot be recalled. Linked reports expire after 30 days; identifier-free global
+trends remain for 12 months. Network/backup handling requires actual ingress acceptance.
+See [analytics privacy and measurement limits](docs/ANALYTICS.md).
+
 ## Security Model And Limits
 
 Orca is designed to reduce accidental project changes, not to sandbox arbitrary code or providers.

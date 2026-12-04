@@ -1,10 +1,54 @@
 # Orca Tests
 
-Set `ORCA_DISABLE_ACCOUNT_RESTORE=1`, `ORCA_DISABLE_UPDATE_CHECKS=1` and
-`ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1` for ordinary editor tests so startup neither
-restores owner credentials nor sends update checks/background component downloads.
+Set `ORCA_DISABLE_ACCOUNT_RESTORE=1`, `ORCA_DISABLE_UPDATE_CHECKS=1`,
+`ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1` and `ORCA_DISABLE_ANALYTICS=1` for ordinary
+editor tests. Use disposable editor configuration/data/cache for all preference
+fixtures. The permanent runner supplies this isolation and startup suppression.
 
 ## Normal-editor fixture runner
+
+### Cloud/BYOK context parity (unreleased)
+
+```bash
+python3 tests/run_editor_test.py cloud_context_editor_test.gd
+python3 tests/run_editor_test.py cloud_context_editor_test.gd --graphical
+python3 tests/run_editor_test.py managed_settings_editor_test.gd
+```
+
+The parity case uses synthetic native/hosted replies and actual Godot editor tools
+with an image, real packed TileMap data and linked scripted/animated/resource-bearing
+coins. It requires the same project schemas and five real placements through both
+routes, one matching receipt per call, fresh hash reads, actual disk checkpoints,
+Undo/Redo, public saving and a real owned startup check. Its legacy 64k branch
+requires a complete-group no-tools finalization and preserves the unfinished goal/
+stop reason through a follow-up and session restoration without native authority.
+The managed settings case checks full total/input capacity, pricing tiers and
+five-language narrow/large-font metadata alongside existing connection/vision gates.
+Component coverage includes message-count compaction, original image/private-state
+preservation, exact long-line recovery, malformed catalog/projection data, bounded
+wait/reason codes and accepted-versus-unmetered interruption handling. Live-model
+quality and production/near-capacity acceptance are separate.
+
+See [the parity contract](../docs/CLOUD_PARITY.md).
+
+### Optional plugin analytics (unreleased)
+
+```bash
+python3 tests/run_editor_test.py analytics_editor_test.gd
+python3 tests/run_editor_test.py analytics_editor_test.gd --graphical
+```
+
+The case explicitly enables reporting only inside isolated fixtures. It verifies
+exact fields/number/date bounds and sensitive-field rejection; default-off/Not now,
+post-consent-only counting, fresh identifiers, atomic profile state, duplicate endings,
+multiple controllers, restart and actual concurrent second-editor revocation across
+projects. Real controller script Apply/Revert, Plan/Work, read follow-ups, Stop and
+transport failure exercise native outcome hooks. Three real localhost HTTP uploads
+check the metadata-only schema, exact boolean receipt, malformed receipt retention
+and redirect denial. Clock rollback, offline expiry and large-font five-language
+System disclosure/actions are checked. Captured/fake transport paths never call Cloud.
+These fixtures do not establish production ingress, Windows/macOS or native-speaker
+acceptance. See [analytics contract](../docs/ANALYTICS.md).
 
 ### Unified project Auto apply (unreleased)
 

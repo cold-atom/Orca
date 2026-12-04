@@ -27,6 +27,15 @@ pending. Godot Undo and explicit inverse actions preserve the editor workflow.
 History retains bounded source checkpoints for explicit conflict-checked recovery,
 never edit grants, native objects, script trust or automatic replay.
 
+## Remove placed instances while the level is open
+
+To undo a placement task after doing other work, ask, for example, “Remove just
+the five ground coins you added.” Leave the level open; another scene or script
+may be visible. Orca can propose a fresh removal listing the exact sibling
+instances. Check their paths in **Details** if needed. The group is one native
+Undo; the coin asset and other coins remain. Save the level when ready. This
+works for up to 16 linked 2D placements of the same asset under one parent.
+
 ## Find the relevant project files
 
 Ask Orca to find filenames before reading large amounts of source. For example:

@@ -235,7 +235,7 @@ func _apply_authorized(proposal: Dictionary, authorization: Callable) -> String:
 	if _applied or not _same_proposal(proposal): return "Error: The editor scene proposal is stale."
 	var error := _check_identity(true)
 	if not error.is_empty(): return "Conflict: " + error
-	error = Contract.validate_candidate(proposal)
+	error = _validate_reviewed_candidate(proposal)
 	if not error.is_empty(): return "Error: " + error
 	# Revalidation can execute trusted code. Recheck live identity, history,
 	# saved bytes, source, permissions and dirty state after it returns.
@@ -257,6 +257,10 @@ func _apply_authorized(proposal: Dictionary, authorization: Callable) -> String:
 	if not live.get("success", false) or live.get("snapshot") != _after or not _history_matches():
 		return "Recovery required: The editor operation completed but its final state could not be verified. Keep the scene open and inspect Godot's Undo history. No file was saved."
 	return "Applied in editor: " + str(_proposal["filepath"]) + ". Normal Godot Undo is available. Save pending: save this scene before running or verifying it. No scene file was written or game launched."
+
+
+func _validate_reviewed_candidate(proposal: Dictionary) -> String:
+	return Contract.validate_candidate(proposal)
 
 
 func revert(authorization: Callable) -> String:

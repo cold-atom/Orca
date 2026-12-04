@@ -16,6 +16,7 @@ const SceneProposal = preload("res://addons/orca/scripts/scene_proposal.gd")
 const EditorSceneTransaction = preload("res://addons/orca/scripts/editor_scene_transaction.gd")
 const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_transform_transaction.gd")
 const EditorSceneInstanceTransaction = preload("res://addons/orca/scripts/editor_scene_instance_transaction.gd")
+const EditorInstanceRemoval = preload("res://addons/orca/scripts/editor_instance_removal.gd")
 const SceneInstanceProposal = preload("res://addons/orca/scripts/scene_instance_proposal.gd")
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const ProjectSkills = preload("res://addons/orca/scripts/project_skills.gd")
@@ -30,6 +31,8 @@ const SpriteTextureProposal = preload("res://addons/orca/scripts/sprite_texture_
 const MAX_READ_FILE_BYTES := 2 * 1024 * 1024
 const MAX_READ_LINES := 400
 const MAX_READ_OUTPUT_BYTES := 128 * 1024
+const MAX_MODEL_READ_OUTPUT_BYTES := 32 * 1024
+const MAX_SERIALIZED_LINE_BYTES := 4096
 const MAX_SEARCH_FILES := 500
 const MAX_SEARCH_FILE_BYTES := 1024 * 1024
 const MAX_SEARCH_RESULTS := 200
@@ -92,7 +95,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "read_file",
-				"description": "Reads and returns the contents of a specific file.",
+				"description": "Reads bounded saved source with one-based lines and the complete file SHA-256. Broad model views are at most 32 KiB and explicitly omit oversized packed scene/resource arrays. For exact long-line contents, set start_line=end_line (up to 128 KiB source). Use focused scene inspection for native values and short saved reads for fresh hashes. Omitted text is not inspected.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -438,6 +441,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 									"node_type": {"type": "string", "enum": SceneProposal.ALLOWED_CHILD_TYPES},
 									"node_name": {"type": "string", "minLength": 1, "maxLength": SceneProposal.MAX_ROOT_NAME_CHARS},
 									"node_path": {"type": "string"},
+									"node_paths": {"type": "array", "minItems": 1, "maxItems": 16, "items": {"type": "string", "maxLength": 512}},
 									"property_name": {"type": "string"},
 									"value": {"type": "object"},
 									"new_name": {"type": "string", "maxLength": SceneProposal.MAX_ROOT_NAME_CHARS},
@@ -920,9 +924,16 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 	if total_lines > 0 and start_line > total_lines:
 		return _tool_error("start_line %d is beyond the file's %d lines." % [start_line, total_lines])
 	var requested_end := end_line if end_line > 0 else start_line + MAX_READ_LINES - 1
+	var exact_line := end_line > 0 and end_line == start_line
+	var model_byte_limit := MAX_READ_OUTPUT_BYTES + 8192 if exact_line else MAX_MODEL_READ_OUTPUT_BYTES
 	var actual_end := mini(total_lines, mini(requested_end, start_line + MAX_READ_LINES - 1))
 	var output := PackedStringArray()
 	var output_bytes := 0
+	var model_output := PackedStringArray()
+	var model_bytes := 0
+	var model_omitted_lines: Array[int] = []
+	var model_next_line := 0
+	var serialized_source := filepath.get_extension().to_lower() in ["tscn", "tres"]
 	for line_index in range(start_line - 1, actual_end):
 		var rendered := "%d | %s" % [line_index + 1, lines[line_index]]
 		output_bytes += rendered.to_utf8_buffer().size() + 1
@@ -930,12 +941,30 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 			actual_end = line_index
 			break
 		output.append(rendered)
+		var model_line := rendered
+		if serialized_source and not exact_line and rendered.to_utf8_buffer().size() > MAX_SERIALIZED_LINE_BYTES and _is_packed_serialized_line(lines[line_index]):
+			model_line = "%d | [Oversized packed serialized array omitted: %d UTF-8 bytes. Use focused scene inspection for native values; this line was not inspected.]" % [line_index + 1, lines[line_index].to_utf8_buffer().size()]
+			model_omitted_lines.append(line_index + 1)
+		if model_next_line == 0:
+			if model_bytes + model_line.to_utf8_buffer().size() + 1 > model_byte_limit - 2048:
+				model_next_line = line_index + 1
+			else:
+				model_output.append(model_line)
+				model_bytes += model_line.to_utf8_buffer().size() + 1
 	if actual_end < start_line and total_lines > 0:
 		return _tool_error("The requested line exceeds the 128 KB output limit.")
 	var hash := content.sha256_text()
 	var header := "%s lines %d-%d of %d | SHA-256: %s" % [filepath, start_line, actual_end, total_lines, hash]
 	var result := header + "\n" + "\n".join(output)
 	if actual_end < total_lines: result += "\nMore saved source is available; continue with start_line=%d." % [actual_end + 1]
+	var model_footer := _model_read_footer(model_omitted_lines, model_next_line, actual_end, total_lines)
+	while not model_output.is_empty() and header.to_utf8_buffer().size() + 1 + model_bytes + model_footer.to_utf8_buffer().size() > model_byte_limit:
+		var removed := model_output[model_output.size() - 1]
+		model_output.remove_at(model_output.size() - 1)
+		model_bytes -= removed.to_utf8_buffer().size() + 1
+		model_next_line = removed.get_slice(" ", 0).to_int()
+		model_footer = _model_read_footer(model_omitted_lines, model_next_line, actual_end, total_lines)
+	var model_content := header + "\n" + "\n".join(model_output) + model_footer
 	return _tool_success(result, {
 		"filepath": filepath,
 		"start_line": start_line,
@@ -945,9 +974,32 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 		"truncated": actual_end < total_lines,
 		"next_start_line": actual_end + 1 if actual_end < total_lines else 0,
 		"range_limited": actual_end < mini(total_lines, requested_end),
+		"model_omitted_lines": model_omitted_lines,
+		"model_truncated": not model_omitted_lines.is_empty() or model_next_line > 0,
+		"model_next_start_line": model_next_line if model_next_line > 0 else actual_end + 1 if actual_end < total_lines else 0,
 		"open_path": filepath,
 		"open_line": start_line
-	})
+	}, model_content)
+
+
+static func _is_packed_serialized_line(line: String) -> bool:
+	var assignment := line.find("=")
+	if assignment < 0: return false
+	var value := line.substr(assignment + 1).strip_edges()
+	for kind in ["PackedByteArray", "PackedInt32Array", "PackedInt64Array", "PackedFloat32Array", "PackedFloat64Array", "PackedStringArray", "PackedVector2Array", "PackedVector3Array", "PackedVector4Array", "PackedColorArray"]:
+		if value.begins_with(kind + "("): return true
+	return false
+
+
+static func _model_read_footer(omitted: Array[int], next_line: int, actual_end: int, total_lines: int) -> String:
+	var result := ""
+	if not omitted.is_empty():
+		result += "\nIncomplete source view: packed array lines %s were omitted. The SHA-256 identifies the complete saved file, not inspected array values. Request start_line=end_line for exact contents of one omitted line." % str(omitted)
+	if next_line > 0:
+		result += "\nModel source output reached its 32 KiB bound. Continue with start_line=%d and a narrower end_line. A single-line read can return up to 128 KiB source; prefer focused scene inspection for structure." % next_line
+	elif actual_end < total_lines:
+		result += "\nMore saved source is available; continue with start_line=%d." % [actual_end + 1]
+	return result
 
 
 static func _search_files(query: String, path: String, file_glob: String, case_sensitive: bool, max_results: int) -> Dictionary:
@@ -1161,6 +1213,13 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 			var scene_error := _validate_path(arguments["scene_path"], true)
 			if not scene_error.is_empty():
 				return {"success": false, "error": scene_error}
+			if arguments.operations.size() == 1 and typeof(arguments.operations[0]) == TYPE_DICTIONARY and arguments.operations[0].get("operation") == "remove_node":
+				var removal: Dictionary = arguments.operations[0]
+				if EditorContext.is_scene_open(arguments.scene_path):
+					var target_error := SceneProposal.validate_target(arguments.scene_path, true)
+					if not target_error.is_empty(): return {"success": false, "error": target_error}
+					return EditorInstanceRemoval.new().build(change_id, arguments.scene_path, arguments.base_hash, removal)
+				if removal.has("node_paths"): return {"success": false, "error": "Grouped linked-instance removal requires the target level to be open."}
 			for operation in arguments["operations"]:
 				if typeof(operation) == TYPE_DICTIONARY and operation.has("child_scene_path"):
 					if typeof(operation["child_scene_path"]) != TYPE_STRING:

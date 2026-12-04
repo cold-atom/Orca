@@ -110,6 +110,17 @@ or either support-link click retires it permanently; otherwise at most one later
 reminder can appear after sixty days and further use. Only bounded local usage
 counters are stored, without project/account identity, conversation data or telemetry.
 
+## Optional usage sharing (unreleased)
+
+**Settings → System → Help improve Orca** offers explicit opt-in and a local
+**View report** preview. Sharing starts off and uses small daily counters with a
+random editor-profile identifier, not a Cloud account or hardware fingerprint.
+Disable sharing clears pending local reports and the identifier. Received linked
+reports expire after 30 days; identifier-free trends remain for 12 months. Prompts,
+code, project paths, credentials and raw logs are excluded. Existing community
+reminder counters are never uploaded or backfilled. See
+[the complete reporting contract](../../docs/ANALYTICS.md).
+
 ## Safety Model
 
 - Plan mode is read-only.

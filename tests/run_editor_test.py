@@ -17,6 +17,8 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
+    "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
+    "analytics_editor_test.gd": ["auto_apply_test.gd"],
     "project_auto_apply_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "scene_instance_editor_test.gd": ["scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "practical_authoring_editor_test.gd": ["startup_verification_editor_test.gd"],
@@ -115,6 +117,8 @@ def prepare_project(project: Path, case: str, addon_archive: Path | None = None)
         destination = tests / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tests" / relative, destination)
+    if case == "cloud_context_editor_test.gd":
+        shutil.copy2(ROOT / "AGENTS.md", project / "AGENTS.md")
     bootstrap = project / "addons" / "editor_fixture"
     bootstrap.mkdir()
     shutil.copy2(ROOT / "tests" / "editor_test_bootstrap.gd", bootstrap / "bootstrap.gd")
@@ -200,6 +204,7 @@ def main() -> int:
             ORCA_DISABLE_ACCOUNT_RESTORE="1",
             ORCA_DISABLE_UPDATE_CHECKS="1",
             ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS="1",
+            ORCA_DISABLE_ANALYTICS="1",
             XDG_CONFIG_HOME=str(state / "config"),
             XDG_DATA_HOME=str(state / "data"),
             XDG_CACHE_HOME=str(state / "cache"),
@@ -223,6 +228,23 @@ def main() -> int:
         enable_plugins(project)
         env["ORCA_EDITOR_TEST_CASE"] = args.case
         display = ["--display-driver", "x11", "--rendering-method", "gl_compatibility"] if args.graphical else ["--headless"]
+        if args.case == "analytics_editor_test.gd":
+            other_project = state / "other-project"
+            other_project.mkdir()
+            prepare_project(other_project, args.case)
+            import_env = dict(env)
+            import_env.pop("ORCA_EDITOR_TEST_CASE", None)
+            other_common = [binary, "--editor", "--path", str(other_project), "--no-header", "--audio-driver", "Dummy"]
+            if not execute([*other_common, "--headless", "--import", "--quiet"], import_env):
+                return 1
+            enable_plugins(other_project)
+            env["ORCA_ANALYTICS_OTHER_ROOT"] = str(other_project)
+            for phase in ["exercise", "restart"]:
+                env["ORCA_ANALYTICS_TEST_PHASE"] = phase
+                if not execute([*common, *display], env, f"analytics_editor_test: PASS ({phase})"):
+                    return 1
+            print(f"run_editor_test: PASS {args.case} (restart and concurrent cross-project revocation; {'X11/OpenGL' if args.graphical else 'headless'})")
+            return 0
         if args.case == "provider_adapter_editor_test.gd":
             for phase in ["exercise", "restart"]:
                 env["ORCA_PROVIDER_EDITOR_PHASE"] = phase
@@ -304,6 +326,7 @@ def main() -> int:
         if args.ui_only:
             command += ["--", "--ui-only"]
         marker = {
+            "cloud_context_editor_test.gd": "cloud_context_editor_test: 0 failures",
             "project_auto_apply_editor_test.gd": "project_auto_apply_editor_test: 0 failures",
             "scene_instance_editor_test.gd": "scene_instance_editor_test: 0 failures",
             "practical_authoring_editor_test.gd": "practical_authoring_editor_test: 0 failures",

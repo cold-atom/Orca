@@ -154,6 +154,9 @@ func configure(proposal: Dictionary) -> void:
 			"rename_node":
 				_title_label.text = "Rename Scene Node"
 				Localization.bind(details, &"text", "Target    %s\nPrevious  %s\nProposed  %s", [target, str(summary.get("old_path", "")), str(summary.get("new_path", ""))])
+			"remove_scene_instances":
+				_title_label.text = "Remove Linked Instances"
+				Localization.bind(details, &"text", "Target  %s\nScene   %s\nRemove:\n%s\n\nOne Undo restores all listed placements.", [target, str(summary.scene_path), "\n".join(summary.paths)])
 			"remove_node":
 				_title_label.text = "Remove Scene Node"
 				var removed: Dictionary = summary.get("removed_node", {})
@@ -183,7 +186,9 @@ func configure(proposal: Dictionary) -> void:
 			# Add a translated disclosure without replacing the existing bound review.
 			var bindings: Dictionary = details.get_meta(Localization.BINDINGS, {})
 			var parts: Array = bindings.get(&"text", {}).get("parts", []).duplicate(true)
-			if _automatic:
+			if summary.get("operation") == "remove_scene_instances":
+				parts.append(["\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control.", []])
+			elif _automatic:
 				parts.append(["\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved.", []])
 			elif str(summary.get("operation")) == "set_property":
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies the reviewed native property in the editor only; save the scene before running it.", []])

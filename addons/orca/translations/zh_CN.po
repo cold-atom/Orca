@@ -456,6 +456,33 @@ msgstr "关闭支持提醒"
 msgid "Leave a review"
 msgstr "留下评价"
 
+msgid "Help improve Orca"
+msgstr "帮助改进 Orca"
+
+msgid "Enable sharing"
+msgstr "启用分享"
+
+msgid "Disable sharing"
+msgstr "关闭分享"
+
+msgid "View report"
+msgstr "查看报告"
+
+msgid "Usage report preview"
+msgstr "使用报告预览"
+
+msgid "Usage sharing is on."
+msgstr "使用数据分享已开启。"
+
+msgid "Usage sharing is off."
+msgstr "使用数据分享已关闭。"
+
+msgid "Could not save the sharing preference. Try again when the other editor finishes."
+msgstr "无法保存分享设置。请在另一个编辑器完成操作后重试。"
+
+msgid "Share basic usage counts and error categories to help improve Orca. Reports include a random installation identifier, Orca/Godot versions and platform. They exclude conversations, code, project paths, images, credentials, exact model IDs and raw logs. Sharing is optional and does not require an Orca account. Installation-linked reports expire after 30 days; identifier-free aggregate trends remain for 12 months. The receiving service sees ordinary network metadata. You can inspect reports and disable sharing anytime."
+msgstr "分享基本使用次数和错误类别，帮助改进 Orca。报告包含随机安装标识符、Orca/Godot 版本和平台，不包含对话、代码、项目路径、图像、凭据、具体模型 ID 或原始日志。分享完全自愿，无需 Orca 账户。关联安装标识符的报告在 30 天后到期；不含标识符的汇总趋势保留 12 个月。接收服务会看到常规网络元数据。您可以随时查看报告并关闭分享。"
+
 msgid "Not now"
 msgstr "暂时不用"
 
@@ -938,6 +965,18 @@ msgstr "%s — 需要订阅"
 
 msgid "No matching models."
 msgstr "没有匹配的模型。"
+
+msgid "Maximum input: %s"
+msgstr "最大输入：%s"
+
+msgid "Above %s input tokens: input $%.2f/M, cached $%.2f/M, output $%.2f/M"
+msgstr "超过 %s 个输入令牌：输入 $%.2f/M，缓存 $%.2f/M，输出 $%.2f/M"
+
+msgid "\nThe model received a bounded source view with explicit omissions. Expand for the saved source evidence."
+msgstr "\n模型收到的是明确标注省略内容的受限源码视图。展开可查看已保存的源码。"
+
+msgid "\n\nTool continuation stopped locally: estimate %d tokens exceeded safe input %d of %d. Reserved output: %d; future tool result: %d. The latest provider usage is a separate measurement."
+msgstr "\n\n工具续接在本地停止：估算 %d 个令牌，超过安全输入预算 %d（总容量 %d）。预留输出：%d；后续工具结果：%d。提供商最近报告的用量是另一项独立测量。"
 
 msgid "Context: %s"
 msgstr "上下文：%s"
@@ -2783,6 +2822,12 @@ msgstr "允许自动执行 Blender 实时操作"
 
 msgid "Authorize Scene Instance"
 msgstr "授权场景实例"
+
+msgid "Remove Linked Instances"
+msgstr "移除关联实例"
+
+msgid "Target  %s\nScene   %s\nRemove:\n%s\n\nOne Undo restores all listed placements."
+msgstr "目标  %s\n场景  %s\n要移除的实例：\n%s\n\n撤销一次即可恢复列表中所有实例的放置状态。"
 
 msgid "Add Scene Instance"
 msgstr "添加场景实例"

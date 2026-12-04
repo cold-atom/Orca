@@ -40,6 +40,7 @@ var prepared_count := 0
 var cards := {}
 var scene: Node2D
 var service: Harness.HeadlessService
+var usage_metrics: Array[String] = []
 
 
 func _init() -> void: call_deferred("_run")
@@ -77,6 +78,7 @@ func _run() -> void:
 	controller.script_change_writer = _checkpoint
 	controller.project_change_writer = _checkpoint
 	controller.edit_proposed.connect(_review)
+	controller.usage_operation.connect(func(_turn: int, metric: String): usage_metrics.append(metric))
 	controller.edit_resolved.connect(func(id, status, message):
 		if cards.has(id): cards[id].set_status(status, message))
 	service = Harness.HeadlessService.new()
@@ -127,6 +129,7 @@ func _project_operations() -> void:
 	await _finish_turn()
 	_expect(controller.project_auto_apply_enabled() and session.get("project_changes", []).size() >= 10 and session.get("script_changes", []).size() == 1, "automatic operations retain durable independent checkpoints")
 	_expect(controller._pending_change_id.is_empty(), "all supported operations continued without waiting for Apply")
+	_expect(usage_metrics.count("auto_script_edits") == 2 and usage_metrics.count("auto_settings_edits") == 3 and usage_metrics.has("auto_scene_edits"), "analytics distinguishes confirmed automatic text/scene/settings transactions")
 	for card in cards.values():
 		_expect(not card._apply_button.visible and not card._reject_button.visible, "automatic cards contain no approval buttons")
 		for locale in Localization.LOCALES:
@@ -145,14 +148,17 @@ func _native_operations() -> void:
 	EditorInterface.save_scene_as(GAME, false)
 	await _settle()
 	controller.send_user_message("Add an asset above the moving platform and adjust the platform.")
+	var before_metrics := usage_metrics.count("auto_scene_edits")
 	_scene("place", GAME, _placement("AddedCoin"))
 	await _settle()
+	_expect(usage_metrics.count("auto_scene_edits") == before_metrics + 1, "live placement plus automatic saving reports one committed scene edit")
 	_expect(scene.has_node("Platforms/Moving/AddedCoin"), "scripted resource-bearing placement must happen without Trust/Apply clicks")
 	var placement_results: Array = controller.message_history.filter(func(message): return message.get("tool_call_id") == "place" and message.get("role") == "tool")
 	_expect(controller._proposals.get("place", {}).get("status") == "saved_editor", "an initially clean native level must save automatically: " + str(placement_results))
 	_expect(not (GAME in EditorInterface.get_unsaved_scenes()), "automatic saving must leave the level clean")
 	_scene("move", GAME, {"operation": "set_property", "node_path": "./Platforms/Moving", "property_name": "position", "value": {"type": "Vector2", "x": 100, "y": 120}})
 	await _settle()
+	_expect(usage_metrics.count("auto_scene_edits") == before_metrics + 2, "native transform and save count once without receipt double-counting")
 	_expect(scene.get_node("Platforms/Moving").position == Vector2(100, 120) and controller._proposals.get("move", {}).get("status") == "saved_editor", "native transforms share autonomous application and saving")
 	await _finish_turn()
 	_expect(controller._startup_check.status == "passed" and service.launches == 1 and not service.is_running(), "saved automatic editor changes receive one applicable final startup check: " + controller._startup_check.summary())

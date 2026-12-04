@@ -456,6 +456,33 @@ msgstr "Estrella en GitHub"
 msgid "Leave a review"
 msgstr "Dejar una reseña"
 
+msgid "Help improve Orca"
+msgstr "Ayuda a mejorar Orca"
+
+msgid "Enable sharing"
+msgstr "Activar envío"
+
+msgid "Disable sharing"
+msgstr "Desactivar envío"
+
+msgid "View report"
+msgstr "Ver informe"
+
+msgid "Usage report preview"
+msgstr "Vista previa del informe de uso"
+
+msgid "Usage sharing is on."
+msgstr "El envío de datos de uso está activado."
+
+msgid "Usage sharing is off."
+msgstr "El envío de datos de uso está desactivado."
+
+msgid "Could not save the sharing preference. Try again when the other editor finishes."
+msgstr "No se pudo guardar la preferencia. Inténtalo cuando termine el otro editor."
+
+msgid "Share basic usage counts and error categories to help improve Orca. Reports include a random installation identifier, Orca/Godot versions and platform. They exclude conversations, code, project paths, images, credentials, exact model IDs and raw logs. Sharing is optional and does not require an Orca account. Installation-linked reports expire after 30 days; identifier-free aggregate trends remain for 12 months. The receiving service sees ordinary network metadata. You can inspect reports and disable sharing anytime."
+msgstr "Comparte recuentos básicos de uso y categorías de errores para mejorar Orca. Los informes incluyen un identificador aleatorio de instalación, versiones de Orca/Godot y plataforma. Excluyen conversaciones, código, rutas del proyecto, imágenes, credenciales, identificadores exactos de modelos y registros sin procesar. El envío es opcional y no requiere una cuenta de Orca. Los informes vinculados a instalaciones caducan a los 30 días; las tendencias agregadas sin identificadores se conservan 12 meses. El servicio receptor ve los metadatos habituales de red. Puedes revisar los informes y desactivar el envío cuando quieras."
+
 msgid "Not now"
 msgstr "Ahora no"
 
@@ -938,6 +965,18 @@ msgstr "%s — requiere suscripción"
 
 msgid "No matching models."
 msgstr "No hay modelos coincidentes."
+
+msgid "Maximum input: %s"
+msgstr "Entrada máxima: %s"
+
+msgid "Above %s input tokens: input $%.2f/M, cached $%.2f/M, output $%.2f/M"
+msgstr "Por encima de %s tokens de entrada: entrada $%.2f/M, caché $%.2f/M, salida $%.2f/M"
+
+msgid "\nThe model received a bounded source view with explicit omissions. Expand for the saved source evidence."
+msgstr "\nEl modelo recibió una vista limitada del código con omisiones explícitas. Expande para ver el código guardado."
+
+msgid "\n\nTool continuation stopped locally: estimate %d tokens exceeded safe input %d of %d. Reserved output: %d; future tool result: %d. The latest provider usage is a separate measurement."
+msgstr "\n\nLa continuación con herramientas se detuvo localmente: la estimación de %d tokens superó la entrada segura de %d de %d. Salida reservada: %d; próximo resultado: %d. El último uso informado por el proveedor es una medida independiente."
 
 msgid "Context: %s"
 msgstr "Contexto: %s"
@@ -2786,6 +2825,12 @@ msgstr "Permitir operaciones automáticas en Blender abierto"
 
 msgid "Authorize Scene Instance"
 msgstr "Autorizar instancia de escena"
+
+msgid "Remove Linked Instances"
+msgstr "Eliminar instancias vinculadas"
+
+msgid "Target  %s\nScene   %s\nRemove:\n%s\n\nOne Undo restores all listed placements."
+msgstr "Destino  %s\nEscena   %s\nEliminar:\n%s\n\nDeshacer una vez restaura todas las instancias de la lista."
 
 msgid "Add Scene Instance"
 msgstr "Añadir instancia de escena"

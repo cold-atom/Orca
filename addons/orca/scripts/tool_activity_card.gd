@@ -180,6 +180,8 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 	var tooltip_parts: Array = _status_label.get_meta(Localization.BINDINGS)[&"tooltip_text"]["parts"].duplicate(true)
 	tooltip_parts.append(["\n", []])
 	tooltip_parts.append(["Duration: %s", [_format_duration(_duration_ms)]])
+	if _tool_name == "read_file" and data.get("model_truncated", false):
+		tooltip_parts.append(["\nThe model received a bounded source view with explicit omissions. Expand for the saved source evidence.", []])
 	Localization.bind_parts(_status_label, &"tooltip_text", tooltip_parts)
 	_duration_label.visible = _expanded
 	_update_header()

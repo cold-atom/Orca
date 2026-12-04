@@ -91,6 +91,7 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_project_exploration": typeof(record.get("project_exploration")) == TYPE_BOOL and record.get("project_exploration") == true,
 		"hosted_scene_authoring": typeof(record.get("scene_authoring")) == TYPE_BOOL and record.get("scene_authoring") == true,
 		"hosted_scene_instances": typeof(record.get("scene_instances")) == TYPE_BOOL and record.get("scene_instances") == true,
+		"hosted_instance_removal": typeof(record.get("instance_removal")) == TYPE_BOOL and record.get("instance_removal") == true,
 		"hosted_mcp_inspection": typeof(record.get("mcp_inspection")) == TYPE_BOOL and record.get("mcp_inspection") == true,
 		"hosted_blender_workspaces": typeof(record.get("blender_workspaces")) == TYPE_BOOL and record.get("blender_workspaces") == true,
 		"hosted_blender_sessions": typeof(record.get("blender_sessions")) == TYPE_BOOL and record.get("blender_sessions") == true,
@@ -406,6 +407,8 @@ func _request(path: String, method: int, body: Dictionary = {}, token: String = 
 	add_child(request)
 	_requests.append(request)
 	var headers := PackedStringArray(["Content-Type: application/json", "Accept: application/json"])
+	if path == "/v1/models":
+		headers.append("X-Orca-Model-Limits: full-context-v1")
 	if not token.is_empty():
 		if not _valid_secret(token):
 			request.queue_free()
@@ -448,6 +451,13 @@ static func pricing_metadata(model: Dictionary) -> Dictionary:
 	for pair in [["input_units_per_million", "input_per_million"], ["output_units_per_million", "output_per_million"], ["cached_units_per_million", "cached_input_per_million"], ["cache_write_units_per_million", "cache_write_per_million"]]:
 		if rates.has(pair[0]):
 			result[pair[1]] = float(rates[pair[0]]) / 1000000.0
+	var tiers: Array[Dictionary] = []
+	for raw in rates.get("context_tiers", []):
+		var tier := {"context_threshold": int(raw["context_threshold"])}
+		for pair in [["input_units_per_million", "input_per_million"], ["output_units_per_million", "output_per_million"], ["cached_units_per_million", "cached_input_per_million"], ["cache_write_units_per_million", "cache_write_per_million"]]:
+			if raw.has(pair[0]): tier[pair[1]] = float(raw[pair[0]]) / 1000000.0
+		tiers.append(tier)
+	if not tiers.is_empty(): result["pricing_tiers"] = tiers
 	return result
 
 

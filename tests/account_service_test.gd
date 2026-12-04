@@ -72,7 +72,25 @@ func check(value: bool, label: String) -> void:
 		failures += 1
 		push_error(label)
 
+func _test_full_context_catalog() -> void:
+	var raw := {"id": "full-sol", "context_window": 1050000, "max_output_tokens": 128000, "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "upstream_protocol": "responses", "tools": true, "continuation_style": "reasoning_content", "capability_version": "full-v4", "access": {"allowed": true}, "agent": {"status": "operator_verified", "capability_version": "full-v4", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": true, "projection": "responses-v1", "max_input_tokens": 922000, "max_messages": 512}}, "pricing": {"currency": "USD", "units_per_currency": 1000000, "input_units_per_million": 4000000, "output_units_per_million": 20000000, "cached_units_per_million": 200000, "context_tiers": [{"context_threshold": 272000, "input_units_per_million": 8000000, "output_units_per_million": 30000000, "cached_units_per_million": 400000}]}}
+	var records := CloudProvider.normalize_catalog({"data": [raw]})
+	check(records.size() == 1 and records[0]["agent_ready"] and records[0]["context_window"] == 1050000, "full model capacities remain automatically ready through the authenticated contract")
+	if records.is_empty(): return
+	var metadata := AccountService.pricing_metadata(records[0])
+	check(preload("res://addons/orca/scripts/model_metadata.gd").calculate_cost({"input_tokens": 272000, "output_tokens": 1}, metadata) < preload("res://addons/orca/scripts/model_metadata.gd").calculate_cost({"input_tokens": 272001, "output_tokens": 1}, metadata), "normalized tier metadata drives accurate fallback cost estimates")
+	for change in [{"projection": "unknown"}, {"max_input_tokens": 1050001}, {"max_messages": true}, {"max_messages": 1024}]:
+		var malformed := raw.duplicate(true)
+		malformed["orca"]["context_budget"].merge(change, true)
+		var denied := CloudProvider.normalize_catalog({"data": [malformed]})
+		check(denied.is_empty() or not denied[0]["agent_ready"], "malformed context extensions never grant managed readiness")
+	var bad_price := raw.duplicate(true)
+	bad_price["pricing"]["context_tiers"][0]["context_threshold"] = 922001
+	check(CloudProvider.normalize_catalog({"data": [bad_price]}).is_empty(), "unreachable context price tiers cannot silently misreport hosted costs")
+
+
 func _run() -> void:
+	_test_full_context_catalog()
 	var raw_navigation := {"id": "navigation-fixture", "context_window": 32768, "max_output_tokens": 8192, "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "tools": true, "continuation_style": "standard", "capability_version": "test-v1", "availability": "available", "access": {"allowed": true}}}
 	for flag in [null, false, true, "true", 1]:
 		var catalog := raw_navigation.duplicate(true)

@@ -456,6 +456,33 @@ msgstr "응원 안내 닫기"
 msgid "Leave a review"
 msgstr "리뷰 작성"
 
+msgid "Help improve Orca"
+msgstr "Orca 개선에 참여"
+
+msgid "Enable sharing"
+msgstr "공유 켜기"
+
+msgid "Disable sharing"
+msgstr "공유 끄기"
+
+msgid "View report"
+msgstr "보고서 보기"
+
+msgid "Usage report preview"
+msgstr "사용 보고서 미리보기"
+
+msgid "Usage sharing is on."
+msgstr "사용 정보 공유가 켜져 있습니다."
+
+msgid "Usage sharing is off."
+msgstr "사용 정보 공유가 꺼져 있습니다."
+
+msgid "Could not save the sharing preference. Try again when the other editor finishes."
+msgstr "공유 설정을 저장하지 못했습니다. 다른 편집기의 작업이 끝난 후 다시 시도하세요."
+
+msgid "Share basic usage counts and error categories to help improve Orca. Reports include a random installation identifier, Orca/Godot versions and platform. They exclude conversations, code, project paths, images, credentials, exact model IDs and raw logs. Sharing is optional and does not require an Orca account. Installation-linked reports expire after 30 days; identifier-free aggregate trends remain for 12 months. The receiving service sees ordinary network metadata. You can inspect reports and disable sharing anytime."
+msgstr "기본 사용 횟수와 오류 분류를 공유하여 Orca 개선에 참여하세요. 보고서에는 무작위 설치 식별자, Orca/Godot 버전 및 플랫폼이 포함됩니다. 대화, 코드, 프로젝트 경로, 이미지, 인증 정보, 정확한 모델 ID 및 원본 로그는 제외됩니다. 공유는 선택 사항이며 Orca 계정이 필요하지 않습니다. 설치 식별자와 연결된 보고서는 30일 후 만료되며, 식별자가 없는 집계 추세는 12개월 동안 보관됩니다. 수신 서비스에는 일반적인 네트워크 메타데이터가 표시됩니다. 언제든 보고서를 확인하고 공유를 끌 수 있습니다."
+
 msgid "Not now"
 msgstr "나중에"
 
@@ -938,6 +965,18 @@ msgstr "%s — 구독 필요"
 
 msgid "No matching models."
 msgstr "일치하는 모델이 없습니다."
+
+msgid "Maximum input: %s"
+msgstr "최대 입력: %s"
+
+msgid "Above %s input tokens: input $%.2f/M, cached $%.2f/M, output $%.2f/M"
+msgstr "입력 토큰 %s 초과: 입력 $%.2f/M, 캐시 $%.2f/M, 출력 $%.2f/M"
+
+msgid "\nThe model received a bounded source view with explicit omissions. Expand for the saved source evidence."
+msgstr "\n모델에는 생략 부분을 명시한 제한된 소스 보기가 전달되었습니다. 펼치면 저장된 소스를 확인할 수 있습니다."
+
+msgid "\n\nTool continuation stopped locally: estimate %d tokens exceeded safe input %d of %d. Reserved output: %d; future tool result: %d. The latest provider usage is a separate measurement."
+msgstr "\n\n도구 후속 요청이 로컬에서 중단되었습니다. 예상 %d 토큰이 안전 입력 예산 %d(전체 용량 %d)를 초과했습니다. 예약 출력: %d, 다음 도구 결과: %d. 공급자의 최근 사용량은 별도로 측정됩니다."
 
 msgid "Context: %s"
 msgstr "컨텍스트: %s"
@@ -2783,6 +2822,12 @@ msgstr "Blender 실시간 작업 자동 적용 허용"
 
 msgid "Authorize Scene Instance"
 msgstr "씬 인스턴스 승인"
+
+msgid "Remove Linked Instances"
+msgstr "연결된 인스턴스 제거"
+
+msgid "Target  %s\nScene   %s\nRemove:\n%s\n\nOne Undo restores all listed placements."
+msgstr "대상  %s\n씬  %s\n제거할 인스턴스:\n%s\n\n한 번의 실행 취소로 목록의 모든 배치를 복원합니다."
 
 msgid "Add Scene Instance"
 msgstr "씬 인스턴스 추가"

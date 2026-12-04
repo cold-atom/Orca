@@ -16,6 +16,14 @@ const MODELS := {
 
 static var _runtime_metadata: Dictionary = {}
 static var _endpoint_context: Dictionary = {}
+const AZURE_MODEL_LIMITS := {
+	"gpt-6.1-sol": {"context_window": 1050000, "max_input_tokens": 922000},
+	"gpt-6.1-sol-2026-09-29": {"context_window": 1050000, "max_input_tokens": 922000},
+	"gpt-6-luna": {"context_window": 1050000, "max_input_tokens": 922000},
+	"gpt-6-luna-2026-09-22": {"context_window": 1050000, "max_input_tokens": 922000},
+	"deepseek-v4.1-flash": {"context_window": 1000000, "max_input_tokens": 1000000},
+	"kimi-k2.6": {"context_window": 262144, "max_input_tokens": 262144},
+}
 
 
 static func resolve(model: String, api_url: String = "", fallback_model: String = "") -> Dictionary:
@@ -40,6 +48,12 @@ static func resolve(model: String, api_url: String = "", fallback_model: String 
 			break
 	if metadata.is_empty():
 		metadata["source"] = "unavailable"
+		if provider == "azure":
+			for candidate in [model, fallback_model]:
+				if AZURE_MODEL_LIMITS.has(candidate.to_lower()):
+					metadata = AZURE_MODEL_LIMITS[candidate.to_lower()].duplicate(true)
+					metadata["source"] = "Microsoft Foundry model documentation"
+					break
 	if not scoped.is_empty(): metadata["context_window"] = scoped["context_window"]
 	return _with_identity(metadata, model, provider)
 
@@ -118,6 +132,8 @@ static func infer_provider(api_url: String, model: String = "") -> String:
 		return "openrouter"
 	if host == "api.openai.com":
 		return "openai"
+	if host.ends_with(".openai.azure.com") or host.ends_with(".services.ai.azure.com"):
+		return "azure"
 	if host == "api.deepseek.com":
 		return "deepseek"
 	if host == "api.anthropic.com":

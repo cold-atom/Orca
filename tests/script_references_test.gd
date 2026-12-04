@@ -138,7 +138,7 @@ func _test_transport_and_budget() -> void:
 	var large := References.from_source(_paths[0], "x".repeat(References.MAX_CONTENT_BYTES))
 	var history := [{"role": "system", "content": "system"}, {"role": "user", "content": "Earlier", "script_references": [large]}, {"role": "assistant", "content": "Done"}, {"role": "user", "content": "New turn"}]
 	var compacted := Budget.prepare(history, [], 4096)
-	_expect(compacted.get("success", false) and compacted.get("compacted", false) and not JSON.stringify(compacted["messages"]).contains("script_references"), "context pressure must remove complete historical reference turns atomically")
+	_expect(compacted.get("success", false) and compacted.get("compacted", false) and not compacted["messages"].any(func(message): return message.has("script_references")), "context pressure must remove complete historical reference snapshots atomically while retaining bounded path identity")
 	_expect(not Budget.prepare(history.slice(0, 2), [], 4096).get("success", true), "oversized current source context must fail instead of silently omitting attachments")
 	var client := CaptureClient.new()
 	get_root().add_child(client)

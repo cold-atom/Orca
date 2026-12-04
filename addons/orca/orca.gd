@@ -8,6 +8,7 @@ const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const AccountService = preload("res://addons/orca/scripts/account_service.gd")
 const UpdateService = preload("res://addons/orca/scripts/update_service.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
+const AnalyticsService = preload("res://addons/orca/scripts/analytics_service.gd")
 const ASSETS := "res://addons/orca/assets"
 # Only textures used by the toolbar, chat scene and their script preloads.
 const UI_TEXTURES := [
@@ -21,6 +22,7 @@ var diagnostics_service
 var game_process_service
 var account_service
 var update_service
+var analytics_service
 var _updating := false
 var _dock_root: Control
 var _startup_message: Label
@@ -116,10 +118,13 @@ func _start_chat() -> void:
 	update_service = UpdateService.new()
 	add_child(update_service)
 	update_service.install_requested.connect(_on_install_requested)
+	analytics_service = AnalyticsService.new()
+	add_child(analytics_service)
 	chat_window.diagnostics_service = diagnostics_service
 	chat_window.game_process_service = game_process_service
 	chat_window.account_service = account_service
 	chat_window.update_service = update_service
+	chat_window.analytics_service = analytics_service
 	_dock_root.add_child(chat_window)
 	if chat_window.get("startup_complete") != true:
 		_show_startup_failure()
@@ -206,6 +211,9 @@ func _free_services() -> void:
 	if update_service:
 		update_service.free()
 		update_service = null
+	if analytics_service:
+		analytics_service.free()
+		analytics_service = null
 
 
 func _update_readiness() -> String:

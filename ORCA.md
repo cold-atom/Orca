@@ -12,6 +12,12 @@ Instead of just answering questions, Orca uses **Function Calling** to actively 
 
 ## What We Have (Current State)
 
+**Unreleased optional analytics** adds explicit off-by-default System Settings
+consent, inspectable daily metadata summaries and cross-editor revocation. Cloud's
+admin-only Analytics page combines consenting installation activity, existing Cloud
+usage and download observations. Linked summaries expire after 30 days; global
+identifier-free trends remain for 12 months. See [analytics](docs/ANALYTICS.md).
+
 **Unreleased unified Auto apply** extends the existing editing choice to supported
 Godot scripts, text, scene/resource edits and project settings, including necessary
 non-tool scripted-asset preparation. One session/project choice enables autonomous

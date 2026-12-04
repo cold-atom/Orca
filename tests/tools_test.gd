@@ -42,6 +42,7 @@ func _run() -> void:
 	_test_tool_permissions()
 	_test_read_only_intelligence_tools()
 	_test_bounded_directory()
+	_test_context_safe_saved_reads()
 	_test_task_tool()
 	_test_path_boundaries()
 	_test_symlink_boundary(fixture_absolute)
@@ -134,6 +135,30 @@ func _test_tool_permissions() -> void:
 	_expect(run_result.get("success", false) and fake_run.last_verification == criteria, "run tools should pass only declarative verification metadata to the process service")
 	_expect(not Tools.execute_tool("run_current_scene", {"executable": "/bin/sh"}, fake_run).get("success", true), "run tools must reject arbitrary process arguments")
 	_expect(not Tools.execute_tool("observe_game_run", {"run_id": 4, "timeout": 10}, fake_run).get("success", true), "observation tools must reject waiting or timeout arguments")
+
+
+func _test_context_safe_saved_reads() -> void:
+	var path := _fixture_path.path_join("packed_level.tscn")
+	var packed := "layer_0/tile_data = PackedInt32Array(" + "123456, 0, 15, ".repeat(3000) + "0)"
+	var source := "[gd_scene format=3]\n[node name=\"Game\" type=\"Node2D\"]\n" + packed + "\n[node name=\"Coins\" type=\"Node\" parent=\".\"]\n"
+	_write(path, source)
+	var result := Tools.execute_tool("read_file", {"filepath": path})
+	var model := str(result.get("model_content", ""))
+	_expect(result.get("success", false) and result["data"]["sha256"] == source.sha256_text(), "context-safe reads must retain the complete saved-file hash")
+	_expect(str(result["content"]).contains(packed) and model.contains("packed serialized array omitted") and not model.contains(packed), "readable source evidence must remain exact while model-facing packed data omission is explicit")
+	_expect(model.contains("Coins") and result["data"]["model_omitted_lines"] == [3], "packed lines must not hide subsequent node declarations or their original line numbers")
+	_expect(model.to_utf8_buffer().size() <= Tools.MAX_MODEL_READ_OUTPUT_BYTES and FileAccess.get_file_as_string(path) == source, "model output must remain bounded without changing source bytes")
+	var exact_line := Tools.execute_tool("read_file", {"filepath": path, "start_line": 3, "end_line": 3})
+	_expect(str(exact_line["model_content"]).contains(packed) and exact_line["data"]["model_omitted_lines"].is_empty() and exact_line["data"]["sha256"] == source.sha256_text(), "explicit single-line reads must retain exact packed data and a fresh hash instead of removing the capability to inspect terrain")
+	var short_read := Tools.execute_tool("read_file", {"filepath": path, "start_line": 1, "end_line": 1})
+	_expect(short_read["data"]["sha256"] == result["data"]["sha256"] and short_read["data"]["model_omitted_lines"].is_empty(), "a focused hash read must not require serializing the whole level")
+	var text_path := _fixture_path.path_join("large.txt")
+	_write(text_path, ("readable exact line\n").repeat(300) + "long source " + "x".repeat(40000) + "\nfinal line\n")
+	var bounded := Tools.execute_tool("read_file", {"filepath": text_path})
+	_expect(bounded["data"]["model_next_start_line"] == 301 and str(bounded["model_content"]).contains("32 KiB bound"), "large ordinary reads must disclose the exact model continuation line")
+	_expect(str(bounded["content"]).contains("final line") and str(bounded["model_content"]).to_utf8_buffer().size() <= Tools.MAX_MODEL_READ_OUTPUT_BYTES, "the UI may retain bounded exact source while model coverage is independently limited")
+	var exact_text := Tools.execute_tool("read_file", {"filepath": text_path, "start_line": 301, "end_line": 301})
+	_expect(str(exact_text["model_content"]).contains("x".repeat(40000)) and not exact_text["data"]["model_truncated"], "a narrower single-line request must recover complete long source without an unproductive repeat-read loop")
 
 
 func _test_read_only_intelligence_tools() -> void:

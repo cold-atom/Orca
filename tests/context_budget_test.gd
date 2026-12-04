@@ -14,6 +14,10 @@ func _init() -> void:
 	_test_oversized_active_turn_fails()
 	_test_malformed_history_is_not_split()
 	_test_no_tools_finalization_budget()
+	_test_interrupted_image_turn_keeps_its_goal()
+	_test_repeated_summary_and_input_limit()
+	_test_message_bound_without_token_pressure()
+	_test_hosted_projection_and_private_reserve()
 	_finish()
 
 
@@ -38,7 +42,7 @@ func _test_complete_turn_compaction() -> void:
 	_expect(result.get("success", false) and result.get("compacted", false), "an oversized request should compact completed turns")
 	var compacted: Array = result.get("messages", [])
 	_expect(_contains_content(compacted, ContextBudget.COMPACTION_NOTICE), "compacted history should disclose omitted turns to the model")
-	_expect(not _contains_content(compacted, "old-one "), "the oldest complete turn should be removed")
+	_expect(_contains_content(compacted, "old-one ") and not _contains_content(compacted, "a".repeat(12000)), "the oldest complete turn should retain a bounded goal rather than its full source")
 	_expect(_contains_content(compacted, "recent-user") and _contains_content(compacted, "recent-answer"), "newer complete turns should remain when they fit")
 	_expect(_contains_content(compacted, "current editor context") and _contains_content(compacted, "current-user"), "request-scoped context and the active turn must remain")
 
@@ -140,6 +144,81 @@ func _test_no_tools_finalization_budget() -> void:
 	_expect(int(full_result.get("tool_reserve", 0)) > 0 and int(final_result.get("tool_reserve", -1)) == 0, "no-tools finalization should release only the tool reserve while keeping the final-answer reserve")
 	_expect(int(final_result.get("final_reserve", 0)) > 0, "no-tools finalization must retain a bounded final-answer reserve")
 	_expect(_tool_result_count(final_result.get("messages", []), "current_call") == 1, "no-tools finalization must preserve the complete active tool group")
+
+
+func _test_interrupted_image_turn_keeps_its_goal() -> void:
+	var image := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	image.fill(Color.GOLD)
+	var attachment: Dictionary = ContextBudget.ImageAttachments.prepare_image(image)["image"]
+	var reference := ContextBudget.ScriptReferences.from_source("res://referenced_player.gd", "PRIVATE_REFERENCE_SOURCE")
+	var call := {"id": "coin_read", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var reason := "Stopped this turn: context-window pressure (4/24 tool rounds, 6/192 tool calls)."
+	var messages := [
+		{"role": "system", "content": "system"},
+		{"role": "user", "content": "Place five coins over the circled bridge", "images": [attachment], "script_references": [reference]},
+		{"role": "assistant", "content": "", "reasoning_content": "old-private-state", "tool_calls": [call]},
+		{"role": "tool", "tool_call_id": "coin_read", "content": "RAW-TILE-DATA-" + "x".repeat(50000)},
+		{"role": "assistant", "content": "I found the coin scene, but did not add the coins.\n\n" + reason},
+		{"role": "system", "content": "Fresh editor context: active script slime.gd"},
+		{"role": "user", "content": "Why did you stop?"},
+	]
+	var result := ContextBudget.prepare(messages, _tools(), 32768, true, 8192)
+	var compacted: Array = result.get("messages", [])
+	_expect(result.get("success", false) and result.get("compacted", false), "an oversized completed image/tool turn should compact before the follow-up")
+	_expect(_contains_content(compacted, "Place five coins") and _contains_content(compacted, reason), "compaction must retain the actual goal and controller stop reason instead of only the follow-up question")
+	_expect(not JSON.stringify(compacted).contains("RAW-TILE-DATA") and not JSON.stringify(compacted).contains("old-private-state"), "summaries must exclude raw tool output and private continuation")
+	_expect(not compacted.any(func(message): return message.has("tool_calls") or message.get("role") == "tool"), "historical tool-call/result groups must be removed as a complete unit")
+	_expect(_contains_content(compacted, "Their pixels were omitted") and messages[1]["images"] == [attachment], "image omission must be explicit while preserving the original input attachment")
+	_expect(_contains_content(compacted, "res://referenced_player.gd") and not JSON.stringify(compacted).contains("PRIVATE_REFERENCE_SOURCE"), "explicit reference identity survives compaction without replaying old source snapshots")
+	_expect(_contains_content(compacted, "Why did you stop?") and _contains_content(compacted, "Fresh editor context"), "the current turn and its editor context must remain exact")
+
+
+func _test_repeated_summary_and_input_limit() -> void:
+	var messages := [
+		{"role": "system", "content": "system"},
+		{"role": "user", "content": "Build a bridge " + "x".repeat(12000)},
+		{"role": "assistant", "content": "Unfinished. " + "y".repeat(12000) + "\nStopped: context-window pressure"},
+		{"role": "user", "content": "Continue"},
+	]
+	var first := ContextBudget.prepare(messages, _tools(), 4096)
+	_expect(first.get("success", false) and _contains_content(first.get("messages", []), "Stopped: context-window pressure"), "long report summarization must retain terminal stop qualifications")
+	var summarized: Array = first.get("messages", [])
+	if summarized.size() >= 4:
+		summarized[-1]["content"] = "z".repeat(9000)
+		summarized.append({"role": "assistant", "content": "Still incomplete"})
+		summarized.append({"role": "user", "content": "Continue again"})
+		var second := ContextBudget.prepare(summarized, _tools(), 4096)
+		_expect(second.get("success", false) and _content_count(second.get("messages", []), ContextBudget.COMPACTION_NOTICE) == 1, "repeated compaction must retain one notice and bounded completed summaries")
+	var limited := ContextBudget.prepare([{"role": "system", "content": "system"}, {"role": "user", "content": "current"}], _tools(), 1050000, true, 8192, {"max_input_tokens": 922000})
+	_expect(limited.get("success", false) and limited.get("input_budget") == 913808, "a separate verified input limit must be honored independently of total context and output capacity")
+	var native := ContextBudget.prepare([{"role": "system", "content": "system"}, {"role": "user", "content": "current"}], _tools(), 1050000, true, 0, {}, {"context_input_limit": 922000})
+	_expect(native["input_budget"] == limited["input_budget"] and native["final_reserve"] == limited["final_reserve"], "comparable Cloud/native requests must use the same output and future-result reserves")
+
+
+func _test_message_bound_without_token_pressure() -> void:
+	var messages := [{"role": "system", "content": "system"}]
+	for index in 260:
+		messages.append({"role": "user", "content": "old request %d" % index})
+		messages.append({"role": "assistant", "content": "old report %d" % index})
+	messages.append({"role": "user", "content": "current"})
+	var result := ContextBudget.prepare(messages, _tools(), 1050000, true, 8192)
+	_expect(result.get("success", false) and result.get("compacted", false) and result["messages"].size() <= 512, "larger model context must not expose Cloud's independent wire-message bound as a late HTTP rejection")
+	_expect(_contains_content(result["messages"], "old report 259") and _contains_content(result["messages"], "current"), "message-count compaction keeps the newest completed work and current request")
+
+
+func _test_hosted_projection_and_private_reserve() -> void:
+	var arguments := JSON.stringify({"filepath": "res://" + "p".repeat(20000) + ".gd"})
+	var call := {"id": "projected_call", "type": "function", "function": {"name": "read_file", "arguments": arguments}}
+	var items := [{"id": "rs", "type": "reasoning", "summary": [], "encrypted_content": "opaque".repeat(1000)}, {"id": "fc", "type": "function_call", "call_id": "projected_call", "name": "read_file", "arguments": arguments}]
+	var messages := [{"role": "user", "content": "Inspect"}, {"role": "assistant", "content": "", "tool_calls": [call], "reasoning_content": JSON.stringify({"items": items})}, {"role": "tool", "tool_call_id": "projected_call", "content": "bounded result"}]
+	var original := messages.duplicate(true)
+	var projected := ContextBudget.estimate_tokens(messages, _tools(), true, true, {"opaque_reasoning_bytes": true, "projection": "responses-v1"})
+	var legacy := ContextBudget.estimate_tokens(messages, _tools(), true, true, {"opaque_reasoning_bytes": true})
+	_expect(projected < legacy and projected >= 6000, "validated Responses projection counts calls once while preserving full opaque byte pressure")
+	_expect(messages == original, "request estimation must never modify canonical private continuation")
+	messages[1]["tool_calls"][0]["function"]["arguments"] = "{}"
+	var invalid := ContextBudget._hosted_responses_projection(messages, _tools(), {})
+	_expect(not invalid.get("success", false), "mismatched private call arguments cannot enter the projection")
 
 
 func _tools() -> Array:

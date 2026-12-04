@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-02
+Last updated: 2026-12-03
 
 ## Purpose
 
@@ -55,6 +55,77 @@ non-executable binary-free entries, and its extracted addon initialized cleanly.
 The smoke ZIP is not the final four-platform release asset set. Temporary projects,
 ZIPs and runners are removed after verification. Hosted compact finalization remains
 **24562/24576**, with the 64k continuation intact.
+
+## Unreleased: Cloud/BYOK context and workflow parity
+
+Owner selected full documented model capacity after a hosted image/coin task
+stopped after six reads and the next request lost the entire original task. Cloud
+had enforced a 64k service cap while direct Foundry limits were unavailable. The
+plugin now recognizes exact documented Foundry model limits, negotiates full
+Cloud total/input/output capacities, normalizes input-based pricing tiers and
+uses protocol-aware Responses estimation with opaque-byte protection.
+
+Complete-turn compaction retains a bounded historical request/report pair rather
+than erasing the last goal and stop explanation. It also enforces the 512-message
+wire envelope independently of token pressure. Broad saved reads expose 32 KiB
+model views with explicit packed-array omissions and exact single-line recovery;
+original source/hash/review evidence remains intact. No-tools finalization uses a
+compact primary prompt and preserves the rejected continuation's actual budget.
+Cloud admission reason/wait handling preserves verified prior usage and never
+assumes an accepted/unknown request was free. Managed profile changes require a
+catalog refresh, with automatic operator-owned readiness.
+
+The companion API source prepares new immutable full-context profiles, separate
+input limits, bounded context tiers, physical-capacity billing reservations,
+reported-usage bounds, settled terminal charges and compatible catalog views.
+Older bound profiles keep their existing accounting. Private continuation is
+streamed in bounded ordered deltas and never persisted. See
+[parity contract](docs/CLOUD_PARITY.md) and the companion capacity/pricing evidence.
+Source/editor/protocol verification uses synthetic models and actual Godot/
+PostgreSQL behavior; live model quality, near-capacity calls and coordinated
+publication/deployment remain acceptance work.
+
+## Unreleased: opt-in plugin analytics and Cloud admin reporting
+
+`analytics_summary.gd` defines a closed 4 KiB metadata-only v1 contract;
+`analytics_service.gd` owns profile-scoped consent, random UUID4 identity, bounded
+local daily aggregation, cross-editor locks/revision checks and fixed-origin HTTP.
+`analytics_panel.gd` supplies the System Settings disclosure, Enable/Not now/Disable
+controls and read-only exact preview. The plugin owns one service and injects it
+into the dock/Settings. This user-owned background service is independent of model
+schemas, account authorization, Plan/Work and edit grants. It never authorizes a tool.
+
+Controller-minted coarse signals distinguish accepted user turns from provider
+follow-ups, normal endings from safe finalization/Stop/failure, and verified edit
+applications from preparation/no-op/later saving. Only eligible explicit recovery
+and successfully observed model-requested Blender operations are counted. No generic
+controller/tool dictionaries, raw evidence or historical context enter analytics.
+
+Consent is off/missing/malformed by default and binds the reporting schema version.
+Material schema changes require a new version and fresh consent. Identity appears
+only after an explicit
+choice, outside `res://`, and is discarded with pending reports on Disable. Fresh
+disk revisions prevent another editor/stale callback from resurrecting reports.
+The queue holds at most seven completed days/32 KiB; reports are immutable, counters
+saturate at 10,000, requests refuse redirects and use a 10-second/1 KiB response bound,
+and at most three attempts occur per UTC day. Failures never block project work.
+Clock rollback cannot reopen sealed days. Already-sent bytes cannot be recalled.
+
+Companion Cloud source adds strict account-independent ingestion, purpose-separated
+identifier hashing, bounded quotas/idempotency, migration `0012_plugin_analytics`,
+30-day linked-detail expiry, global 12-month rollups/precomputed weekly overlap,
+daily public GitHub ZIP snapshots and audited manual Store observations. Admin
+`/admin/analytics` reuses existing authority, templates and Cloud operational records.
+Version/platform detail lasts 30 days. Self-reported installations, accounts and
+download events are distinct populations; technical completion is not satisfaction.
+Cloud rollout/ingress acceptance and a new plugin release are required for delivery.
+
+Permanent normal-editor acceptance covers consent, restart and concurrent separate
+editors, real controller script application/Revert, Plan/Work/follow-ups/Stop/error,
+native localhost HTTP, malformed acknowledgements, redirect denial, queue/clock
+bounds and narrow five-locale UI. Tests suppress analytics by default with
+`ORCA_DISABLE_ANALYTICS=1`, using disposable editor configuration/data/cache for
+explicit analytics fixtures. See `docs/ANALYTICS.md` and `tests/README.md`.
 
 ## Unreleased: unified project Auto apply
 
@@ -148,6 +219,30 @@ preservation, cancellation/revocation/checkpoint conflicts and historical recove
 The journal component covers strict sanitation, count/byte bounds, immutable native
 hash binding and stale-save retention. These are synthetic-model/real-Godot fixtures;
 real-model owner-task and Windows/macOS interactive acceptance remain separate.
+
+## Unreleased: remove linked instances from an open level
+
+Work-mode `propose_scene_changes/remove_node` accepts an exact `node_path` or
+1–16 distinct `node_paths` for sibling level-owned Node2D placements of one prefab.
+`editor_instance_removal.gd` binds the open scene, parent, subtree identities,
+sibling indices, live native snapshot, source hashes and Undo revision. It focuses
+an existing scene from another tab, supports placements not yet on disk, and
+detaches the group in a single native action; Undo restores the same objects,
+order and prefab ownership. Neither the saved projection nor history grants
+authority. No host pack/load, prefab edits, automatic save or game launch occurs
+in this operation. Manual save evidence requires a matching editor receipt and
+absent target paths. Existing Work review/project grant and Plan denial apply.
+Inherited hosts, prefab internals, additional level-owned descendants and
+external persistent signal wiring are outside this operation. Closed-level
+leaf deletion retains its original contract. The tool does not analyze dynamic
+gameplay references. Cloud needs authenticated turn-fixed `instance_removal`
+and `scene_instances`; older catalogs omit `node_paths` and deny live removal.
+
+`cloud_context_editor_test.gd` exercises the five-coin follow-up on both managed
+and direct provider fixtures with real Godot scenes, a renamed unsaved placement,
+unrelated edits, a stale review, script view/background scene, grouped Undo/Redo
+and a public save. Hosted deployment, plugin delivery and paid-model acceptance
+are separate from this local milestone.
 
 ## Unreleased: scene-instance placement without tab chores
 
@@ -347,18 +442,17 @@ synthetic model replies and real Godot execution. The locally available Ollama
 profile did not pass the project-free tool-call probe; no live-model project
 acceptance is inferred from those editor tests.
 
-## Next release: Cloud failure guidance hardening
+## Cloud failure guidance hardening
 
 Owner-selected on 2026-11-27 after sequential conversations stopped with generic
-Cloud busy/rate guidance. A compatible Cloud request-budget adjustment was activated
-for current 1.10.0 clients; it does not require a plugin hotfix. The plugin still
-maps every HTTP 429 to one generic message and does not display its captured
-`Retry-After`. For the next release, preserve validated Cloud reason codes, show
-bounded wait/cooldown state, retain strict-allowlist failure correlation and keep
-recovery checkpoints. Test account/global capacity, rate exhaustion, Free-capacity
-errors, initial/tool-continuation failures, cancellation and session boundaries.
-Never automatically replay accepted/ambiguous inference requests or completed
-actions. These UI/diagnostic changes are planned, not implemented in 1.10.0.
+Cloud busy/rate guidance. The compatible 60/minute backend adjustment was activated
+for 1.10.0. The unreleased parity work now preserves exact rate/concurrency/Free
+reason codes and bounded integer waits, omits unsafe provider text, and distinguishes
+verified pre-admission rejection from accepted/unknown failures. Previously settled
+usage remains complete after verified rejection. Existing checkpoints and explicit
+user follow-up remain non-replaying. Strict-allowlist support-report correlation
+and a dedicated persistent countdown UI remain future work; the published 1.10.0
+still has its original generic error presentation.
 
 ## 1.10.0: Dedicated Qwen and native Anthropic providers
 
@@ -1684,9 +1778,9 @@ Before each initial/follow-up provider call, the controller captures the configu
 
 Plan exposes `request_work_mode` only when normal Agent tools are available. The request contains one bounded user-facing reason, may suspend at most once per turn, and must be the only call in its provider batch. An exact approved decision changes the active mode and UI immediately. The primary system prompt is regenerated for Work and the exact tool result records approval without inserting a system message inside the active protocol turn; Orca then issues a new provider request with Work schemas. Rejection continues in Plan without exposing another escalation request; Stop cancels the pending decision and leaves the mode unchanged. Pending decisions and reasons are never persisted.
 
-Before each provider request, `context_budget.gd` resolves the request-scoped model's known context window, preferring the provider-reported model identity during a tool continuation, and estimates the serialized messages and tool schemas conservatively from UTF-8 bytes plus structural overhead. It reserves bounded capacity for a final answer and, while tools are exposed, for a later tool result. If necessary it replaces the oldest contiguous completed turns with one system notice. Historical tool rounds are removable only when the assistant call, every matching tool result, and the terminal assistant response are complete. The active user turn, provider reasoning continuation, temporary editor/task context, and runtime observation remain protected. Unknown custom-model limits continue without speculative blocking. After complete tool protocol, a full-tools budget failure attempts one controller-owned no-tools finalization, including same-turn process cleanup; if the finalization request also cannot fit, no transport occurs and the turn becomes a deterministic sanitized local checkpoint.
+Before each provider request, `context_budget.gd` resolves the request-scoped model's known context window and separate input limit, preferring the provider-reported model identity during a tool continuation. It estimates validated wire representations conservatively from UTF-8 bytes, opaque encrypted bytes and structural overhead, with common bounded output/future-tool reserves. Token or 512-message pressure replaces the oldest contiguous completed turns with one system notice and a bounded historical user-request/assistant-report pair for the most recently removed turn. Historical groups are removable only when every call/result and terminal assistant response is complete. The active turn, private continuation and current editor/task/runtime context remain protected. Unknown custom-model limits continue without speculative blocking. A full-tools failure attempts one compact-prompt no-tools finalization, including owned-process cleanup and the original failed budget qualification; if that also cannot fit, no transport occurs and a deterministic sanitized local checkpoint is retained.
 
-Compaction changes only model continuation history. The visible session transcript remains intact, while later session snapshots naturally persist only retained user/assistant continuation. The internal compaction notice and request-scoped system messages are not persisted.
+Compaction changes only model continuation history. The visible transcript follows its existing retention, while session snapshots persist retained plain user/assistant messages, including bounded historical goal/report summaries. Those summaries preserve original text qualifications but provide no fresh evidence, executable tool protocol, native transaction, hash authority or edit grant. The internal notice and request-scoped system messages are not persisted.
 
 ### Streaming Lifecycle
 
@@ -2622,6 +2716,60 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-03: Cloud context and editor workflow parity
+
+- Completed the local full-capacity catalog/budget/pricing integration and bounded
+  goal/report compaction after reproducing the owner's hosted coin interruption.
+  Packed reads retain exact source/hash evidence with explicit bounded model views
+  and exact single-line recovery. No-tools finalization preserves the original
+  failed budget and uses a concise summary-only prompt.
+- The normal-editor parity fixture passes on Godot 4.7.2 headless and Linux X11:
+  equal direct Foundry/Cloud project schemas, real image/native packed tiles, five
+  linked scripted/animated/resource-bearing coins, durable disk checkpoints,
+  Undo/Redo, public saving and a real source-bound startup run. Legacy 64k
+  interruption/follow-up/restoration preserves the goal and actual stop reason
+  without recreating tool protocol, live references or edit authority.
+- Managed settings passes five-language narrow 1x/1.5x/2x metadata layouts in both
+  backends. Project Auto apply, real dock Auto apply and three-process localization
+  editor regressions pass headlessly. Relevant controller/API/context/account/
+  protocol/provider/session/UI components and actual-workspace isolated editor
+  initialization pass. Hosted compact finalization is 23711/24576 with the full
+  root guide and complete scene data; full 64k continuation remains available.
+- Companion Cloud checks passed 76 broader accounting/config/inference/Console
+  cases without skips, then 43 focused final pricing/protocol/recovery cases after
+  review tightened tier-cost completeness and authoritative settled-cost reporting.
+  Ruff/format/mypy pass. Live model quality, actual near-capacity billing/deployment
+  acceptance, operator profile publication and production delivery remain separate.
+
+### 2026-12-02 — Opt-in plugin analytics and Cloud admin reporting (unreleased)
+
+- Added explicit off-by-default profile consent, random post-consent UUID4 identity,
+  inspectable metadata-only daily summaries, fixed account-independent HTTPS and
+  bounded queue/attempts. Atomic local state, native-number normalization, source
+  leases and callback generations enforce restart/concurrent-editor revocation.
+- Controller hooks separate accepted turns from model continuations, terminal
+  outcomes and confirmed script/text/scene/settings applications from proposals or
+  later saving. Explicit recovery and bounded Blender operations retain their own
+  permission contracts. Support/history/model schemas receive no analytics identity.
+- Companion Cloud adds migration `0012_plugin_analytics`, strict account-independent ingestion
+  with no credentials/project content, independent quotas/idempotency, 30-day detail
+  expiry, global 12-month rollups, daily ZIP metadata jobs and audited Store entry.
+  Existing administrator authority protects the aggregate Analytics page.
+- Godot 4.7.2 actual-workspace isolated headless initialization and controller,
+  Settings/chat/support/hosted-default components pass. The new normal-editor case
+  passes headlessly and Linux X11/OpenGL, including restart, an actual concurrent
+  second editor and three localhost HTTP cases. Project Auto apply/editor-save
+  regression passes with added transaction-counting assertions. Catalog checks (3)
+  and strict runner checks (8) pass. Hosted budgets remain **24547/24576** compact
+  finalization and **34797/55296** 64k continuation.
+- Cloud's selected PostgreSQL analytics/download/migration/admin/recovery run passes
+  **68 cases without skips**, including social-migration rollback compatibility and
+  calendar-spacing checks that preserve missing reports as gaps.
+  Native Chrome passes eight desktop/mobile layouts,
+  filters and keyboard Store forms with JavaScript enabled/disabled. Production
+  deployment/ingress/backup acceptance, Windows/macOS and a plugin release remain
+  delivery work; public metadata stays 1.10.0.
 
 ### 2026-12-02 — Unified project Auto apply and guarded editor saving (unreleased)
 

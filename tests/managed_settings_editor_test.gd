@@ -7,6 +7,7 @@ const Cloud = preload("res://addons/orca/scripts/providers/orca_cloud_provider.g
 const Config = preload("res://addons/orca/scripts/config.gd")
 const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
+const Locale = preload("res://addons/orca/scripts/localization.gd")
 var failures := 0
 
 class FixtureAccount:
@@ -40,6 +41,11 @@ func _run() -> void:
 	var data := []
 	for allowed in [true, false]:
 		data.append({"id": "managed-ready-fixture" if allowed else "managed-locked-fixture", "name": "Managed model", "context_window": 32768, "max_output_tokens": 8192, "effort": {"supported_levels": ["high"], "default_level": "high"}, "orca": {"protocol": "chat_completions", "tools": true, "continuation_style": "standard", "capability_version": "fixture-v1", "availability": "available", "recommendation": "recommended", "access": {"allowed": allowed}, "agent": {"status": "operator_verified", "capability_version": "fixture-v1", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": false}}})
+	for item in data:
+		item["context_window"] = 1050000
+		item["max_output_tokens"] = 128000
+		item["orca"]["context_budget"]["max_input_tokens"] = 922000
+		item["pricing"] = {"currency": "USD", "units_per_currency": 1000000, "input_units_per_million": 4000000, "output_units_per_million": 20000000, "cached_units_per_million": 200000, "context_tiers": [{"context_threshold": 272000, "input_units_per_million": 8000000, "output_units_per_million": 30000000, "cached_units_per_million": 400000}]}
 	account.models = Cloud.normalize_catalog({"data": data})
 	root.add_child(account)
 	var view := Settings.new()
@@ -53,6 +59,20 @@ func _run() -> void:
 	check(Config.get_reasoning_effort() == "default" and Config.get_api_key("orca_cloud").is_empty(), "managed defaults override stale effort and never save account credentials")
 	_check_managed_controls_hidden(view, "sign-in")
 	check(not view.effort_selector.visible and not view.effort_label.visible, "managed models have no reasoning configuration")
+	check(view.metadata_label.text.contains("1.05M") and view.metadata_label.text.contains("922k") and view.metadata_label.text.contains("8.00"), "managed settings disclose full total/input capacity and long-context rates")
+	var original_locale := Locale.language()
+	var font_size := view.metadata_label.get_theme_font_size("font_size")
+	for locale in Locale.LOCALES:
+		Locale.select_language(locale)
+		for scale in [1.0, 1.5, 2.0]:
+			view.metadata_label.add_theme_font_size_override("font_size", roundi(font_size * scale))
+			for width in [220, 300]:
+				view.metadata_label.size.x = width - 40
+				await process_frame
+				await process_frame
+				check(view.metadata_label.get_combined_minimum_size().x <= width, "long-context metadata fits narrow translated layouts")
+	Locale.select_language(original_locale)
+	view.metadata_label.remove_theme_font_size_override("font_size")
 	check(view.model_selector.is_item_disabled(1) and not view.model_selector.is_item_disabled(0), "model choices follow account entitlement")
 	view._on_agent_probe_pressed()
 	check(not view._agent_probe.is_running(), "hidden managed probe cannot be started")

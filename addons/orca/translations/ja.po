@@ -456,6 +456,33 @@ msgstr "支援の案内を閉じる"
 msgid "Leave a review"
 msgstr "レビューを書く"
 
+msgid "Help improve Orca"
+msgstr "Orca の改善に協力"
+
+msgid "Enable sharing"
+msgstr "共有を有効にする"
+
+msgid "Disable sharing"
+msgstr "共有を無効にする"
+
+msgid "View report"
+msgstr "レポートを見る"
+
+msgid "Usage report preview"
+msgstr "使用状況レポートのプレビュー"
+
+msgid "Usage sharing is on."
+msgstr "使用状況の共有は有効です。"
+
+msgid "Usage sharing is off."
+msgstr "使用状況の共有は無効です。"
+
+msgid "Could not save the sharing preference. Try again when the other editor finishes."
+msgstr "共有設定を保存できませんでした。別のエディターの処理が終わってから再試行してください。"
+
+msgid "Share basic usage counts and error categories to help improve Orca. Reports include a random installation identifier, Orca/Godot versions and platform. They exclude conversations, code, project paths, images, credentials, exact model IDs and raw logs. Sharing is optional and does not require an Orca account. Installation-linked reports expire after 30 days; identifier-free aggregate trends remain for 12 months. The receiving service sees ordinary network metadata. You can inspect reports and disable sharing anytime."
+msgstr "基本的な使用回数とエラー分類を共有して Orca の改善にご協力ください。レポートにはランダムなインストール識別子、Orca/Godot のバージョン、プラットフォームが含まれます。会話、コード、プロジェクトのパス、画像、認証情報、正確なモデル ID、生のログは含まれません。共有は任意で、Orca アカウントは不要です。インストール識別子に関連するレポートは 30 日で期限切れとなり、識別子を含まない集計傾向は 12 か月保存されます。受信サービスには通常のネットワークメタデータが見えます。いつでもレポートを確認し、共有を無効にできます。"
+
 msgid "Not now"
 msgstr "今はしない"
 
@@ -938,6 +965,18 @@ msgstr "%s — サブスクリプションが必要"
 
 msgid "No matching models."
 msgstr "一致するモデルはありません。"
+
+msgid "Maximum input: %s"
+msgstr "最大入力: %s"
+
+msgid "Above %s input tokens: input $%.2f/M, cached $%.2f/M, output $%.2f/M"
+msgstr "%s 入力トークン超: 入力 $%.2f/M、キャッシュ $%.2f/M、出力 $%.2f/M"
+
+msgid "\nThe model received a bounded source view with explicit omissions. Expand for the saved source evidence."
+msgstr "\nモデルには省略箇所を明示した制限付きソースが渡されました。展開すると保存済みソースを確認できます。"
+
+msgid "\n\nTool continuation stopped locally: estimate %d tokens exceeded safe input %d of %d. Reserved output: %d; future tool result: %d. The latest provider usage is a separate measurement."
+msgstr "\n\nツールの続行をローカルで停止しました。推定 %d トークンが安全な入力予算 %d（総容量 %d）を超えました。出力予約: %d、次のツール結果: %d。プロバイダーの最新利用量は別の測定値です。"
 
 msgid "Context: %s"
 msgstr "コンテキスト：%s"
@@ -2783,6 +2822,12 @@ msgstr "Blender のライブ操作の自動適用を許可"
 
 msgid "Authorize Scene Instance"
 msgstr "シーンインスタンスを許可"
+
+msgid "Remove Linked Instances"
+msgstr "リンクされたインスタンスを削除"
+
+msgid "Target  %s\nScene   %s\nRemove:\n%s\n\nOne Undo restores all listed placements."
+msgstr "対象  %s\nシーン  %s\n削除するインスタンス:\n%s\n\n一度の取り消しで一覧のすべての配置を復元できます。"
 
 msgid "Add Scene Instance"
 msgstr "シーンインスタンスを追加"

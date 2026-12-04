@@ -19,6 +19,8 @@ func _run() -> void:
 	var messages := [{"role": "system", "content": primary}, {"role": "system", "content": wrapped}, {"role": "user", "content": "hi"}]
 	var result := Budget.prepare(messages, tools, 32768, false, 8192)
 	print("Hosted production-request sizes: prompt=%d guidance=%d schemas=%d estimate=%d input_budget=%d" % [primary.to_utf8_buffer().size(), wrapped.to_utf8_buffer().size(), JSON.stringify(tools).to_utf8_buffer().size(), result["estimated_tokens"], result["input_budget"]])
+	controller._loop_final_request = true
+	var final_primary := controller._get_system_prompt()
 	controller.free()
 	if not result.get("success", false):
 		push_error("A fresh hosted greeting must fit with real instructions and Work tools")
@@ -49,10 +51,13 @@ func _run() -> void:
 	followup.append({"role": "assistant", "content": "", "tool_calls": [{"id": "live_scene", "type": "function", "function": {"name": "inspect_editor_scene", "arguments": "{\"scope\":\"scene\"}"}}]})
 	followup.append({"role": "tool", "tool_call_id": "live_scene", "content": pretty})
 	var pretty_budget := Budget.prepare(followup, tools, 32768, false, 8192)
-	var pretty_final_budget := Budget.prepare(followup, [], 32768, false, 8192)
+	var final_followup := followup.duplicate(true)
+	final_followup[0]["content"] = final_primary
+	var pretty_final_budget := Budget.prepare(final_followup, [], 32768, false, 8192)
 	followup[-1]["content"] = compact
 	var compact_budget := Budget.prepare(followup, tools, 32768, false, 8192)
-	var compact_final_budget := Budget.prepare(followup, [], 32768, false, 8192)
+	final_followup[-1]["content"] = compact
+	var compact_final_budget := Budget.prepare(final_followup, [], 32768, false, 8192)
 	var current_budget := Budget.prepare(followup, tools, 65536, false, 8192)
 	print("Hosted scene follow-up: readable=%d compact=%d tokens; input_budget=%d" % [pretty_budget["estimated_tokens"], compact_budget["estimated_tokens"], compact_budget["input_budget"]])
 	print("Hosted scene finalization: compact=%d/%d; 64k continuation=%d/%d" % [compact_final_budget["estimated_tokens"], compact_final_budget["input_budget"], current_budget["estimated_tokens"], current_budget["input_budget"]])

@@ -6,6 +6,18 @@ All notable changes to Orca are documented in this file.
 
 ### Added
 
+- Remove up to 16 named sibling placements of one linked 2D scene from an open level in one Godot Undo action, even from the script editor. Earlier unsaved edits remain intact. Managed support requires the matching Cloud catalog and plugin update.
+
+- Full-context Cloud catalog negotiation, separate verified input ceilings,
+  documented direct Foundry model limits and input-based hosted pricing tiers.
+  Matching Cloud profiles/accounting require backend rollout and publication.
+
+- Explicit off-by-default usage sharing with a random editor-profile identifier,
+  inspectable metadata-only daily summaries, bounded queue/transport and cross-editor
+  revocation. Linked Cloud reports expire after 30 days; identifier-free trends last
+  12 months. Companion Cloud source provides admin-only analytics and download
+  observations; deployment and plugin release are required.
+
 - Unified versioned project Auto apply for supported Godot scripts/text, scene and resource references, Input Map, main-scene and project-settings edits, including exact-source non-`@tool` preparation. Existing script-only grants use an explicit upgrade through the same control.
 - Compact automatic structured results with Details and Undo/Revert, guarded saving of eligible initially clean editor scenes, source-bound startup receipts and durable project-edit recovery checkpoints. Earlier unsaved work stays intact.
 - Linked native 2D scene-instance placement with ordinary animation/collision/image/WAV resources and non-`@tool` scripts, optional reviewed local position, text-preserving closed-level insertion and native Undo in open levels with earlier unsaved edits preserved. Orca handles focus of an already-open target tab.
@@ -18,6 +30,16 @@ All notable changes to Orca are documented in this file.
 - Matching additive Cloud schemas/capability gates, localized UI and component/editor regressions. Backend rollout/catalog refresh remains required.
 
 ### Fixed
+
+- Context compaction preserves a bounded historical goal/report and stop
+  explanation instead of losing the task before a follow-up. Complete active
+  tool-call/result groups remain intact and historical tool authority is not replayed.
+- Broad source reads explicitly bound packed scene data while retaining exact
+  saved-file hashes and single-line source recovery. Responses budgets count
+  validated visible items once and preserve opaque state pressure.
+- Cloud rate/concurrency/Free-capacity failures show their exact reason and bounded
+  wait; verified admission rejection preserves already-settled usage. Context
+  interruptions retain their actual failed estimate separately from provider usage.
 
 - Supported Input Map and integer project-setting arguments now normalize finite, integral JSON numbers to native integers without accepting booleans, strings or fractional/out-of-range values.
 - Save-related startup blocking displays Waiting for save while preserving the canonical blocked state and untested qualification.

@@ -385,7 +385,7 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 			_cloud_metadata["request_id"] = receipt
 		if _cloud_uuid(binding):
 			_cloud_metadata["turn_binding"] = binding
-		_cloud_metadata["retry_after"] = clampi(int(_get_header(response_headers, "retry-after")), 0, 3600)
+		_cloud_metadata["retry_after"] = _bounded_retry_after(_get_header(response_headers, "retry-after"))
 		if response_code == HTTPClient.RESPONSE_OK and (not _cloud_uuid(receipt) or not _cloud_uuid(binding)):
 			_fail_request(request_id, "Orca Cloud returned invalid request ownership metadata.", "malformed_response", false)
 			return
@@ -1075,6 +1075,8 @@ func _fail_request(request_id: int, message: String, category: String, retryable
 	if _configured_provider == "orca_cloud":
 		error.merge(_cloud_error, true)
 		error["cloud_receipt"] = _cloud_metadata.duplicate(true)
+		if _cloud_error.get("known_pre_submission", false):
+			_request_may_have_usage = false
 		if _response_code == 401 and account_service != null:
 			account_service.call_deferred("invalidate_access", str(_request_config_snapshot.get("hosted_identity", "")))
 		_cancel_cloud_operation()
@@ -1130,20 +1132,41 @@ func _normalized_cloud_error(raw) -> Dictionary:
 		"request_cancelled": "The hosted request was cancelled. It may still have incurred usage.",
 		"request_exists": "This hosted operation already exists. It was not replayed.",
 		"idempotency_conflict": "The hosted request key conflicts with an existing operation. It was not replayed.",
-		"profile_changed": "The hosted capability changed. Refresh Models and retest compatibility.",
-		"rate_limited": "Orca Cloud is busy or rate-limited. Wait before starting another request.",
+		"profile_changed": "The hosted model configuration changed. Refresh Models and send a new request; completed work was preserved.",
+		"rate_limited": "Orca Cloud's account request budget was reached. Your completed work is preserved.",
+		"concurrency_limited": "Orca Cloud has no free inference slot for this request. Your completed work is preserved.",
+		"free_budget_exhausted": "Free inference capacity is temporarily paused. Your completed work and balance are preserved.",
+		"free_budget_unavailable": "Free inference capacity could not be verified. Your completed work and balance are preserved.",
+		"capacity_limited": "Orca Cloud could not admit this request right now. Your completed work is preserved.",
+		"model_unavailable": "This hosted model is unavailable. Refresh Models and choose an available model.",
+		"invalid_request": "Orca Cloud rejected the request contract or context budget. Completed work was preserved; refresh Models before continuing.",
 		"cloud_request_failed": "Orca Cloud could not complete this request. Check your account and backend connection; completed work has been preserved."
 	}
 	var code := str(raw.get("code", "")) if typeof(raw) == TYPE_DICTIONARY else ""
 	if _response_code == 401:
 		code = "invalid_credentials"
-	elif _response_code == 429:
-		code = "rate_limited"
+	elif _response_code == 429 and code not in ["rate_limited", "concurrency_limited", "free_budget_exhausted"]:
+		code = "capacity_limited"
 	if not messages.has(code):
 		code = "cloud_request_failed"
 	if typeof(raw) == TYPE_DICTIONARY and _cloud_uuid(str(raw.get("request_id", ""))):
 		_cloud_metadata["request_id"] = raw["request_id"]
-	return {"code": code, "message": messages[code], "retryable": false}
+	var safe_statuses := {"rate_limited": 429, "concurrency_limited": 429, "free_budget_exhausted": 429, "free_budget_unavailable": 503, "insufficient_credits": 402, "model_access_required": 403, "model_unavailable": 404, "profile_changed": 409, "invalid_request": 422}
+	var safe_pre_submission: bool = safe_statuses.has(code) and _response_code == safe_statuses[code]
+	var wait := int(_cloud_metadata.get("retry_after", 0))
+	var message: String = messages[code]
+	if wait > 0:
+		message += "\n\nWait %d second(s), then send a follow-up to continue after re-inspection." % wait
+	return {"code": code, "message": message, "retryable": safe_pre_submission and code in ["rate_limited", "concurrency_limited", "free_budget_exhausted", "free_budget_unavailable"], "retry_after": wait, "known_pre_submission": safe_pre_submission}
+
+
+static func _bounded_retry_after(value: String) -> int:
+	var text := value.strip_edges()
+	if text.is_empty() or text.length() > 4: return 0
+	for character in text:
+		if character < "0" or character > "9": return 0
+	var seconds := text.to_int()
+	return seconds if seconds <= 3600 else 0
 
 
 func _cancel_cloud_operation() -> void:

@@ -120,6 +120,12 @@ Orca complements source control, code review, backups, and project testing; it d
 
 Prompts, attached images, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. Project conversation history, including submitted images and script references, is stored locally as plaintext JSON. BYOK keys are saved in Godot Editor Settings; Orca Cloud refresh credentials use the OS credential vault, while access tokens stay in memory. Review [Security](SECURITY.md) for storage and endpoint details.
 
+Unreleased optional **Help improve Orca** sharing starts off and requires an explicit
+choice in System Settings. Inspectable daily metadata summaries use a random
+editor-profile identifier, independently of Cloud accounts, and exclude conversation,
+code, paths and raw logs. Linked reports expire after 30 days; identifier-free trends
+remain for 12 months. See [exact fields, controls and retention](docs/ANALYTICS.md).
+
 ## Documentation
 
 - [Provider setup and add-on guide](addons/orca/README.md)

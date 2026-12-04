@@ -98,7 +98,7 @@ class EditorTestRunnerTest(unittest.TestCase):
                     self.assertNotIn("--script", command)
                     for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME"):
                         self.assertTrue(Path(env[key]).is_relative_to(project.parent))
-                    for key in ("ORCA_DISABLE_ACCOUNT_RESTORE", "ORCA_DISABLE_UPDATE_CHECKS", "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS"):
+                    for key in ("ORCA_DISABLE_ACCOUNT_RESTORE", "ORCA_DISABLE_UPDATE_CHECKS", "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS", "ORCA_DISABLE_ANALYTICS"):
                         self.assertEqual(env[key], "1")
                     if "--import" in command:
                         self.assertNotIn("[editor_plugins]", settings)

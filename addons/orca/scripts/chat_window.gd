@@ -118,6 +118,7 @@ var account_service
 var mcp_service
 var blender_service
 var update_service
+var analytics_service
 var update_notice
 var game_process_service
 var model_catalog_service
@@ -278,6 +279,10 @@ func _ready() -> void:
 
 	agent_controller = AgentController.new()
 	add_child(agent_controller)
+	if analytics_service != null:
+		agent_controller.usage_turn_accepted.connect(analytics_service.accept_turn)
+		agent_controller.usage_turn_finished.connect(analytics_service.finish_turn)
+		agent_controller.usage_operation.connect(analytics_service.operation)
 	if account_service == null:
 		account_service = preload("res://addons/orca/scripts/account_service.gd").new()
 		add_child(account_service)
@@ -334,6 +339,7 @@ func _ready() -> void:
 	settings_view.blender_work_allowed = func(): return _session_resumable and agent_controller.get_mode() == 1 and not agent_controller.is_busy()
 	settings_view.blender_setup_message = agent_controller.blender_setup_message
 	settings_view.update_service = update_service
+	settings_view.analytics_service = analytics_service
 	settings_view.hide()
 	add_child(settings_view)
 	settings_view.extensions_view.blender_panel.preview_attachment_requested.connect(_attach_blender_preview)
@@ -1548,6 +1554,8 @@ func _proposal_summary(proposal: Dictionary) -> String:
 				return ("Set property: %s - %s.%s" % [target, str(root.get("node_path", "")), str(root.get("property_name", ""))]).left(512)
 			"rename_node":
 				return ("Rename node: %s - %s to %s" % [target, str(root.get("old_path", "")), str(root.get("new_name", ""))]).left(512)
+			"remove_scene_instances":
+				return ("Remove linked instances: %s - %s" % [target, ", ".join(root.get("paths", []))]).left(512)
 			"remove_node":
 				return ("Remove node: %s - %s" % [target, str(root.get("removed_node", {}).get("path", ""))]).left(512)
 			"reparent_node":
@@ -2940,6 +2948,9 @@ func _sync_session_usage(summary: Dictionary) -> void:
 	]]
 	if not request_budget.is_empty():
 		tooltip_parts.append(["\n\nLocal request estimate: %d tokens (%s).\nSafe input budget: %d of %d tokens.\nReserved output: %d; future tool result: %d.\nIncludes request instructions, tool schemas/results, image reserves and private continuation when applicable. This estimate is separate from provider-reported usage and billing reservations.", [int(request_budget.get("estimated_tokens", 0)), Localization.source(str(request_budget.get("status", "prepared"))), int(request_budget.get("input_budget", 0)), int(request_budget.get("context_limit", 0)), int(request_budget.get("output_reserve", 0)), int(request_budget.get("tool_reserve", 0))]])
+		var pressure: Dictionary = request_budget.get("context_pressure", {})
+		if not pressure.is_empty():
+			tooltip_parts.append(["\n\nTool continuation stopped locally: estimate %d tokens exceeded safe input %d of %d. Reserved output: %d; future tool result: %d. The latest provider usage is a separate measurement.", [int(pressure.get("estimated_tokens", 0)), int(pressure.get("input_budget", 0)), int(pressure.get("context_limit", 0)), int(pressure.get("output_reserve", 0)), int(pressure.get("tool_reserve", 0))]])
 	Localization.bind_parts(context_label, &"tooltip_text", tooltip_parts)
 	if bool(summary.get("cost_available", false)):
 		Localization.bind(cost_label, &"text", "Cost $%.4f", [float(summary.get("cost_usd", 0.0))])
@@ -2960,7 +2971,7 @@ func _sync_metrics_visibility() -> void:
 
 func _format_token_count(tokens: int) -> String:
 	if tokens >= 1000000:
-		return "%.1fM" % (tokens / 1000000.0)
+		return "%.2fM" % (tokens / 1000000.0)
 	if tokens >= 1000:
 		return "%.1fk" % (tokens / 1000.0)
 	return str(tokens)
