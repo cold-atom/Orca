@@ -54,6 +54,8 @@ func _ready() -> void:
 		var result := Package.read_json(ProjectSettings.globalize_path("res://").path_join(Package.WORKSPACE).path_join("result.json"), 4096)
 		if not result.is_empty():
 			status = "Update installed. Your previous addon is retained for rollback." if result.get("success", false) and not result.get("rolled_back", false) else "The previous addon was restored." if result.get("rolled_back", false) else str(result.get("error", "The previous update stopped."))
+			if result.get("lock_cleanup_failed") == true:
+				status += " Update lock cleanup was incomplete. Inspect .orca-update/lock before retrying."
 
 
 func _exit_tree() -> void:
@@ -315,7 +317,9 @@ func _preparation_failed(result: Dictionary, generation: int) -> Dictionary:
 
 func _release_lock() -> void:
 	if not _lock_root.is_empty():
-		Package.release_lock(_lock_root, _lock_pid)
+		var released := Package.release_lock(_lock_root, _lock_pid)
+		if not released.get("success", false):
+			push_warning(str(released["error"]))
 		_lock_root = ""
 		_lock_pid = 0
 

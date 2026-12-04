@@ -31,6 +31,16 @@ func _run() -> void:
 		quit(1)
 		return
 	var project: String = setup["project"]
+	if setup.get("operation") == "leave-lock":
+		check(Package.acquire_lock(project, OS.get_process_id()).get("success", false), "first process acquired fixture lock")
+		print("Left fixture lock")
+		quit(0 if failures == 0 else 1)
+		return
+	if setup.get("operation") == "lock-cleanup":
+		_lock_cleanup(project, int(setup["live_pid"]))
+		print("Update lock cleanup: " + ("PASS" if failures == 0 else "FAIL"))
+		quit(0 if failures == 0 else 1)
+		return
 	if setup.get("operation") == "inspect-trees":
 		for item in setup["cases"]:
 			var inspected := Package.inspect_tree(item["tree"], item.get("hash", ""))
@@ -156,6 +166,41 @@ func _run() -> void:
 		check(not Package.inspect_tree(project.path_join("addons/orca")).get("success", false), "modified installation refused")
 	print("Update package fixture: " + ("PASS" if failures == 0 else "FAIL"))
 	quit(0 if failures == 0 else 1)
+
+
+func _lock_cleanup(project: String, live_pid: int) -> void:
+	var pid := OS.get_process_id()
+	var acquired := Package.acquire_lock(project, pid)
+	check(acquired.get("success", false), "new process reclaims a recognized dead owner's lock")
+	if not acquired.get("success", false):
+		return
+	var workspace: String = acquired["root"]
+	var lock := workspace.path_join("lock")
+	var owner := lock.path_join("owner.json")
+	var extra := lock.path_join(".unexpected")
+	var original := FileAccess.get_file_as_bytes(owner)
+	check(not Package.release_lock(workspace, live_pid).get("success", false), "different PID cannot release lock")
+	_write(extra, "original data")
+	check(not Package.release_lock(workspace, pid).get("success", false), "release refuses unexpected entries")
+	check(FileAccess.file_exists(owner) and FileAccess.get_file_as_bytes(owner) == original, "release preserves owner alongside unexpected entry")
+	check(FileAccess.get_file_as_string(extra) == "original data", "release preserves unexpected bytes")
+	check("Unexpected entries" in Package.acquire_lock(project, pid).get("error", ""), "retry identifies contaminated lock")
+	DirAccess.remove_absolute(extra)
+	Package.release_lock(workspace, pid)
+	check(not DirAccess.dir_exists_absolute(lock), "clean owner release succeeds")
+	check(Package.acquire_lock(project, live_pid).get("success", false), "acquire lock for live fixture parent")
+	check("already updating" in Package.acquire_lock(project, pid).get("error", ""), "recognize live owner in a separate process")
+	check(Package.release_lock(workspace, live_pid).get("success", false), "release exact fixture parent ownership")
+	DirAccess.make_dir_absolute(lock)
+	check("No owner.json" in Package.acquire_lock(project, pid).get("error", ""), "preserve ownerless directory during possible creation")
+	_write(lock.path_join("owner.json.tmp"), "unfinished")
+	check("Unexpected entries" in Package.acquire_lock(project, pid).get("error", ""), "preserve partial owner write")
+	check(FileAccess.get_file_as_string(lock.path_join("owner.json.tmp")) == "unfinished", "temporary owner bytes unchanged")
+	DirAccess.remove_absolute(lock.path_join("owner.json.tmp"))
+	for invalid in ['{"pid":', '{"pid":0}', '{"pid":1.5}', '{"pid":2147483648}', '{"pid":"1"}', '{"pid":1,"extra":0}']:
+		_write(owner, invalid)
+		check("Could not verify" in Package.acquire_lock(project, pid).get("error", ""), "invalid owner cannot authorize reclaim")
+		check(FileAccess.get_file_as_string(owner) == invalid, "invalid owner bytes unchanged")
 
 
 func _metadata_roundtrip(setup: Dictionary) -> void:

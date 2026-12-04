@@ -93,8 +93,10 @@ static func read_json(path: String, limit: int = MAX_MANIFEST) -> Dictionary:
 		return {}
 	var bytes := file.get_buffer(file.get_length())
 	var text := bytes.get_string_from_utf8()
-	var value = JSON.parse_string(text) if text.to_utf8_buffer() == bytes else null
-	return value if typeof(value) == TYPE_DICTIONARY else {}
+	var parser := JSON.new()
+	if text.to_utf8_buffer() != bytes or parser.parse(text) != OK or typeof(parser.data) != TYPE_DICTIONARY:
+		return {}
+	return parser.data
 
 
 static func write_json(path: String, value: Dictionary) -> bool:
@@ -382,6 +384,36 @@ static func owned_workspace(project: String, create: bool = false) -> Dictionary
 	return {"success": true, "root": root}
 
 
+# Read the legacy {pid} record, including hidden entries in the shape check.
+# JSON numbers parse as floats; whole-Dictionary equality is type-sensitive.
+static func inspect_lock(root: String) -> Dictionary:
+	var lock := root.path_join("lock")
+	if not no_links(lock):
+		return failure("The .orca-update/lock path is a symbolic link. It was preserved.")
+	var directory := DirAccess.open(lock)
+	if directory == null:
+		return failure("Could not inspect .orca-update/lock. Check project folder access.")
+	directory.include_hidden = true
+	if directory.list_dir_begin() != OK:
+		return failure("Could not inspect .orca-update/lock. Check project folder access.")
+	var found := false
+	var entry := directory.get_next()
+	while not entry.is_empty():
+		if found or entry != "owner.json" or directory.current_is_dir() or directory.is_link(entry):
+			directory.list_dir_end()
+			return failure("Unexpected entries in .orca-update/lock were preserved. Inspect the folder before retrying.")
+		found = true
+		entry = directory.get_next()
+	directory.list_dir_end()
+	if not found:
+		return failure("No owner.json found in .orca-update/lock. The incomplete lock was preserved.")
+	var owner := read_json(lock.path_join("owner.json"), 4096)
+	var pid = owner.get("pid")
+	if owner.size() != 1 or typeof(pid) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(pid)) or pid <= 0 or pid > 2147483647 or pid != floorf(pid):
+		return failure("Could not verify .orca-update/lock/owner.json. The lock was preserved.")
+	return {"success": true, "pid": int(pid)}
+
+
 static func acquire_lock(project: String, pid: int) -> Dictionary:
 	var workspace := owned_workspace(project, true)
 	if not workspace.get("success", false):
@@ -391,28 +423,34 @@ static func acquire_lock(project: String, pid: int) -> Dictionary:
 	if not no_links(lock):
 		return failure("Update lock path is a symbolic link.")
 	if DirAccess.dir_exists_absolute(lock):
-		var owner := read_json(lock.path_join("owner.json"), 4096)
-		var directory := DirAccess.open(lock)
-		if directory != null:
-			directory.include_hidden = true
-		if owner.size() != 1 or typeof(owner.get("pid")) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(owner["pid"])) or owner["pid"] <= 0 or owner["pid"] != floorf(owner["pid"]) or directory == null or directory.get_files() != PackedStringArray(["owner.json"]) or not directory.get_directories().is_empty():
-			return failure("Unrecognized update lock contents were preserved.")
+		var owner := inspect_lock(root)
+		if not owner.get("success", false):
+			return owner
 		if process_alive(int(owner["pid"])):
 			return failure("Another editor or installer is already updating this project.")
-		if DirAccess.remove_absolute(lock.path_join("owner.json")) != OK or DirAccess.remove_absolute(lock) != OK:
-			return failure("Could not clear an abandoned update lock.")
+		var released := release_lock(root, owner["pid"])
+		if not released.get("success", false):
+			return released
 	if DirAccess.make_dir_absolute(lock) != OK:
 		return failure("Another editor is preparing an update for this project.")
 	if not write_json(lock.path_join("owner.json"), {"pid": pid}):
-		return failure("Could not record update lock ownership.")
+		# Only our just-created, still-empty directory can be removed this way.
+		# Preserve a partial temp record or any other unexpected entry.
+		DirAccess.remove_absolute(lock)
+		return failure("Could not write .orca-update/lock/owner.json. Check project folder access before retrying.")
 	return workspace
 
 
-static func release_lock(root: String, pid: int) -> void:
+static func release_lock(root: String, pid: int) -> Dictionary:
 	var lock := root.path_join("lock")
-	if no_links(lock) and read_json(lock.path_join("owner.json"), 4096) == {"pid": pid}:
-		DirAccess.remove_absolute(lock.path_join("owner.json"))
-		DirAccess.remove_absolute(lock)
+	var owner := inspect_lock(root)
+	if not owner.get("success", false):
+		return owner
+	if owner["pid"] != pid:
+		return failure("The owner of .orca-update/lock changed. The lock was preserved.")
+	if DirAccess.remove_absolute(lock.path_join("owner.json")) != OK or DirAccess.remove_absolute(lock) != OK:
+		return failure("Could not finish removing .orca-update/lock. Check project folder access before retrying.")
+	return {"success": true}
 
 
 static func remove_tree(root: String) -> bool:

@@ -49,6 +49,11 @@ jobs:
         run: python scripts/build_native_helper.py
       - name: Install pinned Godot
         run: python scripts/install_ci_godot.py
+      - name: Verify updater lock cleanup with Windows Godot
+        if: runner.os == 'Windows'
+        env:
+          ORCA_DISABLE_ANALYTICS: "1"
+        run: python -m unittest discover -s tests -p update_package_test.py -k test_update_lock_cleanup -v
       - name: Test native protocol, vault, locking and editor-process persistence
         run: python scripts/test_native_credentials.py
       - uses: actions/upload-artifact@v4

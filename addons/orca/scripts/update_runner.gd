@@ -29,7 +29,7 @@ func _run() -> void:
 		if not locked.get("success", false):
 			quit(1)
 			return
-	elif package.read_json(root.path_join("lock/owner.json"), 4096) != {"pid": intent["parent_pid"]}:
+	elif package.inspect_lock(root).get("pid", -1) != intent["parent_pid"]:
 		quit(1)
 		return
 	var ready := true
@@ -41,7 +41,8 @@ func _run() -> void:
 	if not ready or not package.write_json(root.path_join("worker.json"), {"pid": OS.get_process_id(), "state": "waiting"}):
 		quit(1)
 		return
-	if not package.write_json(root.path_join("lock/owner.json"), {"pid": OS.get_process_id()}):
+	var previous_pid: int = OS.get_process_id() if manual else int(intent["parent_pid"])
+	if package.inspect_lock(root).get("pid", -1) != previous_pid or not package.write_json(root.path_join("lock/owner.json"), {"pid": OS.get_process_id()}):
 		quit(1)
 		return
 	print("READY")
@@ -64,7 +65,9 @@ func _run() -> void:
 			result["restored"] = true
 	package.write_json(root.path_join("result.json"), result)
 	package.write_json(root.path_join("worker.json"), {"pid": 0, "state": "finished"})
-	package.release_lock(root, OS.get_process_id())
+	if not package.release_lock(root, OS.get_process_id()).get("success", false):
+		result["lock_cleanup_failed"] = true
+		package.write_json(root.path_join("result.json"), result)
 	if DirAccess.dir_exists_absolute(project.path_join("addons/orca")):
 		var args := PackedStringArray(["--editor", "--path", project])
 		if intent["headless"]:

@@ -106,6 +106,16 @@ class UpdateTests(unittest.TestCase):
         self.assertNotRegex(result.stdout + result.stderr, r"(?m)^(?:SCRIPT ERROR|ERROR|WARNING):")
         return result
 
+    def test_update_lock_cleanup(self) -> None:
+        project = self.root / "project"
+        project.mkdir()
+        # A real exited Godot owner followed by a separate process, not a PID
+        # guessed to be unused. The Python parent stays alive for contention.
+        seed = self.godot({"operation": "leave-lock", "project": project.as_posix()})
+        self.assertIn("Left fixture lock", seed.stdout)
+        run = self.godot({"operation": "lock-cleanup", "project": project.as_posix(), "live_pid": os.getpid()})
+        self.assertIn("Update lock cleanup: PASS", run.stdout)
+
     def inspect_trees(self, project: Path, cases: list[dict]) -> None:
         self.godot({"operation": "inspect-trees", "project": str(project), "cases": cases})
 
