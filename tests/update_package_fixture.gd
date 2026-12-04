@@ -9,7 +9,6 @@ class FixtureService:
 	var project := ""
 	var origin := ""
 	func _project_root() -> String: return project
-	func _runner_root(_project: String) -> String: return project.path_join("runner")
 	func _transport_url(url: String) -> String:
 		if url == RELEASE_API: return origin + "/latest"
 		if url.begins_with(DOWNLOAD_ROOT): return origin + "/download"
@@ -31,13 +30,28 @@ func _run() -> void:
 		quit(1)
 		return
 	var project: String = setup["project"]
+	if setup.get("operation") == "unavailable-windows-helper":
+		var service := FixtureService.new()
+		service.project = project
+		root.add_child(service)
+		service.installed_version = "1.3.0"
+		service.release = {"version": "1.4.0"}
+		var before := Package.inspect_tree(project.path_join("addons/orca"))
+		var stopped := await service.prepare_update()
+		check("verified Windows update helper is unavailable" in stopped.get("error", ""), "actionable failure before downloading")
+		check(service._installer.is_empty() and not DirAccess.dir_exists_absolute(project.path_join(Package.WORKSPACE)), "helper failure creates no lock or installer")
+		check(Package.inspect_tree(project.path_join("addons/orca"), before.hash).get("success", false), "helper failure leaves installed bytes intact")
+		service.free()
+		print("Unavailable Windows helper: " + ("PASS" if failures == 0 else "FAIL"))
+		quit(0 if failures == 0 else 1)
+		return
 	if setup.get("operation") == "leave-lock":
-		check(Package.acquire_lock(project, OS.get_process_id()).get("success", false), "first process acquired fixture lock")
+		check((await Package.acquire_lock(project, OS.get_process_id())).get("success", false), "first process acquired fixture lock")
 		print("Left fixture lock")
 		quit(0 if failures == 0 else 1)
 		return
 	if setup.get("operation") == "lock-cleanup":
-		_lock_cleanup(project, int(setup["live_pid"]))
+		await _lock_cleanup(project, int(setup["live_pid"]))
 		print("Update lock cleanup: " + ("PASS" if failures == 0 else "FAIL"))
 		quit(0 if failures == 0 else 1)
 		return
@@ -107,7 +121,13 @@ func _run() -> void:
 		if prepared.get("success", false):
 			var launch: Dictionary = await service.launch_installer(prepared)
 			check(launch.get("success", false), "independent installer verified READY")
-			check(Package.inspect_tree(project.path_join("addons/orca"))["manifest"]["version"] == "1.3.0", "installer does not mutate while owner process is alive")
+			if launch.get("success", false):
+				# Keep this actual Godot process alive beyond a whole probe interval.
+				# Checking only on the READY frame races an incorrectly early swap.
+				await create_timer(4.0).timeout
+				var workspace := project.path_join(Package.WORKSPACE)
+				check(Package.inspect_tree(project.path_join("addons/orca"), prepared["old_hash"]).get("success", false), "all installed bytes unchanged while parent remains alive")
+				check(not DirAccess.dir_exists_absolute(workspace.path_join("backup")) and Package.read_json(workspace.path_join("worker.json")).get("state") == "waiting", "worker waits without starting replacement")
 			if launch.get("success", false) and failures == 0:
 				service.hand_off()
 				quit(0)
@@ -138,9 +158,9 @@ func _run() -> void:
 			check(Package.write_json(workspace["root"].path_join("transaction.json"), {"format": Package.FORMAT, "old_hash": old["hash"], "new_hash": good["hash"], "state": "prepared"}), "interrupted transaction recorded")
 			check(DirAccess.rename_absolute(target, backup) == OK, "simulated original directory move")
 			check(Package.recover(project).get("success", false) and DirAccess.dir_exists_absolute(target), "missing-addon interruption recovers the original")
-			var lock := Package.acquire_lock(project, OS.get_process_id())
+			var lock := await Package.acquire_lock(project, OS.get_process_id())
 			check(lock.get("success", false), "exclusive preparation lock")
-			check(not Package.acquire_lock(project, OS.get_process_id()).get("success", false), "second installer cannot steal a live lock")
+			check(not (await Package.acquire_lock(project, OS.get_process_id())).get("success", false), "second installer cannot steal a live lock")
 			Package.release_lock(workspace["root"], OS.get_process_id())
 			var restaged := Package.extract_archive(setup["archive"], stage, "1.4.0", setup["digest"], "4.7.2")
 			check(restaged.get("success", false) and Package.install(project, old["hash"], good["hash"]).get("success", false), "prepare independent rollback-conflict controls")
@@ -170,7 +190,23 @@ func _run() -> void:
 
 func _lock_cleanup(project: String, live_pid: int) -> void:
 	var pid := OS.get_process_id()
-	var acquired := Package.acquire_lock(project, pid)
+	var probe := Callable()
+	if OS.get_name() == "Windows":
+		# The previous process is gone, but a missing probe is not proof of exit.
+		var record := project.path_join(Package.WORKSPACE).path_join("lock/owner.json")
+		var before := FileAccess.get_sha256(record)
+		var catalog := Package.read_json(project.path_join("fixture-catalog.json"))
+		var changed := catalog.duplicate(true)
+		changed.helpers[0].sha256 = "0".repeat(64)
+		var unavailable := await Package.acquire_lock(project, pid, Service.WindowsGuard.state.bind(changed, "1.3.0"))
+		check("Could not verify whether" in unavailable.get("error", "") and not before.is_empty() and FileAccess.get_sha256(record) == before, "unavailable process probe preserves dead owner's exact lock")
+		var watch := await Service.WindowsGuard.watch_parent(live_pid, catalog, "1.3.0")
+		check(not watch.is_empty(), "observer opened a real handle to the live parent")
+		if not watch.is_empty():
+			OS.kill(watch.pid) # Kill only this fixture's observer, not its parent.
+			check(not await Service.WindowsGuard.confirmed_exit(watch), "losing the observer is not evidence of parent exit")
+		probe = Service.WindowsGuard.state.bind(catalog, "1.3.0")
+	var acquired := await Package.acquire_lock(project, pid, probe)
 	check(acquired.get("success", false), "new process reclaims a recognized dead owner's lock")
 	if not acquired.get("success", false):
 		return
@@ -184,22 +220,22 @@ func _lock_cleanup(project: String, live_pid: int) -> void:
 	check(not Package.release_lock(workspace, pid).get("success", false), "release refuses unexpected entries")
 	check(FileAccess.file_exists(owner) and FileAccess.get_file_as_bytes(owner) == original, "release preserves owner alongside unexpected entry")
 	check(FileAccess.get_file_as_string(extra) == "original data", "release preserves unexpected bytes")
-	check("Unexpected entries" in Package.acquire_lock(project, pid).get("error", ""), "retry identifies contaminated lock")
+	check("Unexpected entries" in (await Package.acquire_lock(project, pid, probe)).get("error", ""), "retry identifies contaminated lock")
 	DirAccess.remove_absolute(extra)
 	Package.release_lock(workspace, pid)
 	check(not DirAccess.dir_exists_absolute(lock), "clean owner release succeeds")
-	check(Package.acquire_lock(project, live_pid).get("success", false), "acquire lock for live fixture parent")
-	check("already updating" in Package.acquire_lock(project, pid).get("error", ""), "recognize live owner in a separate process")
+	check((await Package.acquire_lock(project, live_pid, probe)).get("success", false), "acquire lock for live fixture parent")
+	check("already updating" in (await Package.acquire_lock(project, pid, probe)).get("error", ""), "recognize live owner in a separate process")
 	check(Package.release_lock(workspace, live_pid).get("success", false), "release exact fixture parent ownership")
 	DirAccess.make_dir_absolute(lock)
-	check("No owner.json" in Package.acquire_lock(project, pid).get("error", ""), "preserve ownerless directory during possible creation")
+	check("No owner.json" in (await Package.acquire_lock(project, pid, probe)).get("error", ""), "preserve ownerless directory during possible creation")
 	_write(lock.path_join("owner.json.tmp"), "unfinished")
-	check("Unexpected entries" in Package.acquire_lock(project, pid).get("error", ""), "preserve partial owner write")
+	check("Unexpected entries" in (await Package.acquire_lock(project, pid, probe)).get("error", ""), "preserve partial owner write")
 	check(FileAccess.get_file_as_string(lock.path_join("owner.json.tmp")) == "unfinished", "temporary owner bytes unchanged")
 	DirAccess.remove_absolute(lock.path_join("owner.json.tmp"))
 	for invalid in ['{"pid":', '{"pid":0}', '{"pid":1.5}', '{"pid":2147483648}', '{"pid":"1"}', '{"pid":1,"extra":0}']:
 		_write(owner, invalid)
-		check("Could not verify" in Package.acquire_lock(project, pid).get("error", ""), "invalid owner cannot authorize reclaim")
+		check("Could not verify" in (await Package.acquire_lock(project, pid, probe)).get("error", ""), "invalid owner cannot authorize reclaim")
 		check(FileAccess.get_file_as_string(owner) == invalid, "invalid owner bytes unchanged")
 
 

@@ -13,6 +13,7 @@ const MAX_METADATA_FILE := 128 * 1024
 const MAX_METADATA_TOTAL := 8 * 1024 * 1024
 const WORKSPACE := ".orca-update"
 const FORMAT := "orca-update-v1"
+enum ProcessState { UNKNOWN, RUNNING, EXITED }
 
 
 static func failure(message: String) -> Dictionary:
@@ -83,6 +84,14 @@ static func process_alive(pid: int) -> bool:
 		# probe checks the retained editor/worker PID without sending a signal.
 		return OS.execute("/bin/kill", PackedStringArray(["-0", str(pid)]), [], false) == 0
 	return OS.is_process_running(pid)
+
+
+static func update_process_state(pid: int, windows_probe: Callable) -> ProcessState:
+	if pid <= 0 or pid > 2147483647: return ProcessState.UNKNOWN
+	if pid == OS.get_process_id(): return ProcessState.RUNNING
+	if OS.get_name() != "Windows": return ProcessState.RUNNING if process_alive(pid) else ProcessState.EXITED
+	if not windows_probe.is_valid(): return ProcessState.UNKNOWN
+	return await windows_probe.call(pid)
 
 
 static func read_json(path: String, limit: int = MAX_MANIFEST) -> Dictionary:
@@ -414,7 +423,7 @@ static func inspect_lock(root: String) -> Dictionary:
 	return {"success": true, "pid": int(pid)}
 
 
-static func acquire_lock(project: String, pid: int) -> Dictionary:
+static func acquire_lock(project: String, pid: int, windows_probe := Callable()) -> Dictionary:
 	var workspace := owned_workspace(project, true)
 	if not workspace.get("success", false):
 		return workspace
@@ -426,8 +435,10 @@ static func acquire_lock(project: String, pid: int) -> Dictionary:
 		var owner := inspect_lock(root)
 		if not owner.get("success", false):
 			return owner
-		if process_alive(int(owner["pid"])):
-			return failure("Another editor or installer is already updating this project.")
+		match await update_process_state(int(owner["pid"]), windows_probe):
+			ProcessState.RUNNING: return failure("Another editor or installer is already updating this project.")
+			ProcessState.EXITED: pass # Recheck the exact owner before release below.
+			_: return failure("Could not verify whether the update lock owner has exited. The lock was preserved.")
 		var released := release_lock(root, owner["pid"])
 		if not released.get("success", false):
 			return released

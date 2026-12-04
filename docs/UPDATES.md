@@ -313,9 +313,12 @@ meet the updater's deliberately narrow archive contract.
   contains project ownership, lock, staging, download, trusted copied installer,
   previous addon and bounded transaction/result records. Preparation hashing and
   extraction run on a bounded background thread.
-- The installer waits at most 60 seconds for the initiating editor's exit. Unix
-  uses a fixed signal-0 retained-PID probe and positional-argument `exec` wrapper;
-  Windows uses public Godot process APIs. Relaunch retains the actual headless
+- The installer must confirm the initiating editor is running at handoff, then
+  confirm it has exited within the 60-second wait before replacing the addon.
+  On Windows the corrected updater uses Orca's version-matched native helper to
+  watch the editor exit. It opens no shell or terminal and needs no account.
+  If the helper is missing, changed, outdated or blocked, use the manual update
+  above. Linux and macOS retain their signal-0 check. Relaunch retains the actual headless
   display backend. No executable/argument/PID authority is exposed to the model.
 
 **Restore previous addon & restart** restores only an unchanged retained original.

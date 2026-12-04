@@ -6,6 +6,7 @@ signal install_requested(operation: String)
 signal _network_reply(reply: Array)
 
 const Package = preload("res://addons/orca/scripts/update_package.gd")
+const WindowsGuard = preload("windows_update_guard.gd")
 const RELEASE_API := "https://api.github.com/repos/cold-atom/Orca/releases/latest"
 const RELEASES := "https://github.com/cold-atom/Orca/releases"
 const DOWNLOAD_ROOT := "https://github.com/cold-atom/Orca/releases/download/"
@@ -180,15 +181,24 @@ func prepare_update() -> Dictionary:
 	var old := await _job(func(): return Package.inspect_tree(project.path_join("addons/orca")))
 	if generation != _generation or not old.get("success", false):
 		return _preparation_failed(old, generation)
-	var workspace := Package.acquire_lock(project, OS.get_process_id())
+	var probe := _windows_probe.bind(generation)
+	if OS.get_name() == "Windows" and await probe.call(OS.get_process_id()) != Package.ProcessState.RUNNING:
+		if generation != _generation or _closed: return Package.failure("Update cancelled.")
+		return _preparation_failed(Package.failure("The verified Windows update helper is unavailable. Try again after helper preparation, or install the official ZIP manually."), generation)
+	var workspace := await Package.acquire_lock(project, OS.get_process_id(), probe)
+	if generation != _generation or _closed: return Package.failure("Update cancelled.")
 	if not workspace.get("success", false):
 		return _preparation_failed(workspace, generation)
 	var root: String = workspace["root"]
 	_lock_root = root
 	_lock_pid = OS.get_process_id()
 	var worker := Package.read_json(root.path_join("worker.json"), 4096)
-	if int(worker.get("pid", 0)) > 0 and Package.process_alive(int(worker["pid"])):
-		return _preparation_failed(Package.failure("Another editor is already updating this project."), generation)
+	if int(worker.get("pid", 0)) > 0:
+		var state_of_worker := await Package.update_process_state(int(worker["pid"]), probe)
+		if generation != _generation or _closed: return Package.failure("Update cancelled.")
+		match state_of_worker:
+			Package.ProcessState.RUNNING: return _preparation_failed(Package.failure("Another editor is already updating this project."), generation)
+			Package.ProcessState.UNKNOWN: return _preparation_failed(Package.failure("Could not verify whether the previous updater has exited."), generation)
 	var transaction := Package.read_json(root.path_join("transaction.json"), 4096)
 	for pair in [["backup", "old_hash"], ["staged", "new_hash"]]:
 		var path: String = root.path_join(pair[0])
@@ -222,13 +232,25 @@ func prepare_update() -> Dictionary:
 	return {"success": true, "project": project, "old_hash": old["hash"], "new_hash": prepared["hash"]}
 
 
+func _windows_catalog() -> Dictionary:
+	return Package.read_json(_project_root().path_join("addons/orca/native_helpers.json"), 8192)
+
+
+func _windows_probe(pid: int, generation: int) -> Package.ProcessState:
+	var result := await WindowsGuard.state(pid, _windows_catalog(), installed_version)
+	return result if generation == _generation and not _closed else Package.ProcessState.UNKNOWN
+
+
 func launch_installer(prepared: Dictionary, operation: String = "install") -> Dictionary:
 	var project: String = prepared.get("project", _project_root())
 	var workspace := Package.owned_workspace(project)
 	if not workspace.get("success", false):
 		return workspace
 	if operation == "recover":
-		workspace = Package.acquire_lock(project, OS.get_process_id())
+		var generation := _generation
+		_set_state("preparing", "Checking the rollback copy…")
+		workspace = await Package.acquire_lock(project, OS.get_process_id(), _windows_probe.bind(generation))
+		if generation != _generation or _closed: return Package.failure("Update cancelled.")
 		if not workspace.get("success", false):
 			return workspace
 		_lock_root = workspace["root"]
@@ -236,7 +258,13 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 	var runner_root := _runner_root(project)
 	if not Package.no_links(runner_root) or DirAccess.make_dir_recursive_absolute(runner_root) != OK:
 		return Package.failure("Could not prepare the independent updater.")
-	for name in ["update_runner.gd", "update_package.gd"]:
+	var scripts := ["update_runner.gd", "update_package.gd"]
+	if OS.get_name() == "Windows":
+		var catalog := _windows_catalog()
+		if not WindowsGuard.Helper.normalize_catalog(catalog, installed_version).get("success", false) or not Package.write_json(runner_root.path_join("native_helpers.json"), catalog):
+			return Package.failure("The Windows update helper catalog is unavailable. Install the official ZIP manually.")
+		scripts.append_array(["windows_update_guard.gd", "native_helper_service.gd"])
+	for name in scripts:
 		var target := runner_root.path_join(name)
 		if not Package.no_links(target) or DirAccess.copy_absolute(ProjectSettings.globalize_path("res://addons/orca/scripts/" + name), target) != OK:
 			return Package.failure("Could not copy the trusted updater scripts.")
@@ -246,6 +274,8 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 	if config == null:
 		return Package.failure("Could not prepare the updater's private project.")
 	config.store_string("config_version=5\n[application]\nconfig/name=\"Orca Update Installer\"\n")
+	if OS.get_name() == "Windows": # normalize_catalog already validated the stable version.
+		config.store_string('config/version="%s"\n' % installed_version)
 	config.close()
 	_installer = OS.execute_with_pipe(OS.get_executable_path(), PackedStringArray(["--headless", "--path", runner_root, "--script", runner_root.path_join("update_runner.gd")]), false)
 	if _installer.is_empty():
@@ -260,7 +290,8 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 		output.append_array(_installer["stdio"].get_buffer(4096))
 		if output.size() > 16384:
 			break
-		if "READY\n" in output.get_string_from_utf8():
+		var lines := "\n" + output.get_string_from_utf8().replace("\r\n", "\n")
+		if "\nREADY\n" in lines:
 			_lock_pid = int(_installer["pid"])
 			return {"success": true}
 		await get_tree().process_frame
@@ -298,6 +329,7 @@ func cancel() -> void:
 		_request.cancel_request()
 		_network_reply.emit([HTTPRequest.RESULT_REQUEST_FAILED, 0, PackedStringArray(), PackedByteArray()])
 	close_installer(true)
+	if _thread == null and _request == null: _release_lock()
 	_set_state("available" if not release.is_empty() else "idle", "Update cancelled.")
 
 

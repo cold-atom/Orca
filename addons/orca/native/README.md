@@ -13,6 +13,13 @@ contain no credentials. The helper's output must never be logged.
 The wrapper reaps its direct helper on close/timeout. A native 180-second watchdog
 also bounds helper lifetime if the editor crashes while the vault is blocked.
 
+On Windows, explicit updater maintenance also uses this verified executable in
+two separate non-vault modes. `--update-pid` checks one validated PID;
+`--watch-update-pid` acknowledges a live process and waits up to 60 seconds on
+that same `SYNCHRONIZE` handle. Neither mode opens Credential Manager, signals
+the target, enumerates processes or starts a shell. The caller uses a private
+pipe; a timeout, access denial or unsupported helper version is not proof of exit.
+
 ## Native builds
 
 From the repository root, on a supported native machine:

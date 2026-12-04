@@ -68,10 +68,22 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
+    def windows_helper_catalog(self) -> str:
+        # Pin the actual CI-built executable, in this fixture's private APPDATA.
+        name = "credential_helper_windows.x86_64.exe"
+        binary = (ROOT / "addons/orca/native" / name).read_bytes()
+        digest = hashlib.sha256(binary).hexdigest()
+        cache = self.root / "config/Orca/native" / digest
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / name).write_bytes(binary)
+        return json.dumps(packaging.helper_catalog({"native/" + name: binary}, "1.3.0", False))
+
     def archives(self, marker: bool = False, *, assets: bool = False) -> tuple[Path, Path, Path, dict]:
         old, new = self.root / "old", self.root / "new"
         addon(old, "1.3.0")
         addon(new, "1.4.0", marker)
+        if os.name == "nt":
+            (old / "native_helpers.json").write_text(self.windows_helper_catalog(), encoding="utf-8")
         if assets:
             for source in (old, new):
                 (source / "assets").mkdir()
@@ -90,8 +102,10 @@ class UpdateTests(unittest.TestCase):
         binary = os.environ.get("GODOT_BIN")
         if not binary:
             self.skipTest("Set GODOT_BIN for actual Godot updater acceptance")
-        env = {**os.environ, "ORCA_DISABLE_ACCOUNT_RESTORE": "1", "ORCA_DISABLE_UPDATE_CHECKS": "1", "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS": "1",
+        env = {**os.environ, "ORCA_DISABLE_ANALYTICS": "1", "ORCA_DISABLE_ACCOUNT_RESTORE": "1", "ORCA_DISABLE_UPDATE_CHECKS": "1", "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS": "1",
                "XDG_CONFIG_HOME": str(self.root / "config"), "XDG_DATA_HOME": str(self.root / "data"), "XDG_CACHE_HOME": str(self.root / "cache")}
+        if os.name == "nt":
+            env.update(APPDATA=str(self.root / "config"), LOCALAPPDATA=str(self.root / "data"))
         # Match display-free CI even when these tests run on a developer desktop.
         # A mistakenly graphical relaunch must fail rather than masking the bug.
         env.pop("DISPLAY", None)
@@ -111,6 +125,8 @@ class UpdateTests(unittest.TestCase):
         project.mkdir()
         # A real exited Godot owner followed by a separate process, not a PID
         # guessed to be unused. The Python parent stays alive for contention.
+        if os.name == "nt":
+            (project / "fixture-catalog.json").write_text(self.windows_helper_catalog(), encoding="utf-8")
         seed = self.godot({"operation": "leave-lock", "project": project.as_posix()})
         self.assertIn("Left fixture lock", seed.stdout)
         run = self.godot({"operation": "lock-cleanup", "project": project.as_posix(), "live_pid": os.getpid()})
@@ -524,6 +540,14 @@ class UpdateTests(unittest.TestCase):
 
     def test_real_download_handoff_wait_exit_replace_restart(self) -> None:
         project, _, archive, package = self.archives(marker=True)
+        if os.name == "nt":
+            pin = json.loads((project / "addons/orca/native_helpers.json").read_text())["helpers"][0]
+            cached = self.root / "config/Orca/native" / pin["sha256"] / pin["asset"]
+            original = cached.read_bytes()
+            cached.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            stopped = self.godot({"project": project.as_posix(), "operation": "unavailable-windows-helper"})
+            self.assertIn("Unavailable Windows helper: PASS", stopped.stdout)
+            cached.write_bytes(original)
         metadata = {".DS_Store": finder_store(), ".localized": b"", "._orca.gd": apple_double()}
         for name, data in metadata.items():
             (project / "addons/orca" / name).write_bytes(data)
@@ -555,7 +579,7 @@ class UpdateTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            self.godot({"project": str(project), "origin": f"http://127.0.0.1:{server.server_port}", "operation": "roundtrip"})
+            self.godot({"project": project.as_posix(), "origin": f"http://127.0.0.1:{server.server_port}", "operation": "roundtrip"})
             marker = project / "restart-marker.json"
             deadline = time.monotonic() + 90
             while not marker.exists() and time.monotonic() < deadline:

@@ -5,7 +5,7 @@ signal changed
 signal preparation_finished(success: bool)
 signal _network_reply(reply: Array)
 
-const Package = preload("res://addons/orca/scripts/update_package.gd")
+const Package = preload("update_package.gd")
 const FORMAT := "orca-native-helpers-v1"
 const CATALOG := "res://addons/orca/native_helpers.json"
 const DOWNLOAD_ROOT := "https://github.com/cold-atom/Orca/releases/download/"

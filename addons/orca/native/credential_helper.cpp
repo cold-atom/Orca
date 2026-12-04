@@ -140,10 +140,39 @@ static bool remove(const std::string &key) {
 #endif
 }
 
+#ifdef _WIN32
+// Updater-only, before vault setup. No process enumeration, termination or
+// credential access. The watch retains the same kernel object across PID reuse.
+static int update_pid(const std::string &number, bool watch) {
+    constexpr int running = 41, exited = 42, unknown = 43;
+    if (number.empty() || number.size() > 10 || number[0] == '0' ||
+        number.find_first_not_of("0123456789") != std::string::npos) return unknown;
+    unsigned long pid = std::strtoul(number.c_str(), nullptr, 10);
+    if (pid > 2147483647UL) return unknown;
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!process) {
+        if (GetLastError() != ERROR_INVALID_PARAMETER) return unknown;
+        std::cout << "EXITED\n" << std::flush;
+        return exited;
+    }
+    DWORD state = WaitForSingleObject(process, 0);
+    if (watch && state == WAIT_TIMEOUT) {
+        std::cout << "WATCHING\n" << std::flush;
+        state = WaitForSingleObject(process, 60000);
+    }
+    CloseHandle(process);
+    if (state == WAIT_OBJECT_0) { std::cout << "EXITED\n" << std::flush; return exited; }
+    if (!watch && state == WAIT_TIMEOUT) { std::cout << "RUNNING\n" << std::flush; return running; }
+    return unknown;
+}
+#endif
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     // Godot's private pipe protocol is LF-only; CRT text mode would emit CRLF.
     if (_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1) return 1;
+    if (argc == 3 && (std::string(argv[1]) == "--update-pid" || std::string(argv[1]) == "--watch-update-pid"))
+        return update_pid(argv[2], std::string(argv[1]) == "--watch-update-pid");
 #endif
     if (argc != 2) return 1;
     std::string key(argv[1]);

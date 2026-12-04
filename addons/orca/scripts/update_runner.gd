@@ -24,8 +24,20 @@ func _run() -> void:
 		quit(1)
 		return
 	var root: String = owned["root"]
+	var windows_guard
+	var probe := Callable()
+	var catalog := {}
+	var version := ""
+	if OS.get_name() == "Windows":
+		windows_guard = load(get_script().resource_path.get_base_dir().path_join("windows_update_guard.gd"))
+		if windows_guard == null:
+			quit(1)
+			return
+		catalog = package.read_json("res://native_helpers.json", 8192)
+		version = str(ProjectSettings.get_setting("application/config/version", ""))
+		probe = Callable(windows_guard, "state").bind(catalog, version)
 	if manual:
-		var locked: Dictionary = package.acquire_lock(project, OS.get_process_id())
+		var locked: Dictionary = await package.acquire_lock(project, OS.get_process_id(), probe)
 		if not locked.get("success", false):
 			quit(1)
 			return
@@ -38,24 +50,42 @@ func _run() -> void:
 	else:
 		var transaction: Dictionary = package.read_json(root.path_join("transaction.json"), 4096)
 		ready = transaction.get("format") == package.FORMAT and (package.inspect_tree(root.path_join("backup"), str(transaction.get("old_hash", "invalid"))).get("success", false) or package.inspect_tree(project.path_join("addons/orca"), str(transaction.get("old_hash", "invalid"))).get("success", false))
+	var watch := {}
+	if ready and windows_guard != null and not manual:
+		watch = await windows_guard.watch_parent(int(intent["parent_pid"]), catalog, version)
+		ready = not watch.is_empty()
 	if not ready or not package.write_json(root.path_join("worker.json"), {"pid": OS.get_process_id(), "state": "waiting"}):
+		if not watch.is_empty(): windows_guard.close(watch)
+		if manual: package.release_lock(root, OS.get_process_id())
 		quit(1)
 		return
 	var previous_pid: int = OS.get_process_id() if manual else int(intent["parent_pid"])
 	if package.inspect_lock(root).get("pid", -1) != previous_pid or not package.write_json(root.path_join("lock/owner.json"), {"pid": OS.get_process_id()}):
+		if not watch.is_empty(): windows_guard.close(watch)
 		quit(1)
 		return
 	print("READY")
 	# From this point stdout can close with the owner editor. Use the bounded
 	# local result record instead of writing to a disconnected private pipe.
 	var deadline := Time.get_ticks_msec() + 60000
-	while package.process_alive(int(intent["parent_pid"])):
-		if Time.get_ticks_msec() > deadline:
-			package.write_json(root.path_join("worker.json"), {"pid": 0, "state": "cancelled"})
-			package.release_lock(root, OS.get_process_id())
-			quit(1)
-			return
-		await create_timer(0.25).timeout
+	var exited := true
+	if not watch.is_empty():
+		exited = await windows_guard.confirmed_exit(watch)
+	elif not manual:
+		while package.process_alive(int(intent["parent_pid"])):
+			if Time.get_ticks_msec() > deadline:
+				exited = false
+				break
+			await create_timer(0.25).timeout
+	if package.inspect_lock(root).get("pid", -1) != OS.get_process_id():
+		quit(1) # Ownership changed while waiting; leave the new owner's records alone.
+		return
+	if not exited:
+		package.write_json(root.path_join("result.json"), package.failure("Could not confirm that the editor exited in time. The addon was not replaced."))
+		package.write_json(root.path_join("worker.json"), {"pid": 0, "state": "cancelled"})
+		package.release_lock(root, OS.get_process_id())
+		quit(1)
+		return
 	var result: Dictionary = package.install(project, intent["old_hash"], intent["new_hash"]) if intent["operation"] == "install" else package.recover(project)
 	if not result.get("success", false):
 		# A crash/IO failure between directory moves may still have a recoverable
