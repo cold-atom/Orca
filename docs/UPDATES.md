@@ -46,20 +46,6 @@ packages without manifests and locally modified addons use manual installation.
 Public dirty-state checks cover only the current editor; save other resource-editor
 work too. Other editors of the same project must be closed.
 
-### “Unrecognized update lock contents were preserved”
-
-This means the installed updater stopped **before downloading the release**: it
-could not verify the existing `.orca-update/lock` folder inside the project.
-Save your work and make sure other editors or installers for this project have
-finished. If retrying still fails, leave the folder intact. For a support report,
-share the Orca/Godot versions, the exact message, and the names of entries inside
-**`lock/`** (including hidden entries). No project files or absolute paths are needed.
-
-To update manually, close Godot after any installer finishes, back up `addons/orca`
-outside the project, and replace that folder with `addons/orca` from the official
-release ZIP. Keep `.orca-update` intact: it may hold your rollback copy. Manual
-installation updates the addon but does not clear an ambiguous lock.
-
 ### Blank dock on the first restart
 
 If an update to **1.10.0** leaves only the Orca heading and **Review edits** button,
