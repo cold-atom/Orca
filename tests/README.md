@@ -876,9 +876,20 @@ real user browser registration/verification, live hosted models, OS-vault unlock
 other platforms, session expiry and deployed HTTPS pairing/inference. Public HTTPS
 health responses establish reachability only, not authenticated or metered acceptance.
 
+## 1.11.0 release candidate verification
+
+Plugin/About/support-report metadata and MCP identity target 1.11.0. Updater
+regression retains historical release cases and adds direct upgrades through
+1.10.0 to 1.11.0, exact ZIP selection, same-version suppression and no downgrade.
+Run `settings_view_test.gd`, `update_service_test.gd`, `mcp_test.gd`, the isolated
+`update_editor_test.gd` and `plugin_lifecycle_test.gd --post-update` cases, Python
+package/helper tests and the Cloud scene parity editor case before release.
+Final helper builds/package publication and live Cloud acceptance are separate
+release gates; local checks do not establish published asset availability.
+
 ## 1.10.0 release regression verification
 
-The About/support-report expectations and MCP client identity follow plugin version 1.10.0. Synthetic
+At the 1.10.0 release, About/support-report expectations and MCP client identity followed version 1.10.0. Synthetic
 1.3.0 → 1.4.0 installation/rollback fixtures intentionally retain both versions.
 Historical 1.4.1 update/catalog fixtures remain explicit. Current update metadata
 checks retain 1.5.0/1.6.0/1.7.0/1.8.0/1.9.0 coverage and verify 1.10.0 upgrades from

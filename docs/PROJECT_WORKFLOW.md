@@ -1,6 +1,6 @@
 # Project exploration, authoring and startup checks
 
-These features are **unreleased development work** following Orca 1.10.0.
+These features are part of the **Orca 1.11.0 release candidate — Scene Editing & Cloud Reliability**.
 
 ## Choose the editing workflow once
 

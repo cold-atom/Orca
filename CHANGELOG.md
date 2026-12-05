@@ -4,6 +4,13 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
+## 1.11.0 — Release candidate
+
+**Scene Editing & Cloud Reliability** for Godot 4.7.2.
+
+Prepared for release; publication date, release-tag checks and matching Cloud
+deployment acceptance are finalized before publication.
+
 ### Added
 
 - Remove up to 16 named sibling placements of one linked 2D scene from an open level in one Godot Undo action, even from the script editor. Earlier unsaved edits remain intact. Managed support requires the matching Cloud catalog and plugin update.

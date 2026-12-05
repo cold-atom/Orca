@@ -58,6 +58,7 @@ var service: Harness.HeadlessService
 var activity: Array[Dictionary] = []
 var call_serial := 0
 var reference_names: Array = []
+var reference_scene_parameters := {}
 
 
 func _init() -> void: call_deferred("_run")
@@ -118,6 +119,9 @@ func _route(route: String) -> void:
 		var account := MemoryAccount.new()
 		root.add_child(account)
 		account.models = Cloud.normalize_catalog({"data": [{"id": "gpt-6-1-sol", "name": "Sol fixture", "context_window": 1050000, "max_output_tokens": 128000, "input_modalities": ["text", "image"], "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "upstream_protocol": "responses", "tools": true, "continuation_style": "reasoning_content", "capability_version": "parity-v4", "availability": "available", "access": {"allowed": true}, "agent": {"status": "operator_verified", "capability_version": "parity-v4", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": true, "projection": "responses-v1", "max_input_tokens": 922000, "max_messages": 512}, "project_code_navigation": true, "focused_inspection": true, "project_exploration": true, "scene_authoring": true, "scene_instances": true, "instance_removal": true}}]})
+		if OS.has_environment("ORCA_TEST_SOL_CATALOG"):
+			var catalog = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("ORCA_TEST_SOL_CATALOG")))
+			account.models = Cloud.normalize_catalog(catalog) if typeof(catalog) == TYPE_DICTIONARY else []
 		controller.account_service = account
 		controller.profile = account.profile_config("gpt-6-1-sol")
 	else:
@@ -239,6 +243,12 @@ func _remove_group(game: String, scene: Node2D) -> void:
 	await _settle()
 	var schema: Dictionary = api.requests[-1].tools.filter(func(t): return t.function.name == "propose_scene_changes")[0].function.parameters
 	_expect(schema.properties.operations.items.properties.has("node_paths"), "the provider receives grouped live removal")
+	if controller.profile.provider == "azure":
+		reference_scene_parameters = schema.duplicate(true)
+	else:
+		_expect(schema == reference_scene_parameters, "Cloud offers the same scene operation parameters as Foundry")
+		if OS.has_environment("ORCA_TEST_SOL_TOOLS"):
+			_write(OS.get_environment("ORCA_TEST_SOL_TOOLS"), JSON.stringify(api.requests[-1].tools))
 	await _call("propose_scene_changes", args)
 	_expect(coins.get_children() == [original] and original.position == Vector2(45, 55), "group removal preserves original and unrelated edit: " + str(controller.message_history[-1]).left(1024))
 	_expect(_hash(game) == args.base_hash, "earlier dirty work never gets automatically saved")

@@ -5,6 +5,12 @@ precede Asset Store moderation. Updating and native-helper installation are
 user-owned maintenance, never agent tools, and their public downloads require no
 Orca account or GitHub token.
 
+The current candidate is **1.11.0 — Scene Editing & Cloud Reliability** for Godot
+4.7.2. Plugin identity and release checks target 1.11.0; updater regression covers
+upgrades from 1.10.0 and earlier, exact asset selection, same-version suppression
+and downgrade prevention. Release-tag/helper builds and matching Cloud deployment
+acceptance are required before publication.
+
 The latest published release is **1.10.0 — Qwen, Claude & Blender Reliability** for Godot
 4.7.2. It adds dedicated Qwen/native Anthropic providers, supported official-profile
 Agent readiness and Blender scope/error/Auto apply/GLB reliability improvements.
@@ -152,7 +158,7 @@ visibly and are separate from a missing helper.
 3. Package the binary-free addon and separate helpers together:
 
    ```bash
-   python3 scripts/package_release.py --version 1.10.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.10.0.zip
+    python3 scripts/package_release.py --version 1.11.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.11.0.zip
    ```
 
    Substitute the actual new version. The script refuses version mismatches,

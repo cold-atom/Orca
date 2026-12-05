@@ -2,6 +2,12 @@
 
 Orca is a safety-first AI development assistant integrated into the Godot editor.
 
+**1.11.0 — Scene Editing & Cloud Reliability** is the current release candidate
+for Godot 4.7.2. It adds expanded project Auto apply, linked scene placement and
+removal, final startup checks, full-context Cloud support and off-by-default usage
+sharing. Matching hosted capabilities require the Cloud deployment and a catalog
+refresh. See the [candidate changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1110--release-candidate).
+
 **Orca 1.10.0 — Qwen, Claude & Blender Reliability** is the latest published release
 for Godot 4.7.2. Dedicated Qwen regional/workspace setup and native Anthropic Messages
 support automatic supported official-profile Agent readiness, with opt-out and

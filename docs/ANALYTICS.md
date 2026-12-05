@@ -1,6 +1,7 @@
 # Optional usage sharing
 
-This feature is **unreleased**. Orca's published version remains 1.10.0.
+This feature is part of the **Orca 1.11.0 release candidate**. Orca's latest
+published version remains 1.10.0 until publication.
 
 ## Your choice
 

@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-03
+Last updated: 2026-12-06
 
 ## Purpose
 
@@ -8,11 +8,31 @@ This document is the living technical source of truth for Orca. It records what 
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
 
+## Orca 1.11.0 release candidate: Scene Editing & Cloud Reliability
+
+Owner selected 1.11.0 for the next minor release. Plugin metadata, MCP identity,
+About/support expectations and updater checks target 1.11.0. The candidate groups
+expanded project Auto apply, linked scene placement/removal, startup verification,
+Cloud context/reliability improvements and optional usage sharing. Current release
+guidance distinguishes this preparation from the latest published 1.10.0.
+Before publication, finalize the changelog date/links, pass release-tag/helper
+builds, verify the deployed Cloud catalog and perform live add/remove acceptance.
+Pushed Cloud source alone does not establish production rollout.
+
+Preparation verified on 2026-12-06: isolated Godot 4.7.2 headless editor
+initialization; `settings_view_test.gd`, `update_service_test.gd` and `mcp_test.gd`;
+normal-editor `update_editor_test.gd`, `plugin_lifecycle_test.gd --post-update`
+and `cloud_context_editor_test.gd` all passed without diagnostics. Python
+`update_package_test.py` passed 17 cases with no skips and
+`native_helper_packaging_test.py` passed 8. Editor state was isolated and account
+restore, native downloads, update checks and analytics were suppressed. These
+checks do not replace four-platform release builds or live Cloud/model acceptance.
+
 ## Published Orca 1.10.0: Qwen, Claude & Blender Reliability
 
 **1.10.0 — Qwen, Claude & Blender Reliability** is the latest published release for
-Godot 4.7.2. `addons/orca/plugin.cfg`, MCP client identity and version-sensitive About/
-support tests target 1.10.0. The [changelog](CHANGELOG.md#1100---2026-11-26)
+Godot 4.7.2. The published tag's plugin metadata and MCP identity target 1.10.0.
+The [changelog](CHANGELOG.md#1100---2026-11-26)
 groups dedicated providers, official readiness, Blender reliability and managed
 settings/editor-fixture fixes. GitHub published the release on **2026-11-26 UTC**
 at `5ad8441`; current product/setup/security/release/test docs now identify it as published.
@@ -237,6 +257,11 @@ external persistent signal wiring are outside this operation. Closed-level
 leaf deletion retains its original contract. The tool does not analyze dynamic
 gameplay references. Cloud needs authenticated turn-fixed `instance_removal`
 and `scene_instances`; older catalogs omit `node_paths` and deny live removal.
+The Cloud release check runs `cloud_context_editor_test.gd` with the Sol record
+returned by the backend's authenticated fixture `/v1/models`. It compares the
+actual scene-operation parameters against Foundry and returns the Cloud tool
+definitions to the backend validator. Model replies are scripted; this checks
+the editor and wire contract, not live model decisions.
 
 `cloud_context_editor_test.gd` exercises the five-coin follow-up on both managed
 and direct provider fixtures with real Godot scenes, a renamed unsaved placement,
