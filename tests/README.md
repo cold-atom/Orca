@@ -876,16 +876,20 @@ real user browser registration/verification, live hosted models, OS-vault unlock
 other platforms, session expiry and deployed HTTPS pairing/inference. Public HTTPS
 health responses establish reachability only, not authenticated or metered acceptance.
 
-## 1.11.0 release candidate verification
+## 1.11.0 release regression verification
 
 Plugin/About/support-report metadata and MCP identity target 1.11.0. Updater
 regression retains historical release cases and adds direct upgrades through
 1.10.0 to 1.11.0, exact ZIP selection, same-version suppression and no downgrade.
 Run `settings_view_test.gd`, `update_service_test.gd`, `mcp_test.gd`, the isolated
 `update_editor_test.gd` and `plugin_lifecycle_test.gd --post-update` cases, Python
-package/helper tests and the Cloud scene parity editor case before release.
-Final helper builds/package publication and live Cloud acceptance are separate
-release gates; local checks do not establish published asset availability.
+package/helper tests and the Cloud scene parity editor case for release regression.
+[Release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/47540566248) and
+[Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/47543306460)
+passed at `8b8575c`. **1.11.0 is the latest published release**, published on
+2026-12-05 UTC with its ZIP, checksum and four credential helpers. Matching Cloud
+deployment/catalog refresh, live model acceptance, clean-machine/downloaded-package
+setup and Store acceptance remain separate from local and CI fixtures.
 
 ## 1.10.0 release regression verification
 
@@ -908,7 +912,7 @@ passed Godot editor/transport cases, native Blender workspaces on Linux/Windows/
 Linux interactive live-authoring/Godot handoff and all four credential-helper
 platforms/binary-free packaging. [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/45856141644)
 also passed and published the ZIP/checksum and four helpers at `5ad8441`.
-**1.10.0 is the latest published release.** Relevant release regressions include
+Relevant 1.10.0 release regressions include
 dedicated Qwen/native Anthropic transport/private continuation/readiness, managed
 settings, isolated editor lifecycle, workspace scope/Auto apply correction/pause/
 resume and punctual-light GLB import. MCP protocol/cancellation, interactive previews,

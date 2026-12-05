@@ -8,16 +8,23 @@ This document is the living technical source of truth for Orca. It records what 
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
 
-## Orca 1.11.0 release candidate: Scene Editing & Cloud Reliability
+## Published Orca 1.11.0: Scene Editing & Cloud Reliability
 
-Owner selected 1.11.0 for the next minor release. Plugin metadata, MCP identity,
-About/support expectations and updater checks target 1.11.0. The candidate groups
+**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release for
+Godot 4.7.2. Plugin metadata, MCP identity,
+About/support expectations and updater checks target 1.11.0. The release groups
 expanded project Auto apply, linked scene placement/removal, startup verification,
-Cloud context/reliability improvements and optional usage sharing. Current release
-guidance distinguishes this preparation from the latest published 1.10.0.
-Before publication, finalize the changelog date/links, pass release-tag/helper
-builds, verify the deployed Cloud catalog and perform live add/remove acceptance.
-Pushed Cloud source alone does not establish production rollout.
+Cloud context/reliability improvements and optional usage sharing. GitHub published
+[v1.11.0](https://github.com/cold-atom/Orca/releases/tag/v1.11.0) on **2026-12-05 UTC**
+at `8b8575c`. [Release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/47540566248)
+and [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/47543306460)
+passed, including all four credential-helper targets. The ZIP, checksum and four
+helpers are published. See the [changelog](CHANGELOG.md#1110---2026-12-05).
+Matching Cloud deployment/catalog and live add/remove/model acceptance remain
+separate; pushed Cloud source alone does not establish production rollout.
+The frozen tag retains candidate-era changelog wording. After the documentation
+correction is committed/pushed, the release description can link to that exact
+corrected commit without replacing the published tag or assets.
 
 Preparation verified on 2026-12-06: isolated Godot 4.7.2 headless editor
 initialization; `settings_view_test.gd`, `update_service_test.gd` and `mcp_test.gd`;
@@ -26,11 +33,12 @@ and `cloud_context_editor_test.gd` all passed without diagnostics. Python
 `update_package_test.py` passed 17 cases with no skips and
 `native_helper_packaging_test.py` passed 8. Editor state was isolated and account
 restore, native downloads, update checks and analytics were suppressed. These
-checks do not replace four-platform release builds or live Cloud/model acceptance.
+local checks complement the passing release workflows; they do not establish live
+Cloud/model acceptance.
 
 ## Published Orca 1.10.0: Qwen, Claude & Blender Reliability
 
-**1.10.0 — Qwen, Claude & Blender Reliability** is the latest published release for
+**1.10.0 — Qwen, Claude & Blender Reliability** is an earlier published release for
 Godot 4.7.2. The published tag's plugin metadata and MCP identity target 1.10.0.
 The [changelog](CHANGELOG.md#1100---2026-11-26)
 groups dedicated providers, official readiness, Blender reliability and managed
@@ -76,7 +84,7 @@ The smoke ZIP is not the final four-platform release asset set. Temporary projec
 ZIPs and runners are removed after verification. Hosted compact finalization remains
 **24562/24576**, with the 64k continuation intact.
 
-## Unreleased: Cloud/BYOK context and workflow parity
+## 1.11.0: Cloud/BYOK context and workflow parity
 
 Owner selected full documented model capacity after a hosted image/coin task
 stopped after six reads and the next request lost the entire original task. Cloud
@@ -103,9 +111,9 @@ streamed in bounded ordered deltas and never persisted. See
 [parity contract](docs/CLOUD_PARITY.md) and the companion capacity/pricing evidence.
 Source/editor/protocol verification uses synthetic models and actual Godot/
 PostgreSQL behavior; live model quality, near-capacity calls and coordinated
-publication/deployment remain acceptance work.
+Cloud deployment remain acceptance work; the plugin changes shipped in 1.11.0.
 
-## Unreleased: opt-in plugin analytics and Cloud admin reporting
+## 1.11.0: opt-in plugin analytics and companion Cloud admin reporting
 
 `analytics_summary.gd` defines a closed 4 KiB metadata-only v1 contract;
 `analytics_service.gd` owns profile-scoped consent, random UUID4 identity, bounded
@@ -138,7 +146,7 @@ daily public GitHub ZIP snapshots and audited manual Store observations. Admin
 `/admin/analytics` reuses existing authority, templates and Cloud operational records.
 Version/platform detail lasts 30 days. Self-reported installations, accounts and
 download events are distinct populations; technical completion is not satisfaction.
-Cloud rollout/ingress acceptance and a new plugin release are required for delivery.
+Plugin analytics shipped in 1.11.0; Cloud rollout/ingress acceptance remains separate.
 
 Permanent normal-editor acceptance covers consent, restart and concurrent separate
 editors, real controller script application/Revert, Plan/Work/follow-ups/Stop/error,
@@ -147,7 +155,7 @@ bounds and narrow five-locale UI. Tests suppress analytics by default with
 `ORCA_DISABLE_ANALYTICS=1`, using disposable editor configuration/data/cache for
 explicit analytics fixtures. See `docs/ANALYTICS.md` and `tests/README.md`.
 
-## Unreleased: unified project Auto apply
+## 1.11.0: unified project Auto apply
 
 The existing **Review edits / Auto apply** choice now covers supported Godot
 project edits together: bounded standalone GDScript/text patches, typed saved-scene
@@ -240,7 +248,7 @@ The journal component covers strict sanitation, count/byte bounds, immutable nat
 hash binding and stale-save retention. These are synthetic-model/real-Godot fixtures;
 real-model owner-task and Windows/macOS interactive acceptance remain separate.
 
-## Unreleased: remove linked instances from an open level
+## 1.11.0: remove linked instances from an open level
 
 Work-mode `propose_scene_changes/remove_node` accepts an exact `node_path` or
 1–16 distinct `node_paths` for sibling level-owned Node2D placements of one prefab.
@@ -266,10 +274,10 @@ the editor and wire contract, not live model decisions.
 `cloud_context_editor_test.gd` exercises the five-coin follow-up on both managed
 and direct provider fixtures with real Godot scenes, a renamed unsaved placement,
 unrelated edits, a stale review, script view/background scene, grouped Undo/Redo
-and a public save. Hosted deployment, plugin delivery and paid-model acceptance
-are separate from this local milestone.
+and a public save. The plugin changes shipped in 1.11.0; hosted deployment and
+paid-model acceptance remain separate from these fixtures.
 
-## Unreleased: scene-instance placement without tab chores
+## 1.11.0: scene-instance placement without tab chores
 
 `instantiate_child_scene` now has a dedicated ordinary-2D placement contract in
 `scene_instance_proposal.gd` and `editor_scene_instance_transaction.gd`. It supports
@@ -327,9 +335,9 @@ process verifies actual initialization, score increment, sound-animation start a
 pickup removal. This proves the fixture workflow, not general gameplay or live-model
 quality. See `docs/PROJECT_WORKFLOW.md` and `tests/README.md`.
 
-## Unreleased: project exploration, practical authoring and final startup checks
+## 1.11.0: project exploration, practical authoring and final startup checks
 
-Initial implementation committed at `39d8732`. Published metadata remains 1.10.0.
+Initial implementation committed at `39d8732`; shipped in 1.11.0 at `8b8575c`.
 See [workflow guide](docs/PROJECT_WORKFLOW.md).
 
 ### Completion verification
@@ -471,7 +479,7 @@ acceptance is inferred from those editor tests.
 
 Owner-selected on 2026-11-27 after sequential conversations stopped with generic
 Cloud busy/rate guidance. The compatible 60/minute backend adjustment was activated
-for 1.10.0. The unreleased parity work now preserves exact rate/concurrency/Free
+for 1.10.0. The parity work shipped in 1.11.0 now preserves exact rate/concurrency/Free
 reason codes and bounded integer waits, omits unsafe provider text, and distinguishes
 verified pre-admission rejection from accepted/unknown failures. Previously settled
 usage remains complete after verified rejection. Existing checkpoints and explicit
@@ -675,7 +683,7 @@ Historical preparation notes below; [v1.9.0 subsequently shipped](https://github
 
 At preparation, plugin metadata and MCP client identity targeted **1.9.0** for
 Godot 4.7.2. The release subsequently shipped; the latest published version is
-1.10.0 above. The 1.9.0 candidate grouped
+1.11.0 above. The 1.9.0 candidate grouped
 the Extensions/MCP, dedicated Blender workspace, interactive
 preview, reviewed live-authoring and separate Auto apply work described below.
 The feature revision at `d799e05` passed
@@ -1221,7 +1229,7 @@ was published on November 6 at `29fc480`. Its
 and [release preparation](https://github.com/cold-atom/Orca/actions/runs/42230762190)
 passed, including all four native-helper platforms and binary-free packaging.
 The ZIP/checksum and four helpers are published. Later 1.8.0 and 1.9.0 releases
-are also published, followed by 1.10.0 with passing tag CI and release publication.
+are also published, followed by 1.10.0 and 1.11.0 with passing tag CI and release publication.
 Extended Cloud inspection still requires the matching backend API rollout and
 authenticated catalog refresh. Native-speaker review, real-model usefulness,
 broader themes/platforms and Store moderation remain separate acceptance.
@@ -1476,13 +1484,13 @@ The plugin has public GitHub releases and remains a functional development-stage
 - Update action rows use natural caption minimum sizes so flow layout wraps labeled buttons instead of shrinking them to empty padding-only blocks. Full-width column actions retain clipping when needed. Editor regressions independently measure caption width and containment in both General Settings/up-to-date and available-update notice states, with normal/1.5×/2× fonts, and verify action wiring without opening a real browser or installing an update.
 - Settings uses 7-unit editor-scaled side padding to retain room for those full captions beside a vertical scrollbar. The complete General Settings page is checked at 300-unit width and both 850- and 600-unit heights, including the Script edits help text and visible scrollbar, rather than measuring the update card alone. The updater editor case runs through the isolated normal-editor runner with strict completion/exit/diagnostic checks.
 - `update_package.gd` verifies the official SHA-256 ZIP, bounded central/local headers and file spans before decompression, a strict version/Godot/file manifest, per-file hashes, native helper permissions and complete installed/staged/backup file sets. Local changes, unknown files, symlinks, stale hashes and unsafe/unsupported archives block installation. Read-only checks and staged extraction never load downloaded scripts. Primary hashing/extraction runs on a background thread.
-- **Unreleased, [#12](https://github.com/cold-atom/Orca/issues/12):** installed/staged/backup tree inspection separately recognizes exact `.DS_Store` files with the Finder database signature, empty `.localized` markers and metadata-only AppleDouble v2 sidecars paired with a manifest-listed file or release-owned directory. AppleDouble recognition independently implements the [RFC 1740 Appendix A/B](https://www.rfc-editor.org/rfc/rfc1740#appendix-A) header/descriptor format: at most two unique records, required bounded FinderInfo (possibly containing opaque extended attributes), an optional empty resource fork, confined offsets and no trailing payload outside FinderInfo. Data/nonempty resource forks, unsupported records, malformed files, orphan sidecars, unknown directories and links still fail. All generated metadata shares the existing 128 KiB/file, 8 MiB/aggregate and 4,096 tree-entry limits. Metadata is excluded only from release identity checks; whole-directory moves retain it in backup and restore it on rollback, keeping newer metadata with the staged newer addon. ZIP/manifest path rules stay strict, and recognition works on any OS for copied addon trees. Previously installed 1.9.0/1.10.0 still use their old verifier until the corrected addon is installed.
+- **1.11.0, [#12](https://github.com/cold-atom/Orca/issues/12):** installed/staged/backup tree inspection separately recognizes exact `.DS_Store` files with the Finder database signature, empty `.localized` markers and metadata-only AppleDouble v2 sidecars paired with a manifest-listed file or release-owned directory. AppleDouble recognition independently implements the [RFC 1740 Appendix A/B](https://www.rfc-editor.org/rfc/rfc1740#appendix-A) header/descriptor format: at most two unique records, required bounded FinderInfo (possibly containing opaque extended attributes), an optional empty resource fork, confined offsets and no trailing payload outside FinderInfo. Data/nonempty resource forks, unsupported records, malformed files, orphan sidecars, unknown directories and links still fail. All generated metadata shares the existing 128 KiB/file, 8 MiB/aggregate and 4,096 tree-entry limits. Metadata is excluded only from release identity checks; whole-directory moves retain it in backup and restore it on rollback, keeping newer metadata with the staged newer addon. ZIP/manifest path rules stay strict, and recognition works on any OS for copied addon trees. Previously installed 1.9.0/1.10.0 still use their old verifier until the corrected addon is installed.
 - Explicit confirmation precedes download/install. The current editor must have no dirty scenes/scripts, active Orca requests/approvals, game run, account transition or composer draft, and conversation saving must succeed before handoff. A project-scoped lock serializes cooperating updater instances. Other editors of the same project must be closed; public dirty-state checks cover only the current editor.
 - The trusted copied `update_runner.gd` runs under the current Godot executable in `res://.orca-update/runner/`, a private minimal project outside the loaded addon. It waits for the initiating editor's exit before transactional directory replacement, retains one verified rollback copy and reopens the same project. Unix uses a fixed signal-0 process-existence probe because Godot's process API only tracks child PIDs, and a fixed positional-argument `exec` wrapper detaches closed installer pipes. Windows uses native Godot process APIs. This is never exposed as executable/argument/PID authority to the model.
-- **Unreleased, [#13](https://github.com/cold-atom/Orca/issues/13):** the incoming `orca.gd` registers a dock and toolbar independent of imported textures. After `EditorFileSystem` is idle it checks only the fixed UI texture paths for valid, loadable imports, then loads the chat scene at runtime. Coalesced filesystem notifications retry after repair. Missing assets get localized path-specific guidance; incomplete `chat_window._ready()` leaves guidance instead of a partial UI. The dock preserves explicit opens while waiting. No extra editor process, forced project scan or updater format change is needed, including when the previous release performs the swap. Tests and release preparation exercise the first post-swap launch with a real enabled, ZIP-installed addon (`plugin_lifecycle_test.gd --post-update`).
+- **1.11.0, [#13](https://github.com/cold-atom/Orca/issues/13):** the incoming `orca.gd` registers a dock and toolbar independent of imported textures. After `EditorFileSystem` is idle it checks only the fixed UI texture paths for valid, loadable imports, then loads the chat scene at runtime. Coalesced filesystem notifications retry after repair. Missing assets get localized path-specific guidance; incomplete `chat_window._ready()` leaves guidance instead of a partial UI. The dock preserves explicit opens while waiting. No extra editor process, forced project scan or updater format change is needed, including when the previous release performs the swap. Tests and release preparation exercise the first post-swap launch with a real enabled, ZIP-installed addon (`plugin_lifecycle_test.gd --post-update`).
 - Handoff snapshots the public active display backend (`DisplayServer.get_name()`), preserving headless relaunch even without an available desktop. Godot consumes `--headless` before returning `OS.get_cmdline_args()`, so command-line membership cannot determine this state. The independent restart fixture removes inherited X11/Wayland display variables and verifies the new editor's headless backend.
 - `res://.orca-update/` is import-isolated (`.gdignore`), Git-ignored and protected from agent reads/search/mutations/dependencies/script references. Its bounded ownership, lock, transaction and result records preserve recovery information. Verified rollback is explicit; a retained standalone launcher can restore the original even if the addon directory is absent. Modified/unknown bytes and locks are preserved for manual review.
-- `scripts/package_release.py` produces deterministic addon-only ZIPs with an embedded `update_manifest.json` and checksum sidecar. `.github/workflows/release.yml` prepares an existing stable tag on manual dispatch and publishes only with its explicit checkbox; its updater editor case uses `run_editor_test.py` in the isolated normal-editor lifecycle. Initial release import disables plugins and restores exact project settings, then normal initialization uses the strict bounded diagnostic runner. The first updater-equipped package is installed manually once; developer checkouts and older packages without manifests cannot auto-replace themselves. Version 1.10.0 is published after passing release-tag CI and Prepare Orca release. Contract, operations, bounds and exact manual recovery command: [`docs/UPDATES.md`](docs/UPDATES.md).
+- `scripts/package_release.py` produces deterministic addon-only ZIPs with an embedded `update_manifest.json` and checksum sidecar. `.github/workflows/release.yml` prepares an existing stable tag on manual dispatch and publishes only with its explicit checkbox; its updater editor case uses `run_editor_test.py` in the isolated normal-editor lifecycle. Initial release import disables plugins and restores exact project settings, then normal initialization uses the strict bounded diagnostic runner. The first updater-equipped package is installed manually once; developer checkouts and older packages without manifests cannot auto-replace themselves. Version 1.11.0 is published after passing release-tag CI and Prepare Orca release. Contract, operations, bounds and exact manual recovery command: [`docs/UPDATES.md`](docs/UPDATES.md).
 - Release preparation retains all four native build/real-test jobs from the selected tag, but packaging now uses `--require-platform-helpers --helper-assets <directory>` to emit a **binary-free** plugin ZIP/checksum plus four separate raw helper assets. The generated `native_helpers.json` pins those exact bytes to the plugin version; the unchanged updater manifest records it as an ordinary non-executable addon file. Known helper build products are excluded from the ZIP; unexpected ELF/PE/Mach-O or compiled-library filenames elsewhere are refused. Native workflow outputs are `orca-package`, `orca-native-release-assets` and a local-preparation tar.gz. Publication attaches the ZIP/checksum and matching raw helpers; downloading Actions artifacts never publishes them. Compiled helpers are Git-ignored/export-excluded and the formerly tracked Linux executable is removed. Explicit `--write-manifest` writes both catalog and update manifest into source; source snapshots must match the accepted ZIP and separately published helpers. A pinned source catalog cannot silently change during a rebuild. Workflow permissions/publication ownership remain unchanged. Exact steps are in `docs/UPDATES.md`.
 - The package artifact explicitly includes hidden files for its narrowly scoped `.ci/orca-v*.zip*` upload pattern; otherwise Actions excludes the hidden `.ci` directory during wildcard discovery, even after successful packaging. All four native build/vault/protocol/locking/cross-Godot-process jobs passed in [Tests run #42](https://github.com/cold-atom/Orca/actions/runs/40904709816); its aggregate upload and display-free updater test exposed these two subsequent failures. A new complete CI run and downloaded-package/platform updater acceptance remain required.
 - Release publication supplies an explicit **Full Changelog** link to `CHANGELOG.md` at the selected release tag. The changelog must be finalized before tagging; the version-bound link stays stable as the default branch advances.
@@ -2605,7 +2613,7 @@ three startup-suppression flags. Shutdown warnings/errors remain failures.
 - Editable profiles and fixed-provider origin overrides start Chat-only. Tools are exposed and runtime-permitted only when the request-scoped profile contains a persisted compatibility pass and explicit enablement matching the exact provider, origin, base/chat endpoint, case-sensitive model, reasoning effort, API mode, continuation style, and probe version. The disclosed Test & Enable action supplies enablement intent before the check and enables only after a matching pass; restoring a disabled pass does not enable it.
 - BYOK provider credentials remain in EditorSettings. Managed Orca account refresh/session records use the OS vault; access tokens stay in memory. Complete 1.4.1 CI/native acceptance passed; real browser/downloaded-helper and graphical platform updater acceptance remain separate. New code-navigation schemas stay absent from old Cloud catalogs until backend rollout/refresh.
 - Cost is an estimate unless directly reported by the provider. Catalog prices may become stale, provider markups may differ, and unknown custom models may show unavailable cost or context limits.
-- Orca 1.10.0 is published at `5ad8441` with passing release-tag Tests and Prepare Orca release. It contains dedicated Qwen/native Anthropic, Blender reliability and managed-settings/editor-fixture fixes; its ZIP/checksum and four helpers are published. Native Blender workspace cases cover Linux/Windows/macOS; interactive live-authoring/Godot handoff is Linux-only. Live-provider/real-model quality, native-speaker translation review, Windows/macOS interactive UI, clean-machine/downloaded-package setup, Store moderation and third-party asset attribution remain separate. Historical milestones retain their original verification state.
+- Orca 1.11.0 is published at `8b8575c` with passing release-tag Tests and Prepare Orca release. It contains unified project Auto apply, linked scene workflows, final startup checks, Cloud context/reliability improvements and optional usage sharing; its ZIP/checksum and four helpers are published. Native Blender workspace cases cover Linux/Windows/macOS; interactive live-authoring/Godot handoff is Linux-only. Matching Cloud deployment/catalog refresh, live-provider/real-model quality, native-speaker translation review, Windows/macOS interactive UI, clean-machine/downloaded-package setup, Store moderation and third-party asset attribution remain separate. Historical milestones retain their original verification state.
 
 ## Roadmap
 
@@ -2741,6 +2749,23 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-06 — 1.11.0 publication record and documentation reconciliation
+
+- Confirmed stable GitHub publication on 2026-12-05 UTC at `8b8575c`, passing
+  release-tag Tests (`47540566248`) and Prepare Orca release (`47543306460`),
+  with the ZIP, checksum and all four platform credential helpers published.
+- Reconciled current product, setup, security, workflow, analytics, updater and
+  testing guidance with published 1.11.0; finalized changelog date and links.
+  Historical preparation records retain their at-the-time verification state.
+  Cloud deployment/live acceptance and clean-machine/Store checks remain separate.
+- Documentation verification: all 15 added repository links resolved to existing
+  files/headings; `git diff --check` passed. Isolated Godot 4.7.2 headless import,
+  initialization and normal-editor `plugin_lifecycle_test.gd` passed with no
+  diagnostics and a clean exit.
+- The frozen tag's changelog retains candidate wording; the release-description
+  link can be corrected to the documentation commit after it is pushed, without
+  replacing the tag or distributed assets.
 
 ### 2026-12-03: Cloud context and editor workflow parity
 

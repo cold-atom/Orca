@@ -2,14 +2,15 @@
 
 Orca is a safety-first AI development assistant integrated into the Godot editor.
 
-**1.11.0 — Scene Editing & Cloud Reliability** is the current release candidate
+**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release
 for Godot 4.7.2. It adds expanded project Auto apply, linked scene placement and
 removal, final startup checks, full-context Cloud support and off-by-default usage
 sharing. Matching hosted capabilities require the Cloud deployment and a catalog
-refresh. See the [candidate changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1110--release-candidate).
+refresh. See the [changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1110---2026-12-05)
+and [published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0).
 
-**Orca 1.10.0 — Qwen, Claude & Blender Reliability** is the latest published release
-for Godot 4.7.2. Dedicated Qwen regional/workspace setup and native Anthropic Messages
+The earlier **Orca 1.10.0 — Qwen, Claude & Blender Reliability** release added
+dedicated Qwen regional/workspace setup and native Anthropic Messages. These
 support automatic supported official-profile Agent readiness, with opt-out and
 exact checks for custom/workspace/overridden or unlisted configurations. Blender
 workspace selection, error feedback, Auto apply continuity/pause/resume and validated
@@ -23,14 +24,14 @@ Plugin ZIPs are binary-free. On enable, Orca quietly downloads and verifies this
 platform's credential helper from the matching official GitHub Release if missing.
 Helpers are cached outside the project, with no install prompt or update notice.
 Early Cloud sign-in waits in the existing Account page; BYOK/local providers stay
-usable. The [1.10.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/45853541730)
+usable. The [1.11.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/47540566248)
 passed Godot/provider/Blender checks and four-platform credential-helper packaging.
-[Release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/45856141644)
+[Release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/47543306460)
 also passed, publishing the ZIP, checksum and four helpers. Live Qwen/Claude
 acceptance remains separate from synthetic fixtures. Interactive
 live-authoring/Godot handoff is verified on Linux; Windows/macOS UI, clean-machine
 setup, real-model quality and Asset Store moderation remain separate. See the
-[1.10.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1100---2026-11-26)
+[1.11.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1110---2026-12-05)
 for the latest published release and the
 [1.9.0 changelog entry](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#190---2026-11-17)
 for the earlier Blender release and the

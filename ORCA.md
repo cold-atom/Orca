@@ -39,13 +39,15 @@ closed levels receive text-preserving insertion. Position is included in the rev
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 
-**1.11.0 — Scene Editing & Cloud Reliability** is the current release candidate.
+**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release
+for Godot 4.7.2, published on **2026-12-05 UTC**.
 It includes expanded project Auto apply, linked 2D instance placement/removal,
 final startup checks, full-context Cloud support and optional usage sharing.
-See the [candidate changelog](CHANGELOG.md#1110--release-candidate).
+See the [changelog](CHANGELOG.md#1110---2026-12-05) and
+[published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0).
 
-**Orca 1.10.0 — Qwen, Claude & Blender Reliability** is the latest published release
-for Godot 4.7.2. It includes dedicated Qwen and native Anthropic providers,
+The earlier **Orca 1.10.0 — Qwen, Claude & Blender Reliability** release
+includes dedicated Qwen and native Anthropic providers,
 with automatic supported official-profile Agent readiness, exact-profile checks for
 workspace/custom/unlisted configurations and synthetic transport/editor coverage.
 It also improves Blender workspace selection, local-input error correction,

@@ -8,10 +8,13 @@ Published **1.9.0** adds localized Extensions/Blender setup, asset review,
 interactive preview controls and bounded live-authoring/Auto apply confirmations.
 Published **1.10.0** adds localized Qwen/Anthropic setup and official
 Agent readiness, plus Blender scope/error/automation pause/resume feedback.
+Published **1.11.0** adds localized project Auto apply, linked scene workflows,
+startup verification and optional usage-sharing controls.
 See the [1.7.0 changelog](../CHANGELOG.md#170---2026-11-06) for the published
 language feature, [1.8.0](../CHANGELOG.md#180---2026-11-13) for the published workflow
 updates, [1.9.0](../CHANGELOG.md#190---2026-11-17) for published Blender workflows
-and [1.10.0](../CHANGELOG.md#1100---2026-11-26) for the latest release. Independent
+and [1.10.0](../CHANGELOG.md#1100---2026-11-26) for provider/Blender reliability.
+See [1.11.0](../CHANGELOG.md#1110---2026-12-05) for the latest release. Independent
 translation review remains separate from catalog and synthetic layout checks.
 
 ## User behavior

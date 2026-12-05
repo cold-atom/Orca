@@ -80,8 +80,10 @@ cancellation and supported versions.
 
 ## Supported Version
 
-Security work targets the latest published **Orca 1.10.0** for Godot 4.7.2.
-The release adds dedicated Qwen/native Anthropic
+Security work targets the latest published **Orca 1.11.0** for Godot 4.7.2.
+The release adds unified exact-project Auto apply, source-bound startup checks,
+guarded linked scene edits and off-by-default metadata-only usage sharing.
+The earlier 1.10.0 release added dedicated Qwen/native Anthropic
 providers and supported official-profile readiness; endpoint/model readiness never
 grants edit authority. Native signed/redacted thinking remains exact-profile,
 active-turn-only and excluded from history, support reports and error evidence.
@@ -90,9 +92,9 @@ plugin validation proves no dispatch. Genuine failures pause the affected scope
 and require explicit resume; accepted work is never replayed.
 Plan/Work, original-proposal approval, conflict checks and execution trust remain
 enforced. Packaging remains binary-free and requires complete shipped Blender
-runtime source. The [1.10.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/45853541730)
+runtime source. The [1.11.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/47540566248)
 passed Godot, three-platform native Blender and four-platform credential-helper/
-package CI. [Release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/45856141644)
+package CI. [Release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/47543306460)
 also passed. Live-provider/downloaded-package acceptance, real-model quality,
 Windows/macOS interactive UI and Asset Store acceptance
 remain separate.
@@ -110,7 +112,7 @@ Use GitHub's private vulnerability reporting for this repository when it is enab
 
 Please allow time for investigation and a coordinated fix before public disclosure.
 
-## Optional plugin analytics (unreleased)
+## Optional plugin analytics (1.11.0)
 
 Usage sharing is off until an explicit System Settings choice. Model tools, history,
 provider/account readiness and edit grants cannot activate it. A random editor-profile

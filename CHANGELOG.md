@@ -4,12 +4,14 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
-## 1.11.0 — Release candidate
+## 1.11.0 - 2026-12-05
 
 **Scene Editing & Cloud Reliability** for Godot 4.7.2.
 
-Prepared for release; publication date, release-tag checks and matching Cloud
-deployment acceptance are finalized before publication.
+[Published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0) ·
+[release-tag tests](https://github.com/cold-atom/Orca/actions/runs/47540566248) ·
+[release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/47543306460).
+Published at `8b8575c`; date uses GitHub's UTC publication timestamp.
 
 ### Added
 
@@ -17,13 +19,13 @@ deployment acceptance are finalized before publication.
 
 - Full-context Cloud catalog negotiation, separate verified input ceilings,
   documented direct Foundry model limits and input-based hosted pricing tiers.
-  Matching Cloud profiles/accounting require backend rollout and publication.
+  Matching Cloud profiles/accounting require backend rollout and catalog refresh.
 
 - Explicit off-by-default usage sharing with a random editor-profile identifier,
   inspectable metadata-only daily summaries, bounded queue/transport and cross-editor
   revocation. Linked Cloud reports expire after 30 days; identifier-free trends last
   12 months. Companion Cloud source provides admin-only analytics and download
-  observations; deployment and plugin release are required.
+  observations; matching backend deployment is required for report ingestion.
 
 - Unified versioned project Auto apply for supported Godot scripts/text, scene and resource references, Input Map, main-scene and project-settings edits, including exact-source non-`@tool` preparation. Existing script-only grants use an explicit upgrade through the same control.
 - Compact automatic structured results with Details and Undo/Revert, guarded saving of eligible initially clean editor scenes, source-bound startup receipts and durable project-edit recovery checkpoints. Earlier unsaved work stays intact.
@@ -55,6 +57,12 @@ deployment acceptance are finalized before publication.
 - The **Final startup check** setting now wraps in narrow docks at larger translated font sizes.
 - [#12](https://github.com/cold-atom/Orca/issues/12): Bounded Finder `.DS_Store` files, empty `.localized` markers and validated metadata-only AppleDouble sidecars no longer block addon verification. Metadata stays with the retained addon through installation and rollback; local changes, unknown files, symlinks and resource-fork content remain protected.
 - [#13](https://github.com/cold-atom/Orca/issues/13): After an update, Orca waits for Godot to import its icons and logo before opening the chat UI. If an asset cannot be imported, the dock names it and retries after repair instead of opening blank.
+
+### Verification And Known Limits
+
+- Release-tag Tests and Prepare Orca release passed at `8b8575c`. Godot checks, native Blender workspaces on Linux/Windows/macOS and all four credential-helper targets passed; the version-matched ZIP, checksum and four helpers are published.
+- Matching Cloud deployment/catalog refresh and live model acceptance remain separate from plugin publication and synthetic fixtures. Startup checks verify bounded startup behavior, not gameplay correctness.
+- Windows/macOS interactive UI, independent translation review, clean-machine/downloaded-package setup and Asset Store acceptance remain separate checks. Existing Plan/Work, approval, conflict protection, checkpoint and Undo/Revert contracts remain intact.
 
 ## 1.10.0 - 2026-11-26
 

@@ -20,8 +20,9 @@ separately enable reviewed live authoring, changing its role to **Create & edit*
 Published **Orca 1.9.0 — Blender Asset Studio & Live Authoring** introduced
 **Settings → Extensions**, using the supplied puzzle-piece icon. Published
 **1.10.0 — Qwen, Claude & Blender Reliability** adds workspace scope
-selection, clearer input correction and explicit automation pause/resume. **1.10.0
-is the latest published release.** See the
+selection, clearer input correction and explicit automation pause/resume.
+**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release.
+See the [1.11.0 changelog](../CHANGELOG.md#1110---2026-12-05),
 [1.10.0 changelog](../CHANGELOG.md#1100---2026-11-26) and
 [1.9.0 changelog](../CHANGELOG.md#190---2026-11-17).
 
