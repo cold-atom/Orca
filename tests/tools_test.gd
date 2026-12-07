@@ -47,6 +47,7 @@ func _run() -> void:
 	_test_path_boundaries()
 	_test_symlink_boundary(fixture_absolute)
 	_test_patch_lifecycle()
+	_test_patch_validation()
 	_test_safe_replacement_faults()
 	_test_gdscript_patch_lifecycle()
 	_test_raw_scene_script_guard()
@@ -323,6 +324,42 @@ func _test_patch_lifecycle() -> void:
 	_expect(_read(new_path) == "created", "new-file application should write reviewed content")
 	_expect(Tools.revert_file_edit(new_proposal).begins_with("Reverted"), "new-file proposal should revert")
 	_expect(not FileAccess.file_exists(new_path), "reverting a created file should remove it")
+
+
+func _test_patch_validation() -> void:
+	var existing_path := _fixture_path.path_join("validation.txt")
+	_write(existing_path, "one\ntwo\nthree\n")
+	var original_bytes := _read(existing_path)
+
+	# Malformed edit: missing fields
+	var result = Tools.prepare_reviewed_change("apply_patch", "missing_field", {"filepath": existing_path, "base_hash": original_bytes.sha256_text(), "edits": [{"start_line": 1}]})
+	_expect(not result.get("success", true), "prepare_reviewed_change should reject edit without required fields")
+	_expect(_read(existing_path) == original_bytes, "disk bytes must be unchanged after rejected missing-field edit")
+
+	# Malformed edit: string line number
+	result = Tools.prepare_reviewed_change("apply_patch", "string_line", {"filepath": existing_path, "base_hash": original_bytes.sha256_text(), "edits": [{"start_line": "1", "end_line": 1, "replacement": "x"}]})
+	_expect(not result.get("success", true), "prepare_reviewed_change should reject string start_line")
+	_expect(_read(existing_path) == original_bytes, "disk bytes must be unchanged after rejected string type")
+
+	# Malformed trailing edit in a batch
+	result = Tools.prepare_reviewed_change("apply_patch", "bad_batch", {"filepath": existing_path, "base_hash": original_bytes.sha256_text(), "edits": [
+		{"start_line": 1, "end_line": 1, "replacement": "ONE"},
+		{"start_line": 2, "end_line": 2, "replacement": 42}
+	]})
+	_expect(not result.get("success", true), "prepare_reviewed_change should reject batch where second edit has non-string replacement")
+	_expect(_read(existing_path) == original_bytes, "disk bytes must be unchanged after rejected batch")
+
+	# No actionable proposal on malformed input
+	_expect(not result.has("status") or result["status"] != "pending", "malformed input must not produce an actionable proposal with pending status")
+	_expect(not result.has("kind") or result["kind"] != "file_patch", "malformed input must not create a file_patch proposal")
+
+	# Accepted integral-number case from JSON (2.0)
+	result = Tools.prepare_reviewed_change("apply_patch", "json_integral", {"filepath": existing_path, "base_hash": original_bytes.sha256_text(), "edits": [
+		{"start_line": 2.0, "end_line": 2.0, "replacement": "TWO"}
+	]})
+	_expect(result.get("success", false), "prepare_reviewed_change should accept integral float 2.0 from JSON")
+	_expect(result.get("new_content") == "one\nTWO\nthree\n", "integral float 2.0 should produce correct content")
+	_expect(result.get("status") == "pending", "accepted integral float edit should produce a pending actionable proposal")
 
 
 func _test_raw_scene_script_guard() -> void:

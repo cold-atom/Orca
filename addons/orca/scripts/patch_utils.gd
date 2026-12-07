@@ -17,6 +17,9 @@ static func apply_line_edits(content: String, edits: Array) -> Dictionary:
 		for line_field in ["start_line", "end_line"]:
 			if typeof(raw_edit[line_field]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(raw_edit[line_field])) or float(raw_edit[line_field]) != floorf(float(raw_edit[line_field])):
 				return {"success": false, "error": "Edit %d %s must be a whole number." % [normalized.size() + 1, line_field]}
+			var line_value: float = float(raw_edit[line_field])
+			if line_value < 0.0 or line_value > 9007199254740991.0:
+				return {"success": false, "error": "Edit %d %s %s is outside the supported line-number range." % [normalized.size() + 1, line_field, raw_edit[line_field]]}
 		if typeof(raw_edit["replacement"]) != TYPE_STRING:
 			return {"success": false, "error": "Edit %d replacement must be a string." % (normalized.size() + 1)}
 		var start_line := int(raw_edit["start_line"])
