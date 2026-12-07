@@ -9,6 +9,7 @@ func _init() -> void:
 	_test_materialization()
 	_test_newline_preservation()
 	_test_invalid_edits()
+	_test_strict_validation()
 	_finish()
 
 
@@ -54,6 +55,39 @@ func _test_invalid_edits() -> void:
 		{"start_line": 1, "end_line": 3, "replacement": "x"},
 		{"start_line": 2, "end_line": 1, "replacement": "y"}
 	], "reject insertion inside a replacement")
+
+
+func _test_strict_validation() -> void:
+	# Missing fields
+	_expect_failure("one\ntwo\n", [{}], "reject edit without start_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "replacement": "x"}], "reject edit without end_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": 1}], "reject edit without replacement")
+	# Incorrect types
+	_expect_failure("one\ntwo\n", [{"start_line": "1", "end_line": 1, "replacement": "x"}], "reject string start_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": true, "replacement": "x"}], "reject boolean end_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": 1, "replacement": 42}], "reject integer replacement")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": 1, "replacement": null}], "reject null replacement")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": null, "replacement": "x"}], "reject null end_line")
+	# Fractional, non-finite, and excessively large values
+	_expect_failure("one\ntwo\n", [{"start_line": 1.5, "end_line": 1, "replacement": "x"}], "reject fractional start_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": 1.1, "replacement": "x"}], "reject fractional end_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": INF, "replacement": "x"}], "reject infinite end_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 1, "end_line": NAN, "replacement": "x"}], "reject NaN end_line")
+	_expect_failure("one\ntwo\n", [{"start_line": 100000000000000000, "end_line": 1, "replacement": "x"}], "reject excessively large start_line")
+	# Accepted integral floats (JSON 2.0)
+	_expect_content("one\ntwo\nthree\n", [{"start_line": 2.0, "end_line": 2.0, "replacement": "TWO"}], "one\nTWO\nthree\n", "accept integral float start_line 2.0")
+	_expect_content("one\ntwo\nthree\n", [{"start_line": 2, "end_line": 2.0, "replacement": "TWO"}], "one\nTWO\nthree\n", "accept integral float end_line 2.0")
+	# Batch with valid edit followed by malformed edit
+	_expect_failure("one\ntwo\nthree\n", [
+		{"start_line": 1, "end_line": 1, "replacement": "ONE"},
+		{"start_line": 2, "end_line": 2, "replacement": 99}
+	], "reject batch where second edit has non-string replacement")
+	_expect_failure("one\ntwo\nthree\n", [
+		{"start_line": 1, "end_line": 1, "replacement": "ONE"},
+		{"start_line": 2}
+	], "reject batch where second edit is missing fields")
+	# Non-object in array
+	_expect_failure("one\ntwo\n", ["not an object"], "reject string instead of edit object")
 
 
 func _expect_content(content: String, edits: Array, expected: String, label: String) -> void:

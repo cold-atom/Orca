@@ -10,10 +10,18 @@ static func apply_line_edits(content: String, edits: Array) -> Dictionary:
 	var normalized: Array[Dictionary] = []
 	for raw_edit in edits:
 		if typeof(raw_edit) != TYPE_DICTIONARY:
-			return {"success": false, "error": "Every edit must be an object."}
-		var start_line := int(raw_edit.get("start_line", 0))
-		var end_line := int(raw_edit.get("end_line", -1))
-		var replacement := str(raw_edit.get("replacement", ""))
+			return {"success": false, "error": "Every edit must be an object with start_line, end_line, and replacement."}
+		for required_field in ["start_line", "end_line", "replacement"]:
+			if not raw_edit.has(required_field):
+				return {"success": false, "error": "Edit %d is missing the required %s field." % [normalized.size() + 1, required_field]}
+		for line_field in ["start_line", "end_line"]:
+			if typeof(raw_edit[line_field]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(raw_edit[line_field])) or float(raw_edit[line_field]) != floorf(float(raw_edit[line_field])):
+				return {"success": false, "error": "Edit %d %s must be a whole number." % [normalized.size() + 1, line_field]}
+		if typeof(raw_edit["replacement"]) != TYPE_STRING:
+			return {"success": false, "error": "Edit %d replacement must be a string." % (normalized.size() + 1)}
+		var start_line := int(raw_edit["start_line"])
+		var end_line := int(raw_edit["end_line"])
+		var replacement := raw_edit["replacement"] as String
 		if start_line < 1 or start_line > logical_line_count + 1:
 			return {"success": false, "error": "start_line %d is outside the file." % start_line}
 		if end_line < start_line - 1 or end_line > logical_line_count:
