@@ -1271,6 +1271,10 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 		"apply_patch":
 			if typeof(arguments.get("filepath")) != TYPE_STRING or typeof(arguments.get("base_hash")) != TYPE_STRING or typeof(arguments.get("edits")) != TYPE_ARRAY:
 				return {"success": false, "error": "apply_patch requires string filepath/base_hash and an edits array."}
+			for edit_index in arguments["edits"].size():
+				var edit_error := _validate_patch_edit(arguments["edits"][edit_index], edit_index)
+				if not edit_error.is_empty():
+					return {"success": false, "error": edit_error}
 			return prepare_file_patch(change_id, arguments["filepath"], arguments["base_hash"], arguments["edits"])
 		"propose_input_map_changes":
 			for key in arguments:
@@ -2437,6 +2441,23 @@ static func _is_integer_number(value) -> bool:
 
 static func _run_number(value, minimum: int) -> bool:
 	return _is_integer_number(value) and value >= minimum and value <= 9007199254740991
+
+
+static func _validate_patch_edit(raw_edit, edit_index: int) -> String:
+	if typeof(raw_edit) != TYPE_DICTIONARY:
+		return "edit %d must be an object with start_line, end_line, and replacement." % (edit_index + 1)
+	for required_field in ["start_line", "end_line", "replacement"]:
+		if not raw_edit.has(required_field):
+			return "edit %d is missing the required %s field." % [(edit_index + 1), required_field]
+	for line_field in ["start_line", "end_line"]:
+		var value = raw_edit[line_field]
+		if not _is_integer_number(value):
+			return "edit %d %s must be a whole number (received %s)." % [(edit_index + 1), line_field, type_string(typeof(value))]
+		if value < 0 or value > 9007199254740991:
+			return "edit %d %s %s is outside the supported line-number range." % [(edit_index + 1), line_field, str(value)]
+	if typeof(raw_edit["replacement"]) != TYPE_STRING:
+		return "edit %d replacement must be a string (received %s)." % [(edit_index + 1), type_string(typeof(raw_edit["replacement"]))]
+	return ""
 
 
 static func _tool_success(content: String, data: Dictionary = {}, model_content: String = "") -> Dictionary:
