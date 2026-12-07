@@ -2237,7 +2237,7 @@ Each edit contains:
 
 `end_line = start_line - 1` inserts before `start_line`. Appending after the final line uses `start_line = line_count + 1` and `end_line = line_count`.
 
-Patch materialization validates every edit's required fields and types (`start_line` and `end_line` must be finite mathematical integers; `replacement` must be a string), preserves LF or CRLF boundaries, and rejects malformed, overlapping, duplicate-position, or out-of-range edits. Integral JSON floats (e.g. `2.0`) are accepted; fractional, non-finite, string, boolean, null, and excessively large values are rejected with an edit-specific error. Validation occurs at the `prepare_reviewed_change` tool boundary and in `PatchUtils.apply_line_edits`, both before any type coercion or file access.
+Patch materialization validates every edit's required fields and types (`start_line` and `end_line` must be finite mathematical integers; `replacement` must be a string), preserves LF or CRLF boundaries, and rejects malformed, overlapping, duplicate-position, or out-of-range edits. Integral JSON floats (e.g. `2.0`) are accepted; fractional, non-finite, string, boolean, null, and excessively large values are rejected with an edit-specific error. Validation occurs at the `prepare_reviewed_change` tool boundary (before file access or proposal creation) and in `PatchUtils.apply_line_edits` (before `int()` conversion and file-bound checks).
 
 ### `propose_input_map_changes`
 
