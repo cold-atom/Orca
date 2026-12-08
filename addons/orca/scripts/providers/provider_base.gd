@@ -69,6 +69,10 @@ func api_mode(config: Dictionary) -> String:
 	return "chat_completions"
 
 
+func get_stream_decoder() -> RefCounted:
+	return null
+
+
 func prepare_messages(messages: Array, config: Dictionary) -> Array:
 	return sanitize_messages(messages)
 
