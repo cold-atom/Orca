@@ -59,7 +59,7 @@ static func resolve(model: String, api_url: String = "", fallback_model: String 
 
 
 static func set_endpoint_context(provider: String, api_url: String, model: String, context_window: int) -> void:
-	if provider not in ["qwen", "anthropic"] or api_url.is_empty() or api_url.length() > 4096 or model.is_empty() or model.length() > 256 or context_window <= 0 or context_window > 64000000: return
+	if provider not in ["qwen", "anthropic", "zhipu"] or api_url.is_empty() or api_url.length() > 4096 or model.is_empty() or model.length() > 256 or context_window <= 0 or context_window > 64000000: return
 	var key := _endpoint_context_key(api_url, model)
 	if _endpoint_context.size() >= 256 and not _endpoint_context.has(key): _endpoint_context.erase(_endpoint_context.keys()[0])
 	_endpoint_context[key] = {"provider": provider, "context_window": context_window}

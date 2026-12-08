@@ -1659,7 +1659,7 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 			"role": "assistant",
 			"content": message.get("content", "") if message.get("content") != null else ""
 		}
-		for continuation_field in ["reasoning_content", "reasoning", "reasoning_details", "_orca_responses", "_orca_anthropic"]:
+		for continuation_field in ["reasoning_content", "reasoning", "reasoning_details", "_orca_responses", "_orca_anthropic", "_orca_zhipu"]:
 			if message.has(continuation_field):
 				assistant_message[continuation_field] = message[continuation_field]
 		
@@ -2854,6 +2854,7 @@ func _set_running(value: bool, turn_id: int = -1) -> void:
 			if typeof(message) == TYPE_DICTIONARY:
 				message.erase("_orca_responses")
 				message.erase("_orca_anthropic")
+				message.erase("_orca_zhipu")
 				if _turn_provider_config.get("provider") == "orca_cloud":
 					message.erase("reasoning_content")
 		_turn_provider_config.clear()

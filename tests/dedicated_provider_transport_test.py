@@ -25,6 +25,8 @@ class Handler(BaseHTTPRequestHandler):
             self.server.requests.append((self.path, body))
             if "/mistral/" in self.path:
                 self.mistral(body)
+            elif "/zhipu/" in self.path:
+                self.zhipu(body)
             elif "/anthropic/" in self.path:
                 self.anthropic(body)
             else:
@@ -50,6 +52,14 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.server.requests.append((self.path, None))
+            if "/zhipu/" in self.path:
+                assert self.path.endswith("/v4/models")
+                assert self.headers["Authorization"] == "Bearer synthetic-fixture-key"
+                self.json_reply({"data": [] if "/empty/" in self.path else [
+                    {"id": "glm-5.4", "context_window": 200000, "capabilities": {"completion_chat": True, "vision": True, "function_calling": True}},
+                    {"id": "glm-chat-no-tools", "capabilities": {"completion_chat": True, "vision": False, "function_calling": False}},
+                    {"id": "glm-embedding"}, {"id": "glm-bad", "capabilities": {"completion_chat": "true"}}]})
+                return
             if "/mistral/" in self.path:
                 assert self.path.endswith("/v1/models")
                 assert self.headers["Authorization"] == "Bearer synthetic-fixture-key"
@@ -148,6 +158,88 @@ class Handler(BaseHTTPRequestHandler):
             if scenario == "loop":
                 assert len(results) == 1 and results[0]["tool_call_id"] == "mistral-call"
                 assert results[0]["content"] == "saved script source"
+            self.sse(answer())
+
+    def zhipu(self, body):
+        assert self.path.endswith("/v4/chat/completions")
+        assert self.headers["Authorization"] == "Bearer synthetic-fixture-key"
+        assert body["model"] == "glm-5.4" and body["reasoning_effort"] == "high"
+        assert body["stream"] is True and body["max_tokens"] == 8192
+        assert body["thinking"] == {"type": "enabled", "clear_thinking": True}
+        if body.get("tools"):
+            assert body["parallel_tool_calls"] is False
+        messages = body["messages"]
+        assert all("_orca_zhipu" not in message and "reasoning_details" not in message for message in messages)
+        scenario = self.path.split("/")[-4]
+        results = [message for message in messages if message["role"] == "tool"]
+        assistants = [message for message in messages if message["role"] == "assistant"]
+        for message in assistants:
+            assert message["reasoning_content"] == "PRIVATE_THINKING"
+        def chunk(delta, finish=None):
+            return {"model": body["model"], "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        def answer(text="Z.ai complete"):
+            return [chunk({"reasoning_content": "PRIVATE_THINKING"}), chunk({"content": text[:5]}), chunk({"content": text[5:], "tool_calls": None}, "stop"), "[DONE]"]
+        def tool(identity, name="read_file", arguments='{"path":"res://player.gd"}'):
+            return {"index": 0, "id": identity, "type": "function", "function": {"name": name, "arguments": arguments}}
+        if scenario in ("json", "json_tool", "json_bad_reasoning", "json_oversized", "json_oversized_reasoning"):
+            message = {"role": "assistant", "content": "Z.ai complete", "reasoning_content": "PRIVATE_THINKING", "tool_calls": None}
+            if scenario == "json_tool" and not results:
+                message.update(content=None, tool_calls=[tool("json-call")])
+            if scenario == "json_bad_reasoning":
+                message["reasoning_content"] = ["PRIVATE_THINKING"]
+            if scenario == "json_oversized":
+                message["content"] = "x" * (2 * 1024 * 1024 + 1)
+            if scenario == "json_oversized_reasoning":
+                message["reasoning_content"] = "x" * (2 * 1024 * 1024 + 1)
+            self.json_reply({"model": body["model"], "choices": [{"message": message, "finish_reason": "tool_calls" if scenario == "json_tool" and not results else "stop"}]})
+        elif scenario == "error_http":
+            self.json_reply({"error": {"message": "PRIVATE_THINKING"}}, 400)
+        elif scenario == "error":
+            self.sse([chunk({"reasoning_content": "PRIVATE_THINKING"}), {"error": {"message": "PRIVATE_THINKING"}}])
+        elif scenario == "malformed":
+            self.sse([chunk({"reasoning_content": "PRIVATE_THINKING"}), "{invalid"])
+        elif scenario == "incomplete":
+            self.sse([chunk({"reasoning_content": "PRIVATE_THINKING"}), chunk({"content": "partial"})])
+        elif scenario == "hidden_only":
+            self.sse([chunk({"reasoning_content": "PRIVATE_THINKING"}, "stop"), "[DONE]"])
+        elif scenario == "invalid_arguments":
+            self.sse([chunk({"tool_calls": [tool("bad", arguments='{"unterminated')]}, "tool_calls"), "[DONE]"])
+        elif scenario == "invalid_delta":
+            self.sse([chunk({"content": [{"type": "thinking", "text": "PRIVATE_THINKING"}]}, "stop"), "[DONE]"])
+        elif scenario == "invalid_choices":
+            self.sse([{"choices": [None, None]}, "[DONE]"])
+        elif scenario == "invalid_order":
+            self.sse([chunk({"content": "visible"}, "stop"), chunk({"reasoning_content": "PRIVATE_THINKING"}), "[DONE]"])
+        elif scenario == "length":
+            self.sse([chunk({"content": "partial"}, "length"), "[DONE]"])
+        elif scenario == "missing_finish":
+            self.sse([chunk({"content": "partial"}), "[DONE]"])
+        elif scenario == "oversized":
+            self.sse([chunk({"reasoning_content": "x" * 750000}) for _ in range(3)])
+        elif scenario == "cancel":
+            self.sse([chunk({"reasoning_content": "PRIVATE_THINKING"}), chunk({"content": "cancel here"})], slow=True)
+        elif scenario == "image":
+            images = [part for message in messages if isinstance(message["content"], list) for part in message["content"] if part["type"] == "image_url"]
+            assert len(images) == 1 and images[0]["image_url"]["url"].startswith("data:image/png;base64,")
+            self.sse(answer())
+        elif scenario == "probe":
+            if results:
+                assert len(assistants) == 1
+                self.sse(answer(json.loads(results[0]["content"])["required_reply"]))
+            else:
+                challenge = re.search(r'challenge "([^"]+)"', messages[-1]["content"])[1]
+                self.sse([chunk({"reasoning_content": "PRIVATE_THINKING", "tool_calls": [tool("probe-call", "orca_agent_probe", json.dumps({"challenge": challenge}))]}, "tool_calls"), "[DONE]"])
+        elif scenario == "loop":
+            assert len(assistants) == len(results)
+            for index, result in enumerate(results):
+                assert result["tool_call_id"] == f"zhipu-call-{index}" and result["content"] == "saved script source"
+            if len(results) < 2:
+                call = tool(f"zhipu-call-{len(results)}", arguments='{"path":')
+                tail = {"index": 0, "function": {"arguments": '"res://player.gd"}'}}
+                self.sse([chunk({"reasoning_content": "PRIVATE_"}), chunk({"reasoning_content": "THINKING", "tool_calls": [call]}), chunk({"tool_calls": [tail]}, "tool_calls"), "[DONE]"])
+            else:
+                self.sse(answer())
+        else:
             self.sse(answer())
 
     def anthropic(self, body):
@@ -272,6 +364,9 @@ class DedicatedProviderTransportTest(unittest.TestCase):
 
     def test_mistral_round_trips(self):
         self.round_trips("mistral_provider_integration_test.gd", 26)
+
+    def test_zhipu_round_trips(self):
+        self.round_trips("zhipu_provider_integration_test.gd", 29)
 
     def round_trips(self, case, expected_requests):
         binary = os.environ.get("GODOT_BIN")

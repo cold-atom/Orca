@@ -117,6 +117,7 @@ func sanitize_messages(messages: Array) -> Array:
 		if typeof(message) == TYPE_DICTIONARY:
 			message.erase("_orca_responses")
 			message.erase("_orca_anthropic")
+			message.erase("_orca_zhipu")
 			message.erase("reasoning_content")
 			message.erase("reasoning")
 			message.erase("reasoning_details")
