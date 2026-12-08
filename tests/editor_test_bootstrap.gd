@@ -10,7 +10,7 @@ func _enter_tree() -> void:
 	var case_name := OS.get_environment("ORCA_EDITOR_TEST_CASE")
 	if case_name.is_empty():
 		return # The runner's initial import must not execute a case.
-	if case_name not in CASES and case_name not in ["cloud_context_editor_test.gd", "analytics_editor_test.gd", "provider_settings_editor_test.gd", "provider_adapter_editor_test.gd", "mcp_editor_test.gd", "blender_workspace_editor_test.gd", "blender_session_editor_test.gd"]:
+	if case_name not in CASES and case_name not in ["platformer_exit_editor_test.gd", "cloud_context_editor_test.gd", "analytics_editor_test.gd", "provider_settings_editor_test.gd", "provider_adapter_editor_test.gd", "mcp_editor_test.gd", "blender_workspace_editor_test.gd", "blender_session_editor_test.gd"]:
 		push_error("Unsupported isolated editor test case.")
 		get_tree().quit(2)
 		return

@@ -438,8 +438,8 @@ msgstr "ESTADO DEL EDITOR MODIFICADO"
 msgid "\n\nKeeps the scene open and preserves normal Godot Undo. Applies in the editor only; save the scene before running it. Script trust also covers live attachment, property restoration and revalidation."
 msgstr "\n\nMantiene la escena abierta y conserva el historial de Deshacer de Godot. Se aplica solo en el editor; guarda la escena antes de ejecutarla. La autorización de scripts también abarca la asociación en el editor, la restauración de propiedades y la revalidación."
 
-msgid "Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Do not repeat completed actions. Reassess blocked tasks and use the current mode and normal edit permissions."
-msgstr "Continúa las tareas pendientes de la lista actual. Vuelve a inspeccionar el estado del proyecto antes de actuar. No repitas acciones completadas. Reevalúa las tareas bloqueadas y utiliza el modo actual y los permisos de edición habituales."
+msgid "Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Recheck contradicted items and do not repeat actions that are still confirmed. Reassess blocked tasks and use the current mode and normal edit permissions."
+msgstr "Continúa las tareas pendientes de la lista actual. Vuelve a inspeccionar el estado del proyecto antes de actuar. Revisa las tareas que contradicen el estado actual y no repitas acciones cuyo resultado sigue confirmado. Reevalúa las tareas bloqueadas y utiliza el modo actual y los permisos de edición habituales."
 
 msgid "Finding Orca useful?"
 msgstr "¿Te resulta útil Orca?"

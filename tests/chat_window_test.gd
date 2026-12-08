@@ -73,6 +73,7 @@ func _run() -> void:
 	await _test_compact_composer(view)
 	_test_active_composer_lifecycle(view)
 	await _test_final_rendering(view)
+	await _test_markdown_tables(view)
 	await _test_response_footer(view)
 	await process_frame
 	await process_frame
@@ -152,6 +153,30 @@ func _test_block_parser() -> void:
 	var unmatched := ChatWindow._split_final_message_blocks("Before\n```gdscript\nprint(1)")
 	_expect(unmatched.size() == 1 and unmatched[0].get("type") == "text", "unmatched fences should remain literal prose")
 	_expect(unmatched[0].get("text") == "Before\n```gdscript\nprint(1)", "unmatched fence text should not be lost")
+
+
+func _test_markdown_tables(view) -> void:
+	var source := "Input actions:\r\n| Action | Key |\r\n| :--- | ---: |\r\n| `move\\|left` | A |\r\n| [img]literal[/img] | Space |"
+	var blocks := ChatWindow._split_final_message_blocks(source)
+	_expect(blocks.size() == 2 and _count_blocks(blocks, "table") == 1, "the assistant Markdown table is recognized after prose")
+	if blocks.size() == 2 and blocks[1].get("type") == "table":
+		_expect(blocks[1]["rows"][0] == ["`move|left`", "A"] and blocks[1]["align"] == ["left", "right"], "escaped pipes, alignment and CRLF are handled")
+	_expect(_count_blocks(ChatWindow._split_final_message_blocks("Title\n---\nOrdinary | prose"), "table") == 0, "ordinary pipes and thematic breaks stay prose")
+	_expect(_count_blocks(ChatWindow._split_final_message_blocks("```text\n" + source), "table") == 0, "an unfinished code fence must not render a table")
+	view._clear_chat_feed()
+	view._render_session_event({"type": "message", "kind": "assistant", "sender": "Orca", "text": source, "completion": "complete"})
+	await process_frame
+	await process_frame
+	var table_labels := _collect_nodes(view.chat_feed, "orca_markdown_table", RichTextLabel)
+	_expect(table_labels.size() == 1, "restored assistant responses must render the original Markdown as a table")
+	if table_labels.size() != 1: return
+	var table: RichTextLabel = table_labels[0]
+	table.size.x = 180
+	view._fit_message_label(table)
+	_expect(not table.get_meta("orca_table_grid") and table.text.contains("[b]Action:[/b]") and table.text.contains("[lb]img[rb]"), "narrow tables stack safely with readable headers and literal markup")
+	table.size.x = 720
+	view._fit_message_label(table)
+	_expect(table.get_meta("orca_table_grid") and table.text.begins_with("[table=2]"), "wide tables use columns")
 
 
 func _test_ui_scale_math() -> void:

@@ -441,8 +441,8 @@ msgstr "편집기 상태 변경됨"
 msgid "\n\nKeeps the scene open and preserves normal Godot Undo. Applies in the editor only; save the scene before running it. Script trust also covers live attachment, property restoration and revalidation."
 msgstr "\n\n씬을 열린 상태로 유지하며 Godot의 일반 실행 취소 기록을 보존합니다. 편집기에만 적용되므로 실행하기 전에 씬을 저장하세요. 스크립트 신뢰 승인에는 편집기 내 연결, 속성 복원 및 재검증도 포함됩니다."
 
-msgid "Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Do not repeat completed actions. Reassess blocked tasks and use the current mode and normal edit permissions."
-msgstr "현재 체크리스트의 미완료 작업을 계속하세요. 작업 전에 프로젝트의 현재 상태를 다시 확인하고 완료된 작업은 반복하지 마세요. 막힌 작업을 다시 평가하고 현재 모드와 일반 편집 권한을 따르세요."
+msgid "Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Recheck contradicted items and do not repeat actions that are still confirmed. Reassess blocked tasks and use the current mode and normal edit permissions."
+msgstr "현재 체크리스트의 미완료 작업을 계속하세요. 작업 전에 프로젝트의 현재 상태를 다시 확인하세요. 현재 증거와 맞지 않는 항목을 재검토하고, 결과가 여전히 확인된 작업은 반복하지 마세요. 막힌 작업을 다시 평가하고 현재 모드와 일반 편집 권한을 따르세요."
 
 msgid "Finding Orca useful?"
 msgstr "Orca가 도움이 되었나요?"

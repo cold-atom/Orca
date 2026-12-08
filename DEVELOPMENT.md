@@ -36,6 +36,39 @@ restore, native downloads, update checks and analytics were suppressed. These
 local checks complement the passing release workflows; they do not establish live
 Cloud/model acceptance.
 
+## Unreleased: Work completion, native scene saves and chat tables
+
+- After a confirmed project edit and a checklist update in the same Work turn,
+  a premature text-only stop with pending work gets at most one extra completion
+  request. It counts against the round limit and uses the current permission,
+  context, cancellation and tool-loop gates. Rejection, recovery, save-pending,
+  or dirty editor state suppresses the extra request. Read-only follow-ups never
+  resume an earlier edit. The controller adds a scoped final status when placement
+  was attempted or checklist items remain; model prose is not an edit receipt.
+- An exact linked placement can be associated with the sole, uniquely named
+  in-progress checklist item. An unconfirmed attempt cannot mark that item done;
+  a later exact same-scene, same-path live miss reopens it. The association is
+  session-memory-only; wrong-scene, inaccessible or incomplete results are not
+  absence evidence. Other checklist rows remain model-reported. The usual single
+  request-scoped checklist and complete tool protocol are retained. History
+  distinguishes preparation failure, unresolved apply, rejection and saved/live
+  outcomes, without restoring authority.
+- An otherwise eligible clean open scene can save under the existing project
+  grant with ordinary imported native TrueType fonts. The source, bounded
+  dynamic-font import sidecar and canonical project-local import artifact are
+  bound to save evidence. Custom remaps, fallbacks, preloads and dependencies in
+  the font artifact are out of scope. Exact native font data and saved resource
+  signatures must match. Bounded opaque byte arrays and legacy TileMap layer data
+  use typed content fingerprints, and native tile atlases have a separate
+  per-resource property cap within the existing aggregate work bound. Existing
+  permission, dirty-baseline, checkpoint, conflict and native Undo rules apply.
+  This does not expand which dependencies a linked child can introduce.
+- Completed assistant response and tool-preface Markdown tables use selectable
+  columns when they fit and labeled rows in a compact dock, including on History
+  restore. The bounded parser keeps ordinary pipes/fences literal and escapes
+  model markup; raw Markdown remains the stored source. Live token text remains
+  provisional until the response block completes.
+
 ## Published Orca 1.10.0: Qwen, Claude & Blender Reliability
 
 **1.10.0 — Qwen, Claude & Blender Reliability** is an earlier published release for

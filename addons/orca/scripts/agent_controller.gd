@@ -99,7 +99,7 @@ const TOOL_BATCH_CORRECTION_NOTICE := "ORCA TOOL CALL CORRECTION: The previous a
 const ROUND_BUDGET_WARNING_THRESHOLD := 8
 const EDITOR_SCENE_GUIDANCE := " Native Node2D transforms use saved provenance/live values and preserve earlier dirty work with Undo. Do not ask to save before or between these transforms. Control layout needs clean scriptless/resource-free/connection-free non-Container scenes; attachment needs clean state. The current project permission governs Apply/script preparation. Never bypass with raw .tscn. Report save state separately from verification."
 const MAX_EDITOR_SAVE_RECEIPTS := 8
-const REQUEST_CONTEXT_INDEX_FIELDS := ["_context_message_index", "_task_context_message_index", "_runtime_context_message_index", "_loop_notice_message_index", "_tool_batch_correction_message_index", "_round_budget_message_index", "_loop_cleanup_message_index", "_startup_context_message_index"]
+const REQUEST_CONTEXT_INDEX_FIELDS := ["_context_message_index", "_task_context_message_index", "_runtime_context_message_index", "_loop_notice_message_index", "_tool_batch_correction_message_index", "_round_budget_message_index", "_loop_cleanup_message_index", "_startup_context_message_index", "_work_completion_context_index"]
 
 enum AgentMode {
 	PLAN,
@@ -132,6 +132,14 @@ var _tool_calls_admitted := 0
 var _mode: AgentMode = AgentMode.BUILD
 var _context_message_index := -1
 var _task_context_message_index := -1
+var _work_completion_context_index := -1
+var _work_tasks_updated := false
+var _work_had_project_action := false
+var _work_changed_tasks := false
+var _work_placements := {}
+# Current-session associations only, derived when the model has one active
+# checklist item during an exact placement. Never a source of edit authority.
+var _placement_tasks := {}
 var _runtime_context_message_index := -1
 var _pending_run_observation: Dictionary = {}
 var _observation_generation := 0
@@ -946,6 +954,7 @@ func start_new_session() -> bool:
 	_current_stream_content = ""
 	_reset_session_usage()
 	_tasks.clear()
+	_placement_tasks.clear()
 	_session_allows_auto_apply = true
 	_blender_auto_apply_paused = false
 	apply_project_edit_default()
@@ -1023,6 +1032,7 @@ func restore_session_state(mode: int, continuation: Array, usage: Dictionary, ta
 	_current_stream_content = ""
 	_restore_session_usage(usage)
 	_tasks.assign(task_validation.get("tasks", []))
+	_placement_tasks.clear()
 	mode_changed.emit(_mode)
 	return true
 
@@ -1709,8 +1719,9 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 					"tool_call_id": tool_result["call_id"],
 					"content": tool_result["result"]
 				})
-				if str(tool_result.get("name", "")) == "update_tasks" and bool(tool_result.get("execution", {}).get("success", false)):
+				if (str(tool_result.get("name", "")) == "update_tasks" and bool(tool_result.get("execution", {}).get("success", false))) or _work_changed_tasks:
 					task_context_refresh_needed = true
+					_work_changed_tasks = false
 				_record_recovery_receipt(tool_result)
 				if _cancel_requested:
 					for remaining_index in range(tool_index + 1, message.tool_calls.size()):
@@ -1746,6 +1757,7 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 		else:
 			_record_request_usage(response)
 			if not _owns_turn(turn_id): return
+			if _continue_unfinished_work(turn_id): return
 			var needs_assessment: bool = await _complete_startup_check(turn_id)
 			if not _owns_turn(turn_id): return
 			if _cancel_requested:
@@ -1768,6 +1780,8 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 					if not _loop_cleanup_summary.is_empty():
 						assistant_message["content"] += "\n\nCleanup: " + _loop_cleanup_summary
 					assistant_message["content"] += "\n\n" + _continuation_guidance()
+			var work_summary := _work_completion_summary()
+			if not work_summary.is_empty(): assistant_message["content"] = str(assistant_message.get("content", "")) + "\n\n" + work_summary
 			message_history.append(assistant_message)
 			var content = assistant_message.get("content", "")
 			if typeof(content) != TYPE_STRING:
@@ -1976,7 +1990,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 			var diagnostics: Array = proposal.get("diagnostics", [])
 			for diagnostic in diagnostics:
 				result += "\n%s:%d: %s" % [diagnostic.get("file", ""), diagnostic.get("line", 0), diagnostic.get("message", "")]
-			execution["data"] = {"diagnostics": diagnostics}
+			execution["data"] = {"diagnostics": diagnostics, "change_phase": "preparation"}
 			outcome = "failed"
 		elif proposal.get("no_changes", false) or (proposal.get("kind", "file_patch") == "file_patch" and proposal.get("diff", {}).get("additions", 0) == 0 and proposal.get("diff", {}).get("deletions", 0) == 0):
 			result = "No changes were needed for " + str(proposal.get("filepath", "the target")) + "."
@@ -2012,6 +2026,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 			else:
 				result = resolution.get("result", "Error: The edit decision was interrupted.")
 				outcome = resolution.get("outcome", "failed")
+				execution["data"] = {"change_phase": "decision"}
 	elif result.is_empty():
 		if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 			_executing_tool_call = false
@@ -2066,6 +2081,16 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 			_publish_startup_check()
 		if function_name == "update_tasks" and execution.get("success", false):
 			_tasks.assign(TaskUtils.sanitize_tasks(execution.get("data", {}).get("tasks", [])))
+			_work_tasks_updated = true
+			var reopened := false
+			for task in _tasks:
+				if task["status"] != "completed": continue
+				if _placement_tasks.get(task["content"], {}).get("needs_recheck", false):
+					task["status"] = "pending"
+					reopened = true
+			if reopened:
+				result = "Checklist updated. An unconfirmed or contradicted linked placement remains pending; do not mark it complete until it is resolved."
+				execution["content"] = result
 			tasks_changed.emit(_tasks.duplicate(true))
 
 	if execution.is_empty():
@@ -2075,11 +2100,84 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if not execution.has("content"):
 			execution["content"] = result
 		execution["outcome"] = outcome
+	if expected_turn_id >= 0 and _owns_turn(expected_turn_id):
+		_track_work_outcome(function_name, call_id, outcome, execution, arguments)
 	_executing_tool_call = false
 	if expected_turn_id < 0 or _owns_turn(expected_turn_id):
 		if function_name in REVIEWED_MUTATION_TOOLS and outcome == "failed": usage_operation.emit(signal_turn_id, "failed_edit_operations")
 		tool_execution_completed.emit(signal_turn_id, call_id, function_name, execution, Time.get_ticks_msec() - started_at)
 	return {"call_id": call_id, "name": function_name, "arguments": arguments, "result": result, "outcome": outcome, "execution": execution}
+
+
+func _track_work_outcome(tool: String, call_id: String, outcome: String, execution: Dictionary, arguments: Dictionary) -> void:
+	if tool == "inspect_editor_scene":
+		var missing: Dictionary = execution.get("data", {}).get("missing_node", {})
+		if missing.is_empty(): return
+		for task in _tasks:
+			var binding: Dictionary = _placement_tasks.get(task["content"], {})
+			if binding.is_empty() or binding["scene_path"] != missing["scene_path"] or binding["node_path"] != missing["node_path"]: continue
+			binding["needs_recheck"] = true
+			_work_placements[binding["target"]] = "Missing from the current editor scene"
+			if task["status"] != "completed": continue
+			task["status"] = "pending"
+			_work_changed_tasks = true
+			_work_tasks_updated = true
+		if _work_changed_tasks: tasks_changed.emit(_tasks.duplicate(true))
+		return
+	if _mode != AgentMode.BUILD or not REVIEWED_MUTATION_TOOLS.has(tool): return
+	if outcome in ["applied", "applied_editor", "saved_editor"]: _work_had_project_action = true
+	if tool != "propose_scene_changes": return
+	var operations = arguments.get("operations")
+	if typeof(operations) != TYPE_ARRAY or operations.size() != 1 or typeof(operations[0]) != TYPE_DICTIONARY or operations[0].get("operation") != "instantiate_child_scene": return
+	var proposal: Dictionary = _proposals.get(call_id, {})
+	var scene_path := str(proposal.get("filepath", arguments.get("scene_path", ""))).left(512)
+	var instance: Dictionary = proposal.get("scene_summary", {}).get("instance", {})
+	var node_path := str(instance.get("path", ""))
+	if node_path.is_empty():
+		var parent := str(operations[0].get("parent_path", "."))
+		node_path = ("." if parent == "." else "./" + parent.trim_prefix("./")) + "/" + str(operations[0].get("node_name", ""))
+	var target := (scene_path + " · " + node_path.left(240)).replace("\n", " ").replace("\r", " ")
+	if _work_placements.size() >= 6 and not _work_placements.has(target): _work_placements.erase(_work_placements.keys()[0])
+	var confirmed: bool = not instance.is_empty() and (outcome in ["saved_editor", "applied_editor"] or (outcome == "applied" and proposal.get("exact_applied_state", false) == true))
+	match outcome:
+		"saved_editor", "applied": _work_placements[target] = "Saved" if confirmed else "Placement not confirmed"
+		"applied_editor": _work_placements[target] = "Present in the editor; save pending" if confirmed else "Placement not confirmed"
+		"apply_recovery_required", "applied_recovery": _work_placements[target] = "Recovery required"
+		"rejected": _work_placements[target] = "Rejected; not applied"
+		"cancelled": _work_placements[target] = "Cancelled"
+		_: _work_placements[target] = "Placement not confirmed"
+	var active := _tasks.filter(func(task): return task["status"] == "in_progress")
+	if active.size() != 1 or scene_path.is_empty() or node_path.is_empty(): return
+	var title: String = active[0]["content"]
+	if _tasks.filter(func(task): return task["content"] == title).size() != 1: return
+	if not confirmed and _placement_tasks.has(title) and not _placement_tasks[title].get("needs_recheck", false): return
+	if _placement_tasks.size() >= TaskUtils.MAX_TASKS and not _placement_tasks.has(title): _placement_tasks.erase(_placement_tasks.keys()[0])
+	_placement_tasks[title] = {"scene_path": scene_path, "node_path": node_path, "target": target, "needs_recheck": not confirmed}
+
+
+func _continue_unfinished_work(turn_id: int) -> bool:
+	if not _owns_turn(turn_id) or _cancel_requested or _loop_final_request or _work_completion_context_index >= 0 or _mode != AgentMode.BUILD or not _turn_allows_tools() or not _work_tasks_updated or _tool_rounds >= MAX_TOOL_ROUNDS - 1 or _tool_calls_admitted >= MAX_TOOL_CALLS_PER_TURN:
+		return false
+	if not _work_had_project_action: return false
+	if not _tasks.any(func(task): return task["status"] in ["pending", "in_progress"]): return false
+	if _turn_tool_receipts.any(func(receipt): return receipt["outcome"] in ["rejected", "cancelled", "apply_recovery_required", "applied_recovery", "applied_editor"]): return false
+	if Engine.is_editor_hint() and _startup_editor_dirty(): return false
+	_work_completion_context_index = message_history.size()
+	message_history.append({"role": "system", "content": "ORCA WORK COMPLETION CHECK: The current Work checklist still has unfinished items. Continue any safe remaining step now using the latest project evidence and existing permissions. Do not repeat applied work, bypass blockers, or start a new task. If blocked, record it and report what actually remains. Do not claim saved or verified without matching evidence.\n" + _work_completion_summary()})
+	_tool_rounds += 1
+	workflow_state_changed.emit(turn_id, "checking_completion", {})
+	if _owns_turn(turn_id) and not _cancel_requested: _send_current_request()
+	return true
+
+
+func _work_completion_summary() -> String:
+	var lines := PackedStringArray()
+	for target in _work_placements:
+		lines.append("- %s: %s." % [target, _work_placements[target]])
+	if _work_tasks_updated:
+		var unfinished := _tasks.filter(func(task): return task["status"] in ["pending", "in_progress", "blocked"]).size()
+		if unfinished > 0: lines.append("- Checklist: %d item(s) remain unfinished." % unfinished)
+	return "Orca work status:\n" + "\n".join(lines) if not lines.is_empty() else ""
 
 
 func _startup_validate_path(path: String, allow_root: bool) -> String:
@@ -2396,6 +2494,10 @@ func _clear_turn_loop_state() -> void:
 
 func _reset_turn_recovery_state() -> void:
 	_turn_tool_receipts.clear()
+	_work_placements.clear()
+	_work_tasks_updated = false
+	_work_had_project_action = false
+	_work_changed_tasks = false
 	_last_failure_checkpointed = false
 
 
@@ -3197,6 +3299,7 @@ func _clear_turn_context() -> void:
 	_round_budget_message_index = -1
 	_loop_cleanup_message_index = -1
 	_startup_context_message_index = -1
+	_work_completion_context_index = -1
 	_pending_run_observation.clear()
 	_clear_turn_loop_state()
 

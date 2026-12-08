@@ -685,7 +685,7 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 		"inspect_editor_scene":
 			var inspection := EditorSceneInspector.inspect(arguments, _validate_path)
 			if not inspection.get("success", false):
-				return _tool_error(str(inspection.get("error", "Could not inspect the current editor scene.")))
+				return _tool_error(str(inspection.get("error", "Could not inspect the current editor scene.")), {"missing_node": inspection.get("missing_node", {})})
 			var report: Dictionary = inspection.get("report", {})
 			return _tool_success(str(inspection.get("content", "{}")), {
 				"source": "editor_scene",

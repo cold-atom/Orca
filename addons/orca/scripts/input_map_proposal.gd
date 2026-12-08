@@ -216,7 +216,7 @@ static func _normalize_event(raw, change_index: int, event_index: int) -> Dictio
 		return _failure("changes[%d].events[%d] must be an object." % [change_index, event_index])
 	var type = raw.get("type")
 	if typeof(type) != TYPE_STRING or str(type) not in EVENT_TYPES:
-		return _failure("Unsupported event type at changes[%d].events[%d]." % [change_index, event_index])
+		return _failure("Unsupported event type at changes[%d].events[%d]. Use one of: key, mouse_button, joypad_button, joypad_motion. For physical E, use {\"type\":\"key\",\"physical_keycode\":69}." % [change_index, event_index])
 	var allowed := ["type", "device"]
 	if type == "key":
 		allowed.append_array(["keycode", "physical_keycode", "unicode", "ctrl", "alt", "shift", "meta"])

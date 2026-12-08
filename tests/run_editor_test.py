@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -17,6 +18,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
+    "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "analytics_editor_test.gd": ["auto_apply_test.gd"],
     "project_auto_apply_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -157,6 +159,7 @@ def main() -> int:
     parser.add_argument("--temp-parent", type=Path, default=os.environ.get("ORCA_TEST_TMPDIR"))
     parser.add_argument("--ui-only", action="store_true", help="Auto-apply layout subset")
     parser.add_argument("--post-update", action="store_true", help="Exercise the first editor restart after a packaged addon swap")
+    parser.add_argument("--platformer-source", type=Path, help="Opt-in local Platformer copy with the saved paid-exit prefab and input binding")
     parser.add_argument("--blender-lab-executable", type=Path, help="Opt-in MCP acceptance against an installed official server and an already open default Blender scene")
     parser.add_argument("--blender-workspace-executable", type=Path, help="Opt-in owned Blender workspace acceptance; starts only a disposable workspace")
     parser.add_argument("--blender-session-executable", type=Path, help="Opt-in live-authoring acceptance in an owned disposable interactive Blender")
@@ -169,6 +172,12 @@ def main() -> int:
         parser.error("--ui-only is supported only by auto_apply_editor_test.gd")
     if args.post_update and args.case != "plugin_lifecycle_test.gd":
         parser.error("--post-update requires plugin_lifecycle_test.gd")
+    if (args.case == "platformer_exit_editor_test.gd") != (args.platformer_source is not None):
+        parser.error("platformer_exit_editor_test.gd requires --platformer-source, and other cases do not use it")
+    if args.platformer_source is not None and not all((args.platformer_source / path).exists() for path in (
+        "project.godot", "assets", "scripts", "scenes/game.tscn", "scenes/level2.tscn", "scenes/level1_paid_exit.tscn",
+    )):
+        parser.error("Choose a Platformer source directory containing the two levels and saved paid-exit prefab")
     if args.blender_session_executable is not None:
         if args.case != "blender_session_editor_test.gd" or args.blender_lab_executable is None or not args.graphical:
             parser.error("Live authoring requires its editor case, --graphical and explicit Blender/MCP executables")
@@ -199,6 +208,21 @@ def main() -> int:
             addon_archive = state / "orca-test.zip"
             packaging.build(ROOT / "addons/orca", addon_archive)
         prepare_project(project, args.case, addon_archive)
+        if args.platformer_source is not None:
+            for directory in ("assets", "scripts", "scenes"):
+                shutil.copytree(args.platformer_source / directory, project / directory,
+                                ignore=shutil.ignore_patterns("*.glb", "*.gltf", "*.glb.import", "*.gltf.import"))
+            if (args.platformer_source / "icon.svg").is_file():
+                shutil.copy2(args.platformer_source / "icon.svg", project / "icon.svg")
+            # Some of the fixture's PCM WAV files omit the terminal padding byte
+            # required by RIFF. Normalize the copy, preserving every audio sample.
+            for wav in (project / "assets" / "sounds").glob("*.wav"):
+                data = wav.read_bytes()
+                if len(data) >= 44 and len(data) % 2 and data[:4] == b"RIFF" and data[8:16] == b"WAVEfmt " and data[36:40] == b"data" and struct.unpack_from("<I", data, 40)[0] == len(data) - 44:
+                    wav.write_bytes(data[:4] + struct.pack("<I", len(data) - 7) + data[8:] + b"\0")
+            settings = (args.platformer_source / "project.godot").read_text(encoding="utf-8")
+            settings = re.sub(r"(?ms)^\[editor_plugins\]\n.*?(?=^\[|\Z)", "", settings)
+            (project / "project.godot").write_text(settings.replace('rendering_method="mobile"', 'rendering_method="gl_compatibility"'), encoding="utf-8")
         env = dict(os.environ)
         env.update(
             ORCA_DISABLE_ACCOUNT_RESTORE="1",
@@ -326,6 +350,7 @@ def main() -> int:
         if args.ui_only:
             command += ["--", "--ui-only"]
         marker = {
+            "platformer_exit_editor_test.gd": "platformer_exit_editor_test: PASS",
             "cloud_context_editor_test.gd": "cloud_context_editor_test: 0 failures",
             "project_auto_apply_editor_test.gd": "project_auto_apply_editor_test: 0 failures",
             "scene_instance_editor_test.gd": "scene_instance_editor_test: 0 failures",

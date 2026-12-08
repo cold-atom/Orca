@@ -103,7 +103,9 @@ static func snapshot(root: Node, selection: Array, arguments: Dictionary, unsave
 		roots.append(root)
 	else:
 		var target: Node = root.get_node_or_null(NodePath(str(arguments["node_path"])))
-		if not is_instance_valid(target) or _relative_path(root, target).is_empty() or not _branch_accessible(root, target, path_validator):
+		if not is_instance_valid(target):
+			return _error("No node exists at this exact path in the current edited scene.").merged({"missing_node": {"scene_path": scene_path, "node_path": "./" + str(arguments["node_path"]).trim_prefix("./")}})
+		if _relative_path(root, target).is_empty() or not _branch_accessible(root, target, path_validator):
 			return _error("node_path does not identify an accessible node in the current edited scene.")
 		roots.append(target)
 

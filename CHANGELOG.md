@@ -4,6 +4,10 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
+- Work takes one bounded follow-up on eligible unfinished edits and reports linked-placement outcomes separately from startup verification. Fresh exact editor evidence can reopen a contradicted placement checklist item.
+- Eligible clean open levels can automatically save linked edits with ordinary imported TrueType fonts and bounded packed audio and tile data.
+- Assistant Markdown tables render as columns or compact labeled rows in the dock and conversation History.
+
 ## 1.11.0 - 2026-12-05
 
 **Scene Editing & Cloud Reliability** for Godot 4.7.2.

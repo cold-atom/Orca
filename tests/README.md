@@ -1317,3 +1317,22 @@ Run the isolated two-request compatibility probe through the real local HTTP/SSE
 ORCA_TEST_REQUESTS=2 python3 tests/http_test_server.py
 "$GODOT_BIN" --headless --path . --script res://tests/agent_compatibility_probe_integration_test.gd
 ```
+## Local Platformer exit acceptance (opt-in)
+
+```bash
+python3 tests/run_editor_test.py platformer_exit_editor_test.gd --platformer-source "/path/to/Platformer"
+```
+
+Use the local Level 1/Level 2 source snapshot with the prepared `level1_paid_exit`
+prefab, exit script, `Interact` binding and coin manager changes. The runner
+copies gameplay source and assets into a disposable project, omits unrelated 3D
+models and pads malformed terminal RIFF chunks in the copy without changing audio
+samples. It opens a clean Level 1, uses synthetic model calls and the normal
+project grant to place and save the prefab, checks terrain and startup, then
+reloads the saved level in an independent headless game. The driver positions the
+player at fixture locations, observes actual coin collisions, walks right from
+the ground coin row to the exit with physical D, and sends physical E events to
+check the prompt, lock, held-key/remote negatives, exact deduction and one
+transition to Level 2. This does not cover the full route from spawn or visual
+presentation, and is not a fresh live-model run from an unwired project. No
+source project or saved model settings are changed.

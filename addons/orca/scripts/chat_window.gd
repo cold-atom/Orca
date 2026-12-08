@@ -1093,7 +1093,7 @@ func _on_resume_remaining_work() -> void:
 		return
 	if not prompt_input.text.is_empty() or not _draft_images.is_empty() or not _draft_script_paths.is_empty():
 		return
-	prompt_input.text = Localization.message("Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Do not repeat completed actions. Reassess blocked tasks and use the current mode and normal edit permissions.")
+	prompt_input.text = Localization.message("Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Recheck contradicted items and do not repeat actions that are still confirmed. Reassess blocked tasks and use the current mode and normal edit permissions.")
 	_on_send_button_pressed()
 
 
@@ -1470,6 +1470,14 @@ func _on_workflow_state_changed(state: String, details: Dictionary) -> void:
 			_working_status_label.tooltip_text = str(details.get("explanation", ""))
 		"observing":
 			_show_working_indicator("Observing game")
+		"checking_completion":
+			# The model's first ending was provisional. Retire the streamed
+			# card so it is not mistaken for the eventual Work result.
+			if is_instance_valid(_stream_label):
+				var provisional := _response_panel(_stream_label)
+				if is_instance_valid(provisional): provisional.queue_free()
+			_stream_label = null
+			_stream_content = ""
 		"assessment_ready":
 			if agent_controller.is_busy():
 				_show_working_indicator("Assessing results")
@@ -2686,6 +2694,8 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 			var state_label := " with unsaved changes" if data.get("unsaved_changes", false) else ""
 			var truncation_label := " (truncated)" if data.get("truncated", false) else ""
 			event["summary"] = "Historical live-editor inspection: %d node(s)%s%s. Inspect again for current state." % [node_count, state_label, truncation_label]
+		elif not data.get("missing_node", {}).is_empty():
+			event["summary"] = "Historical inspection: no node existed at the exact path in the current editor scene."
 		else:
 			event["summary"] = "Live editor inspection did not complete."
 	elif str(event.get("name", "")) in ["find_project_symbols", "find_symbol_references"] and outcome == "completed":
@@ -2703,9 +2713,18 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 		if outcome in ["apply_recovery_required", "revert_recovery_required"]:
 			event["summary"] = "Recovery required. See the associated change record."
 		elif outcome in ["failed", "conflict"]:
-			event["summary"] = "Tool did not complete."
+			if data.get("change_phase") == "preparation":
+				event["summary"] = "Change preparation failed before a proposal was applied."
+			elif data.get("change_phase") == "decision":
+				event["summary"] = "Change was not confirmed as applied. See the associated change record."
+			else:
+				event["summary"] = "Tool did not complete."
 		elif outcome == "cancelled":
 			event["summary"] = "Tool was cancelled."
+		elif outcome == "rejected":
+			event["summary"] = "Change rejected; not applied."
+		elif outcome == "saved_editor":
+			event["summary"] = "Applied and saved. Startup verification is separate."
 		elif outcome in ["applied_recovery", "reverted_recovery"]:
 			event["summary"] = "Completed with cleanup required."
 		elif outcome == "applied_editor":
@@ -2729,7 +2748,7 @@ func _update_change_event(change_id: String, status: String, message: String = "
 		var event = events[index]
 		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and (str(event.get("id", "")) == change_id or str(event.get("checkpoint_id", "")) == change_id):
 			event["status"] = status
-			if status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]:
+			if status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
 				event["resolution_message"] = _persisted_recovery_message(message)
 			else:
 				event.erase("resolution_message")
@@ -3074,8 +3093,7 @@ func _finalize_assistant_message(label: RichTextLabel, sender: String, message: 
 	if not is_instance_valid(label):
 		return
 	var blocks := _split_final_message_blocks(message)
-	var has_code := blocks.any(func(block: Dictionary): return block.get("type") == "code")
-	if not has_code:
+	if not blocks.any(func(block: Dictionary): return block.get("type") != "text"):
 		_update_message_label(label, sender, message, color)
 		_set_response_footer(_response_panel(label), attribution)
 		return
@@ -3099,6 +3117,13 @@ func _finalize_assistant_message(label: RichTextLabel, sender: String, message: 
 	for block in blocks:
 		if block.get("type") == "code":
 			_add_code_block(content, str(block.get("language", "")), str(block.get("text", "")))
+		elif block.get("type") == "table":
+			var table := _create_message_text_label()
+			table.set_meta("orca_markdown_table", block)
+			table.add_theme_constant_override("table_h_separation", UiMetrics.scaled_int(12))
+			table.add_theme_constant_override("table_v_separation", UiMetrics.scaled_int(6))
+			content.add_child(table)
+			_queue_message_label_fit(table)
 		elif not str(block.get("text", "")).is_empty():
 			var prose := _create_message_text_label()
 			prose.text = _parse_markdown_to_bbcode(str(block.get("text", "")))
@@ -3289,10 +3314,47 @@ func _fit_message_label(label: RichTextLabel) -> void:
 	if not is_instance_valid(label):
 		return
 	label.remove_meta("fit_queued")
+	if label.has_meta("orca_markdown_table"): _layout_message_table(label)
 	var label_style := label.get_theme_stylebox("normal")
 	var required_height := maxf(1.0, ceilf(label.get_content_height() + label_style.get_minimum_size().y))
 	if not is_equal_approx(label.custom_minimum_size.y, required_height):
 		label.custom_minimum_size.y = required_height
+
+
+func _layout_message_table(label: RichTextLabel) -> void:
+	var table: Dictionary = label.get_meta("orca_markdown_table")
+	var headers: Array = table["headers"]
+	var rows: Array = table["rows"]
+	var font := label.get_theme_font("bold_font")
+	var font_size := label.get_theme_font_size("bold_font_size")
+	var min_width := float(label.get_theme_constant("table_h_separation") * headers.size())
+	for header in headers:
+		min_width += maxf(font_size * 7.0, minf(font_size * 15.0, font.get_string_size(header, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x))
+	var grid := label.size.x >= min_width or rows.is_empty()
+	if label.has_meta("orca_table_grid") and label.get_meta("orca_table_grid") == grid: return
+	label.set_meta("orca_table_grid", grid)
+	var text := PackedStringArray()
+	if grid:
+		text.append("[table=%d]" % headers.size())
+		for header in headers:
+			text.append("[cell expand=1][b]%s[/b][/cell]" % _parse_markdown_to_bbcode(header))
+		for row in rows:
+			for index in range(headers.size()):
+				var alignment: String = table["align"][index]
+				var value := _parse_markdown_to_bbcode(row[index])
+				if alignment != "left": value = "[%s]%s[/%s]" % [alignment, value, alignment]
+				text.append("[cell expand=1]%s[/cell]" % value)
+		text.append("[/table]")
+		label.text = "".join(text)
+	else:
+		for row in rows:
+			var fields := PackedStringArray()
+			for index in range(headers.size()):
+				var header := _parse_markdown_to_bbcode(headers[index])
+				var value := _parse_markdown_to_bbcode(row[index])
+				fields.append(value if header.is_empty() else "[b]%s:[/b] %s" % [header, value])
+			text.append("\n".join(fields))
+		label.text = "\n\n".join(text)
 
 
 func _message_background(kind: String) -> Color:
@@ -3472,17 +3534,26 @@ static func _split_final_message_blocks(text: String) -> Array[Dictionary]:
 	var blocks: Array[Dictionary] = []
 	var text_start := 0
 	var index := 0
+	var table_count := 0
 	while index < lines.size():
 		var stripped := lines[index].strip_edges()
 		if not stripped.begins_with("```"):
+			if table_count < 12 and index + 1 < lines.size() and lines[index + 1].contains("-"):
+				var table := _parse_message_table(lines, index)
+				if not table.is_empty():
+					if index > text_start: blocks.append({"type": "text", "text": "\n".join(lines.slice(text_start, index))})
+					blocks.append(table)
+					index = table["end"]
+					text_start = index
+					table_count += 1
+					continue
 			index += 1
 			continue
 		var closing := index + 1
 		while closing < lines.size() and lines[closing].strip_edges() != "```":
 			closing += 1
 		if closing >= lines.size():
-			index += 1
-			continue
+			break # An unfinished fence is literal, including table-like contents.
 		if index > text_start:
 			blocks.append({"type": "text", "text": "\n".join(lines.slice(text_start, index))})
 		var language := stripped.substr(3).strip_edges().left(40)
@@ -3494,6 +3565,55 @@ static func _split_final_message_blocks(text: String) -> Array[Dictionary]:
 	if blocks.is_empty():
 		blocks.append({"type": "text", "text": normalized})
 	return blocks
+
+
+static func _table_cells(line: String) -> Array[String]:
+	var source := line.strip_edges()
+	var cells: Array[String] = []
+	if source.length() > 8192 or not source.contains("|"): return cells
+	var cell := ""
+	var index := 0
+	var separators := 0
+	var outer_at_end := false
+	while index < source.length():
+		var character := source[index]
+		if character == "\\" and index + 1 < source.length() and source[index + 1] in ["\\", "|"]:
+			cell += source[index + 1]
+			index += 2
+			continue
+		if character == "|":
+			separators += 1
+			if index > 0: cells.append(cell.strip_edges())
+			if cells.size() > 8: return []
+			cell = ""
+			outer_at_end = index == source.length() - 1
+		else:
+			cell += character
+		index += 1
+	if separators == 0: return []
+	if not outer_at_end: cells.append(cell.strip_edges())
+	return cells if cells.size() <= 8 else []
+
+
+static func _parse_message_table(lines: PackedStringArray, start: int) -> Dictionary:
+	var headers := _table_cells(lines[start])
+	if headers.is_empty(): return {}
+	var separator := _table_cells(lines[start + 1])
+	if separator.size() != headers.size(): return {}
+	var alignment: Array[String] = []
+	for cell in separator:
+		var dashes := cell.trim_prefix(":").trim_suffix(":")
+		if dashes.is_empty() or not dashes.replace("-", "").is_empty(): return {}
+		alignment.append("center" if cell.begins_with(":") and cell.ends_with(":") else "right" if cell.ends_with(":") else "left")
+	var rows: Array = []
+	var index := start + 2
+	while index < lines.size() and rows.size() < 32 and not lines[index].strip_edges().begins_with("```"):
+		var row := _table_cells(lines[index])
+		if row.is_empty() or row.size() > headers.size(): break
+		while row.size() < headers.size(): row.append("")
+		rows.append(row)
+		index += 1
+	return {"type": "table", "headers": headers, "align": alignment, "rows": rows, "end": index}
 
 
 func _setup_connection_overlay() -> void:

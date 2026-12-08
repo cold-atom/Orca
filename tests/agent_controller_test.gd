@@ -142,6 +142,7 @@ class FakeTools:
 	var revert_calls := 0
 	var execute_calls := 0
 	var changing_results := false
+	var missing_editor_node := {}
 	var apply_result := "Applied changes to res://fixture.txt"
 	var revert_result := "Reverted changes to res://fixture.txt"
 	var execute_log: Array[Dictionary] = []
@@ -178,6 +179,8 @@ class FakeTools:
 	func execute_tool(tool_name: String, _arguments: Dictionary, game_process_service = null) -> Dictionary:
 		execute_calls += 1
 		execute_log.append({"name": tool_name, "arguments": _arguments.duplicate(true)})
+		if tool_name == "inspect_editor_scene" and not missing_editor_node.is_empty():
+			return {"success": false, "outcome": "failed", "content": "Exact node not found", "data": {"missing_node": missing_editor_node}}
 		if tool_name == "run_current_scene":
 			return game_process_service.start_current_scene(_arguments.get("verification", {}))
 		if tool_name == "run_main_scene":
@@ -237,6 +240,9 @@ class FakeTools:
 					"scene_summary": {"operation": str(operations[0].get("operation", "")), "node_path": str(operations[0].get("node_path", "")), "script_path": str(operations[0].get("script_path", "")), "trust_review": true},
 					"validation": {"valid": true}, "status": "pending"
 				}
+			var summary := {"node_count": 1, "root_type": "Node2D", "root_name": "World"}
+			if operations.size() == 1 and operations[0].get("operation") == "instantiate_child_scene":
+				summary["instance"] = {"path": "./" + str(operations[0].get("node_name", ""))}
 			return {
 				"success": true,
 				"id": change_id,
@@ -249,7 +255,7 @@ class FakeTools:
 				"old_hash": "old-hash",
 				"new_hash": "new-hash",
 				"operations": arguments.get("operations", []).duplicate(true),
-				"scene_summary": {"node_count": 1, "root_type": "Node2D", "root_name": "World"},
+				"scene_summary": summary,
 				"validation": {"valid": true},
 				"status": "pending"
 			}
@@ -316,6 +322,7 @@ class FakeTools:
 		return apply_result
 
 	func apply_reviewed_change(proposal: Dictionary) -> String:
+		if proposal.get("scene_summary", {}).has("instance") and apply_result.begins_with("Applied"): proposal["exact_applied_state"] = true
 		return apply_file_edit(proposal)
 
 	func promote_script_trust(proposal: Dictionary, _authorization: Callable = Callable()) -> Dictionary:
@@ -395,6 +402,7 @@ func _run() -> void:
 	await _test_cancellation_protocol()
 	await _test_task_state()
 	await _test_task_context_refresh()
+	await _test_work_completion_and_reconciliation()
 	await _test_scene_inspection_permission()
 	await _test_project_settings_inspection_permission()
 	await _test_input_map_approval_and_plan_denial()
@@ -1084,6 +1092,40 @@ func _test_task_context_refresh() -> void:
 	await _deliver_completion(controller, {"choices": [{"message": {"role": "assistant", "content": "Finalized with the current checklist."}}]})
 	_expect(controller._task_context_message_index == -1 and _task_context_count(controller.message_history) == 0, "terminal finalization should remove request-scoped checklist context")
 	_expect(controller.snapshot_session_state().get("tasks") == new_tasks, "terminal cleanup must retain the durable current checklist")
+	await _free_controller(controller)
+
+
+func _test_work_completion_and_reconciliation() -> void:
+	var fixture := await _new_controller()
+	var controller = fixture["controller"]
+	var api: FakeApiClient = fixture["api"]
+	var tools: FakeTools = fixture["tools"]
+	controller.edit_proposed.connect(func(turn_id: int, proposal: Dictionary): controller.call_deferred("resolve_edit", proposal["id"], turn_id, true))
+	controller.send_user_message("Place the exit and inspect the level. Do not run the game.")
+	var placing := [{"content": "Place the exit", "status": "in_progress"}, {"content": "Inspect the level", "status": "pending"}]
+	await _deliver_completion(controller, _tool_response([_simple_tool_call("place_tasks", "update_tasks", {"tasks": placing})]))
+	await _deliver_completion(controller, _tool_response([_simple_tool_call("place_door", "propose_scene_changes", {"scene_path": "res://level.tscn", "operations": [{"operation": "instantiate_child_scene", "parent_path": ".", "node_name": "ExitDoor"}]})]))
+	placing[0]["status"] = "completed"
+	await _deliver_completion(controller, _tool_response([_simple_tool_call("place_done", "update_tasks", {"tasks": placing})]))
+	var before := api.requests.size()
+	var ending := {"choices": [{"message": {"role": "assistant", "content": "Finished."}}]}
+	await _deliver_completion(controller, ending)
+	_expect(controller.is_busy() and api.requests.size() == before + 1 and JSON.stringify(api.requests[-1]["messages"]).contains("ORCA WORK COMPLETION CHECK"), "a premature ending after a Work edit should get exactly one bounded completion request")
+	await _deliver_completion(controller, ending)
+	_expect(not controller.is_busy() and api.requests.size() == before + 1 and str(controller.message_history[-1]["content"]).contains("1 item(s) remain unfinished"), "a second ending should report partial work without looping")
+	_expect(_protocol_is_valid(controller.message_history) and not JSON.stringify(controller.message_history).contains("ORCA WORK COMPLETION CHECK"), "completion context must not persist or split tool protocol")
+	controller.send_user_message("Where is the exit?")
+	tools.missing_editor_node = {"scene_path": "res://other.tscn", "node_path": "./ExitDoor"}
+	await _deliver_completion(controller, _tool_response([_simple_tool_call("other_node", "inspect_editor_scene", {"scope": "subtree", "node_path": "./ExitDoor"})]))
+	_expect(controller._tasks[0]["status"] == "completed", "a missing node in a different scene must not reopen the placement")
+	tools.missing_editor_node["scene_path"] = "res://level.tscn"
+	await _deliver_completion(controller, _tool_response([_simple_tool_call("exact_node", "inspect_editor_scene", {"scope": "subtree", "node_path": "./ExitDoor"})]))
+	_expect(controller._tasks[0]["status"] == "pending" and _task_context_count(controller.message_history) == 1, "exact contradictory editor evidence should reopen the associated placement")
+	await _deliver_completion(controller, _tool_response([_simple_tool_call("contradicted_row", "update_tasks", {"tasks": placing})]))
+	_expect(controller._tasks[0]["status"] == "pending", "a checklist replacement cannot override the exact contradiction")
+	before = api.requests.size()
+	await _deliver_completion(controller, ending)
+	_expect(not controller.is_busy() and api.requests.size() == before and str(controller.message_history[-1]["content"]).contains("Missing from the current editor scene"), "a read-only follow-up reports the contradiction without acting on an earlier request")
 	await _free_controller(controller)
 
 

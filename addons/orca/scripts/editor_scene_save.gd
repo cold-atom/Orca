@@ -32,6 +32,16 @@ static func inspect(scene: Node, extra_paths: Array, authorization: Callable) ->
 		elif extension in ["tscn", "tres"]:
 			var error := _native_text_error(read["content"], extension == "tres")
 			if not error.is_empty(): return _error(error)
+		elif extension == "ttf":
+			# Only the editor's native dynamic-font import, not arbitrary font
+			# resources. Keep the import configuration in the save evidence too.
+			var sidecar := _read(source + ".import", state)
+			if not sidecar.get("success", false): return sidecar
+			if not _native_font_import(source, read["header"], sidecar["content"]): return _error("This font is not an ordinary native TrueType import: " + source)
+			var artifact := _font_artifact(source)
+			var cached := _read(artifact, state)
+			if not cached.get("success", false): return cached
+			if not _font_has_native_import(source, artifact): return _error("The imported font has remaps or dependencies outside the native save contract: " + source)
 		elif extension not in NATIVE_FILES: return _error("This resource format needs user-owned saving: " + extension)
 		for descriptor in ResourceLoader.get_dependencies(source):
 			var dependency := _dependency_path(str(descriptor))
@@ -65,6 +75,19 @@ static func resource_state(scene: Node, hashes: Dictionary, authorization: Calla
 			var encoded := _value(ClassDB.class_get_property(node, property["name"]), state, 0, true)
 			if not encoded.get("success", false): return encoded
 			references[str(property["name"])] = encoded["value"]
+		if node.get_class() == "TileMap":
+			# Legacy TileMap layers are native dynamic serialization properties;
+			# ClassDB's fixed property list does not expose their packed tile data.
+			if node.get_script() != null: return _error("Legacy TileMap saving requires native, bounded layers.")
+			var layers: int = (node as TileMap).get_layers_count()
+			if layers > 16: return _error("Legacy TileMap saving requires native, bounded layers.")
+			for index in layers:
+				var key := "layer_%d/tile_data" % index
+				var data = node.get(key)
+				if typeof(data) != TYPE_PACKED_INT32_ARRAY or data.size() > (MAX_FILE_BYTES >> 2): return _error("Legacy TileMap data exceeds the save inspection bound.")
+				var encoded := _value(data.to_byte_array(), state, 0, true)
+				if not encoded.get("success", false): return encoded
+				references[key] = encoded["value"]
 		var metadata := node.get_meta_list()
 		if metadata.size() > 128: return _error("Native save metadata exceeds its bound.")
 		for name in metadata:
@@ -76,8 +99,10 @@ static func resource_state(scene: Node, hashes: Dictionary, authorization: Calla
 	if compare_external:
 		for path in state["external"]:
 			if not _active(state): return _error("Native resource comparison reached its permission/time bound.")
-			var resource = ResourceLoader.load(path, "Resource", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
-			if not _active(state) or not resource is Resource: return _error("The saved native resource could not be compared.")
+			var is_font: bool = path.get_extension().to_lower() == "ttf"
+			if is_font and not _font_has_native_import(path, _font_artifact(path)): return _error("The imported font changed before comparison.")
+			var resource = ResourceLoader.load(path, "FontFile" if is_font else "Resource", ResourceLoader.CACHE_MODE_IGNORE_DEEP)
+			if not _active(state) or not resource is Resource or (is_font and resource.get_class() != "FontFile"): return _error("The saved native resource could not be compared.")
 			var comparison := {"resources": {}, "nodes": {}, "visiting": {}, "work": 0, "bytes": 0, "deadline": state["deadline"], "hashes": hashes, "authorization": authorization, "external": {}}
 			var encoded := _resource(resource, comparison, 0)
 			if not encoded.get("success", false) or encoded["signature"] != state["external"][path]: return _error("An external resource has earlier unsaved changes; save it yourself before automatic scene saving.")
@@ -134,10 +159,38 @@ static func _read(path: String, state: Dictionary, allow_dirty: bool = false) ->
 	context.update(bytes)
 	state["hashes"][path] = context.finish().hex_encode()
 	var content := ""
-	if path.get_extension().to_lower() in ["gd", "tscn", "tres", "gdshader", "gdshaderinc"]:
+	if path.get_extension().to_lower() in ["gd", "tscn", "tres", "gdshader", "gdshaderinc", "import"]:
 		content = bytes.get_string_from_utf8()
 		if content.to_utf8_buffer() != bytes or bytes.has(0): return _error("A save source is not valid bounded UTF-8 text.")
-	return {"success": true, "content": content}
+	return {"success": true, "content": content, "header": bytes.slice(0, 4)}
+
+
+static func _native_font_import(path: String, header: PackedByteArray, content: String) -> bool:
+	if content.length() > 8192 or header not in [PackedByteArray([0, 1, 0, 0]), PackedByteArray([116, 114, 117, 101])]: return false
+	# Parse only literal scalar fields; never deserialize an untrusted Variant.
+	var artifact := _font_artifact(path)
+	var expected := {"importer": '"font_data_dynamic"', "type": '"FontFile"', "path": JSON.stringify(artifact), "source_file": JSON.stringify(path), "fallbacks": "[]", "preload": "[]"}
+	var fields := {}
+	var allowed := RegEx.new()
+	allowed.compile('^(?:[A-Za-z_]+|\"[A-Za-z_]+\")\\s*=\\s*(?:null|true|false|-?[0-9]+(?:\\.[0-9]+)?|\\{\\}|\\[\\]|\"[^\"\\\\]*\"|\\[\"[^\"\\\\]*\"\\])$')
+	for raw in content.split("\n"):
+		var line := raw.strip_edges()
+		if line.is_empty() or line in ["[remap]", "[deps]", "[params]"]: continue
+		if allowed.search(line) == null: return false
+		var key := line.get_slice("=", 0).strip_edges().trim_prefix('"').trim_suffix('"')
+		if fields.has(key): return false
+		fields[key] = line.substr(line.find("=") + 1).strip_edges()
+	for key in expected:
+		if fields.get(key) != expected[key]: return false
+	return fields.get("dest_files") == "[" + JSON.stringify(artifact) + "]"
+
+
+static func _font_artifact(path: String) -> String:
+	return "res://.godot/imported/" + path.get_file() + "-" + path.md5_text() + ".fontdata"
+
+
+static func _font_has_native_import(path: String, artifact: String) -> bool:
+	return not FileAccess.file_exists(path + ".remap") and not FileAccess.file_exists(artifact + ".remap") and Boundary._validate_project_file(artifact).is_empty() and ResourceLoader.get_dependencies(artifact).is_empty()
 
 
 static func _native_text_error(content: String, resource_file: bool) -> String:
@@ -167,7 +220,8 @@ static func _resource(resource: Resource, state: Dictionary, depth: int) -> Dict
 	state["visiting"][id] = true
 	var values := {}
 	var properties := resource.get_property_list()
-	if properties.size() > 512: return _error("Native resource properties exceed their bound.")
+	var property_limit := 4096 if resource.get_class() == "TileSetAtlasSource" else 512
+	if properties.size() > property_limit: return _error("Native resource properties exceed their bound: " + resource.get_class())
 	for property in properties:
 		if (int(property.get("usage", 0)) & PROPERTY_USAGE_STORAGE) == 0: continue
 		var value := _value(resource.get(property["name"]), state, depth + 1, false)
@@ -181,13 +235,16 @@ static func _resource(resource: Resource, state: Dictionary, depth: int) -> Dict
 	var path := str(ClassDB.class_get_property(resource, "resource_path"))
 	if path.begins_with("res://") and not path.contains("::"):
 		if not state["hashes"].has(path): return _error("A live native resource has no saved source binding.")
+		if path.get_extension().to_lower() == "ttf" and (resource.get_class() != "FontFile" or not str(values.get("data", "")).ends_with(":" + str(state["hashes"][path]))): return _error("The live TrueType font does not match its reviewed source bytes.")
 		state["external"][path] = signature
 	return {"success": true, "signature": signature}
 
 
 static func _value(value, state: Dictionary, depth: int, references_only: bool) -> Dictionary:
 	state["work"] += 1
-	if not _active(state) or depth > 16 or state["work"] > MAX_ITEMS: return _error("Native save value inspection reached its work bound.")
+	# This traversal is synchronous. Check authorization before each node/native
+	# resource and before every load/save; scalar serialization cannot dispatch.
+	if Time.get_ticks_msec() >= state["deadline"] or depth > 16 or state["work"] > MAX_ITEMS: return _error("Native save value inspection reached its work bound.")
 	if value is Resource:
 		var encoded := _resource(value, state, depth + 1)
 		if not encoded.get("success", false): return encoded
@@ -202,6 +259,15 @@ static func _value(value, state: Dictionary, depth: int, references_only: bool) 
 			if not item.get("success", false): return item
 			output.append([var_to_str(key), item["value"]] if typeof(value) == TYPE_DICTIONARY else item["value"])
 		return {"success": true, "value": output}
+	if typeof(value) == TYPE_PACKED_BYTE_ARRAY:
+		# Native tile, audio and font payloads are opaque bytes. Hash the exact
+		# ordered contents under the byte budget instead of expanding them as text.
+		state["bytes"] += value.size()
+		if value.size() > MAX_FILE_BYTES or state["bytes"] > MAX_BYTES: return _error("Native packed bytes exceed the save inspection bound.")
+		var digest := HashingContext.new()
+		digest.start(HashingContext.HASH_SHA256)
+		if not value.is_empty(): digest.update(value)
+		return {"success": true, "value": "PackedByteArray:%d:%s" % [value.size(), digest.finish().hex_encode()]}
 	if typeof(value) >= TYPE_PACKED_BYTE_ARRAY and value.size() > MAX_ITEMS: return _error("Native packed resource data exceeds its bound.")
 	var encoded := var_to_str(value)
 	if encoded.length() > 65536: return _error("Native resource text exceeds its bound.")
