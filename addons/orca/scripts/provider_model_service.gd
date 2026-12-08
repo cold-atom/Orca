@@ -111,12 +111,12 @@ func _merge_public_metadata(provider_id: String, models: Array[Dictionary], api_
 	# Mistral overrides retain exact-profile discovery/cache evidence, but may
 	# never populate canonical public capabilities for another endpoint.
 	if provider_id == "mistral" and api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
-	if provider_id in ["qwen", "anthropic"]:
+	if provider_id in ["qwen", "anthropic", "zhipu"]:
 		for model in models:
 			ModelMetadata.set_endpoint_context(provider_id, api_url, str(model.get("id", "")), int(model.get("context_window", 0)))
 		# Editable/discovery evidence stays endpoint-scoped. It cannot become
 		# canonical public vision/pricing metadata for another origin or region.
-		if provider_id == "qwen" or api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
+		if provider_id in ["qwen", "zhipu"] or api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
 	var metadata_provider := ModelMetadata.infer_provider(api_url)
 	if metadata_provider.is_empty():
 		metadata_provider = provider_id

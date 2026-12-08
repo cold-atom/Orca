@@ -282,7 +282,18 @@ continuation is active-turn-only. Accepted failures/Stop never replay tool work;
 remaining/reserved allowance is visible in Account/Console. Backend sessions
 currently have an absolute lifetime, so expiry/revocation can require reauthentication.
 
-Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Qwen, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Z.ai (GLM), Qwen, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+
+### Z.ai (Zhipu GLM, unreleased)
+
+1. Select **Z.ai (GLM)** in **Settings → Provider** and enter a [Z.ai API key](https://open.bigmodel.cn/usercenter/apikeys). The dedicated BYOK route is `https://open.bigmodel.cn/api/paas/v4`; requests and billing belong to your Zhipu account.
+2. The default model is `glm-5.4`. **Refresh Models** uses `/models`; enter an exact model ID manually if discovery fails or omits a model. Discovery keeps compatible GLM chat IDs and typed vision/function-calling capabilities. Unknown context limits and prices remain unavailable.
+3. Exact official `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` profiles have automatic Agent readiness with a persistent opt-out. Negative discovered function-calling support blocks tools. Other models or endpoint overrides require the existing exact-profile **Test & Enable Agent tools** check; remote overrides also need exact-origin confirmation.
+4. GLM-5.4 and supported GLM-5.3 models offer **Low / High / Max** reasoning effort. GLM-5.2 additionally accepts its documented compatibility levels. Older and unknown models keep **Provider default**. Output is capped at 8192 tokens, including reasoning.
+5. Standard SSE streams expose only visible text. Private `reasoning_content` is retained, bounded and returned unmodified only with matching assistant tool calls during the active turn and exact endpoint/model/effort/credential profile. It is never displayed or saved in conversation history. Completion, failure and Stop clear the turn's private continuation; later user turns do not replay it.
+6. GLM-5.4 supports image attachments through ordinary `image_url` blocks. Use discovered vision support or the existing explicit image-capability setting when the profile is unconfirmed.
+
+Automated coverage uses synthetic HTTP/SSE replies and a real two-process Godot editor lifecycle, including narrow layouts in all five interface languages. Live account/model availability, authenticated discovery and reasoning-heavy task quality still require acceptance with a real key.
 
 ### Mistral
 

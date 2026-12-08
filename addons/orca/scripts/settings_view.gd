@@ -20,6 +20,7 @@ const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
 const QwenProvider = preload("res://addons/orca/scripts/providers/qwen_provider.gd")
 const AnthropicProvider = preload("res://addons/orca/scripts/providers/anthropic_provider.gd")
 const MistralProvider = preload("res://addons/orca/scripts/providers/mistral_provider.gd")
+const ZhipuProvider = preload("res://addons/orca/scripts/providers/zhipu_provider.gd")
 const PLUGIN_CONFIG_PATH := "res://addons/orca/plugin.cfg"
 const ORCA_LOGO_PATH := "res://addons/orca/assets/orca.svg"
 const PROVIDER_ICON = preload("res://addons/orca/assets/providerconfig.svg")
@@ -1562,6 +1563,7 @@ func _set_efforts(efforts, selected_effort: String) -> void:
 	if _current_provider == "qwen": efforts = QwenProvider.efforts_for_model(_selected_model)
 	if _current_provider == "anthropic": efforts = AnthropicProvider.efforts_for_model(_selected_model)
 	if _current_provider == "mistral": efforts = MistralProvider.efforts_for_model(_selected_model)
+	if _current_provider == "zhipu": efforts = ZhipuProvider.efforts_for_model(_selected_model)
 	if _current_provider == "orca_cloud":
 		efforts = PackedStringArray()
 		selected_effort = "default" # The managed profile supplies its tested default.

@@ -532,6 +532,87 @@ user follow-up remain non-replaying. Strict-allowlist support-report correlation
 and a dedicated persistent countdown UI remain future work; the published 1.10.0
 still has its original generic error presentation.
 
+## Unreleased: Dedicated Z.ai (Zhipu GLM) BYOK provider
+
+`providers/zhipu_provider.gd` follows the Mistral adapter contracts and registers
+`zhipu` / **Z.ai (GLM)** with bearer authentication, the exact official base
+`https://open.bigmodel.cn/api/paas/v4`, and initial model `glm-5.4`. Bounded `/models`
+discovery filters non-chat GLM families, accepts ordinary ID-only lists, validates
+optional boolean chat/vision/function capabilities and integral context limits,
+and retains manual entry on empty/failed discovery. Capability evidence remains
+endpoint/credential-bound; discovery context uses the bounded exact-endpoint runtime
+cache and does not populate public vision/pricing metadata. Unknown prices remain
+unavailable. Settings uses the adapter's effort contract for manual and discovered IDs.
+
+Automatic official readiness covers only exact `glm-5.4`, `glm-5.3`, `glm-5.2`,
+`glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` IDs on the pinned route. A negative
+typed discovered function-calling flag denies both readiness and actual tool HTTP
+dispatch. The shared user opt-out, validated credentials/config, exact-origin
+confirmation and passed-and-enabled probe fallback apply. Future IDs and same-origin
+path changes do not inherit readiness. GLM-5.4/5.3 reasoning effort uses only
+`low/high/max`; GLM-5.2 accepts its documented compatibility enum. Unknown/older
+models retain Provider default. Chat output is bounded to 8192 tokens; tools set
+`parallel_tool_calls=false`. No Cloud account/catalog/readiness changes were made.
+
+Z.ai's documented Chat SSE has ordinary string `content`/`reasoning_content`
+deltas and OpenAI-shaped function calls. It uses the existing parser, with no
+custom stream decoder. The Z.ai transport validates choices/order, string content,
+successful `stop/tool_calls` finishes and JSON-object function arguments. Streamed
+and JSON-fallback text/reasoning are bounded to 2 MiB each; tool arguments retain
+the shared bounds and JSON tool records are capped at 2 MiB. Existing 16 MiB
+transport/request, 1 MiB SSE event/line and 16-call limits remain. JSON fallback
+uses a closed completion/message projection and normalizes null tool content to
+the controller's empty string. HTTP/SSE provider error bodies are not echoed,
+since they can quote private reasoning. Stop/failure/reset clear transport buffers.
+
+Unlike Mistral, GLM's tool protocol requires private reasoning replay. The
+`_orca_zhipu` v1 envelope contains an exact provider/base/model/effort/protocol/style/
+credential fingerprint binding and a digest of the visible assistant content and
+canonical function calls. It is attached only to assistant tool-call messages,
+never to final answers. `prepare_messages` strips all raw legacy reasoning and
+envelopes, then projects matching bounded reasoning into outgoing copies only
+after the latest user message. Other profiles/transports cannot forward the
+envelope. The controller retains it only during the active tool turn and clears it
+on every terminal; snapshot/session strict allowlists exclude it even while active.
+`thinking.clear_thinking=true` disables cross-user-turn preserved thinking.
+Visible UI and tool schemas/results never receive reasoning. Plan/Work approvals,
+checkpoints, conflicts, cancellation and complete tool-result history retain their
+existing contracts. GLM-5.4 vision uses the existing capability-gated `image_url`
+projection, with no new image-intake or edit authority.
+
+Public format and effort contracts checked on 2026-12-08:
+[Chat Completion](https://docs.z.ai/api-reference/llm/chat-completion).
+That international reference advertises a different service hostname; this adapter
+pins the requested Bigmodel route and does not automatically trust alternate hosts.
+No authenticated Bigmodel discovery or live model call was available for acceptance.
+
+Completed local verification (Godot 4.7.2, account restore/helper downloads/update
+checks/analytics disabled, disposable XDG config/data/cache):
+
+```bash
+python3 -m unittest discover -s tests -p dedicated_provider_transport_test.py -v
+python3 tests/run_editor_test.py zhipu_provider_editor_test.gd
+python3 -m unittest discover -s tests -p editor_test_runner_test.py -v
+"$GODOT_BIN" --headless --path . --script res://tests/provider_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/dedicated_provider_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/api_client_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/context_budget_test.gd
+```
+
+All passed. `zhipu_provider_integration_test.gd` runs through the isolated transport
+runner: 29 exact requests for discovery/empty manual fallback, two successive tool
+calls/results/final answer, JSON null-content tool continuation, text/reasoning
+limits, malformed/order/error replies, Stop during thinking/text, image projection
+and the actual two-step probe. Existing Mistral (26) and Qwen/Anthropic (22)
+transport requests also pass, totaling 77. The normal-editor fixture checks picker,
+discovery/chat, manual effort changes, negative discovery denial before HTTP,
+credential isolation, persisted profile/opt-out across two clean editor processes,
+and 300-unit layouts in five languages. CI registers the editor case and runs the
+new integration case through the transport suite. Isolated headless editor init
+passed after each changed file. Live paid-provider, graphical and Windows/macOS
+acceptance were not exercised.
+
 ## Unreleased: Dedicated Mistral BYOK provider
 
 The provider registry now includes Mistral alongside OpenAI, Gemini, xAI,
