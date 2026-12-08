@@ -282,7 +282,18 @@ continuation is active-turn-only. Accepted failures/Stop never replay tool work;
 remaining/reserved allowance is visible in Account/Console. Backend sessions
 currently have an absolute lifetime, so expiry/revocation can require reauthentication.
 
-Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Qwen, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+
+### Mistral
+
+1. Select **Mistral** in **Settings → Provider** and enter a [Mistral API key](https://console.mistral.ai/api-keys). Requests use `https://api.mistral.ai/v1`; API access and billing belong to your Mistral account.
+2. Click **Refresh** to discover available chat models, or enter an exact **Model ID** manually. Discovery preserves returned IDs and filters models without chat-completion capability. Vision, reasoning and function-calling capabilities come from typed discovery fields; public pricing is used when available, otherwise pricing remains unavailable.
+3. The initial model is `mistral-large-latest`. For automatic **Agent tools ready**, select one of the explicitly supported IDs: `mistral-small-2603` (Small 4), `mistral-medium-3-5` (Medium 3.5), or `mistral-large-4-0` (Large 4). Other IDs, including the initial alias, require **Test & Enable Agent tools**. Discovery alone cannot enable tools. Use the toggle to opt out; the choice survives provider switches and editor restarts.
+4. Small 4 and Medium 3.5 offer **None / High** reasoning; Large 4 offers **Low / Medium / High**. **Provider default** follows the model's default. Effort choices are model-specific, not inferred from the API-wide enum. Unknown models keep Provider default. Output is capped at 8192 tokens, including reasoning.
+5. Structured thinking stays private in the active request: it is never displayed, saved in history, or replayed in subsequent requests. Orca decodes the final text and function calls from both structured and ordinary replies. Stop clears private state. Mistral recommends replaying thinking for model quality; Orca deliberately follows its stricter privacy contract, so reasoning-heavy continuation quality needs live acceptance.
+6. Attach images only with confirmed model/endpoint vision support. Click **Done** to save and select the profile. Model tools follow Orca's existing Plan/Work and edit-approval rules. Endpoint overrides retain exact-origin confirmation and exact-profile compatibility checks.
+
+This is a dedicated BYOK integration; Orca Cloud accounts, catalogs and managed-model readiness are unaffected. Synthetic HTTP/editor tests cover discovery, streaming, tool continuations, images, cancellation, invalid replies and restart persistence. Live discovery/model quality remains unverified until the optional `ORCA_MISTRAL_LIVE_KEY` checks pass.
 
 ### Qwen
 

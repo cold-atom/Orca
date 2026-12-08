@@ -7,6 +7,8 @@ import shutil
 import tempfile
 import threading
 import base64
+import time
+from contextlib import contextmanager
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,14 +23,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.requests.append((self.path, body))
-            self.anthropic(body) if "/anthropic/" in self.path else self.qwen(body)
+            if "/mistral/" in self.path:
+                self.mistral(body)
+            elif "/anthropic/" in self.path:
+                self.anthropic(body)
+            else:
+                self.qwen(body)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception as error:
             self.server.failures.append(str(error))
             self.send_error(400, "fixture contract failed")
 
-    def sse(self, events):
+    def sse(self, events, slow=False):
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
@@ -37,10 +44,19 @@ class Handler(BaseHTTPRequestHandler):
         for index in range(0, len(payload), 29):
             self.wfile.write(payload[index:index + 29])
             self.wfile.flush()
+            if slow:
+                time.sleep(0.01)
 
     def do_GET(self):
         try:
             self.server.requests.append((self.path, None))
+            if "/mistral/" in self.path:
+                assert self.path.endswith("/v1/models")
+                assert self.headers["Authorization"] == "Bearer synthetic-fixture-key"
+                def model(identity, chat=True, tools=True, vision=True, reasoning=True):
+                    return {"id": identity, "aliases": ["never-substitute-alias"], "max_context_length": 256000, "capabilities": {"completion_chat": chat, "function_calling": tools, "vision": vision, "reasoning": reasoning}}
+                self.json_reply({"data": [model("mistral-small-2603"), model("mistral-large-4-0"), model("chat-without-tools", tools=False, vision=False, reasoning=False), model("mistral-embed", chat=False), {"id": "bad-caps", "capabilities": {"completion_chat": "true"}}]})
+                return
             assert self.path.endswith("/anthropic/discovery/models")
             assert self.headers["x-api-key"] == "synthetic-fixture-key"
             assert self.headers["anthropic-version"] == "2026-10-21"
@@ -52,6 +68,87 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(payload)
         except Exception as error:
             self.server.failures.append(str(error))
+
+    def json_reply(self, reply, status=200):
+        payload = json.dumps(reply).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def mistral(self, body):
+        assert self.path.endswith("/v1/chat/completions")
+        assert self.headers["Authorization"] == "Bearer synthetic-fixture-key"
+        assert body["model"] in ("mistral-small-2603", "mistral-large-4-0")
+        assert body["reasoning_effort"] in (("none", "high") if body["model"] == "mistral-small-2603" else ("low", "medium", "high"))
+        assert body["stream"] is True and body["max_tokens"] == 8192
+        if body.get("tools"):
+            assert body["parallel_tool_calls"] is False
+        messages = body["messages"]
+        assert "PRIVATE_THINKING" not in json.dumps(messages)
+        assert all(not any(key in message for key in ("reasoning_content", "reasoning", "reasoning_details")) for message in messages)
+        scenario = self.path.split("/")[-4]
+        results = [message for message in messages if message["role"] == "tool"]
+        def chunk(delta, finish=None):
+            return {"model": body["model"], "choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
+        def thinking(text="PRIVATE_THINKING"):
+            return {"type": "thinking", "thinking": [{"type": "text", "text": text}]}
+        def answer(text="Mistral complete"):
+            return [chunk({"content": [thinking()]}), chunk({"content": [thinking(""), {"type": "text", "text": text[:7]}]}), chunk({"content": text[7:], "tool_calls": None}, "stop"), {"choices": [], "usage": {"prompt_tokens": 30, "completion_tokens": 5}}, "[DONE]"]
+        if scenario == "usage_retry" and "stream_options" in body:
+            self.json_reply({"error": {"message": "stream_options is unsupported"}}, 400)
+            return
+        if scenario in ("json", "json_string", "json_malformed"):
+            content = "Mistral complete" if scenario == "json_string" else [thinking(), {"type": "text", "text": "Mistral complete"}]
+            if scenario == "json_malformed": content.append({"type": "unknown", "text": "PRIVATE_THINKING"})
+            self.json_reply({"model": body["model"], "choices": [{"message": {"role": "assistant", "content": content, "tool_calls": None, "reasoning_content": "PRIVATE_THINKING"}, "finish_reason": "stop"}]})
+        elif scenario == "error_http":
+            self.json_reply({"error": {"message": "PRIVATE_THINKING"}}, 400)
+        elif scenario == "error":
+            self.sse([chunk({"content": [thinking()]}), {"error": {"message": "PRIVATE_THINKING"}}])
+        elif scenario == "malformed":
+            self.sse([chunk({"content": [thinking()]}), "{invalid"])
+        elif scenario == "incomplete":
+            self.sse([chunk({"content": [thinking()]}), chunk({"content": "partial"})])
+        elif scenario == "missing_finish":
+            self.sse([chunk({"content": "partial"}), "[DONE]"])
+        elif scenario == "invalid_delta":
+            self.sse([chunk({"content": "partial"}), chunk("invalid", "stop"), "[DONE]"])
+        elif scenario == "invalid_arguments":
+            call = {"index": 0, "id": "bad-arguments", "type": "function", "function": {"name": "read_file", "arguments": '{"unterminated'}}
+            self.sse([chunk({"tool_calls": [call]}, "tool_calls"), "[DONE]"])
+        elif scenario == "hidden_only":
+            self.sse([chunk({"content": [thinking()], "tool_calls": None}, "stop"), "[DONE]"])
+        elif scenario == "length":
+            self.sse([chunk({"content": "partial"}, "length"), "[DONE]"])
+        elif scenario == "cancel":
+            self.sse([chunk({"content": [thinking()]}), chunk({"content": "cancel here"})], slow=True)
+        elif scenario == "string":
+            self.sse([chunk({"content": "Mistral complete", "tool_calls": None}, "stop"), "[DONE]"])
+        elif scenario == "image":
+            images = [part for message in messages if isinstance(message["content"], list) for part in message["content"] if part["type"] == "image_url"]
+            assert len(images) == 1 and images[0]["image_url"]["url"].startswith("data:image/png;base64,")
+            assert base64.b64decode(images[0]["image_url"]["url"].split(",", 1)[1]).startswith(b"\x89PNG")
+            self.sse(answer())
+        elif scenario == "probe":
+            if results:
+                assert any(message["role"] == "system" and "ORCA SYNTHETIC CONTINUATION CHECK" in message["content"] for message in messages)
+                self.sse(answer(json.loads(results[0]["content"])["required_reply"]))
+            else:
+                assert body["tools"][0]["function"]["name"] == "orca_agent_probe"
+                challenge = re.search(r'challenge "([^"]+)"', messages[-1]["content"])[1]
+                call = {"index": 0, "id": "probe-call", "type": "function", "function": {"name": "orca_agent_probe", "arguments": json.dumps({"challenge": challenge})}}
+                self.sse([chunk({"content": [thinking()], "tool_calls": [call]}, "tool_calls"), "[DONE]"])
+        elif scenario in ("loop", "invalid_tool") and not results:
+            call = {"index": 0, "id": "mistral-call", "type": "function", "function": {"name": "read_file" if scenario == "loop" else "", "arguments": '{"path":'}}
+            tail = {"index": 0, "function": {"arguments": '"res://player.gd"}'}}
+            self.sse([chunk({"content": [thinking(), {"type": "tool_calls", "tool_calls": [call]}]}), chunk({"tool_calls": [tail]}, "tool_calls"), "[DONE]"])
+        else:
+            if scenario == "loop":
+                assert len(results) == 1 and results[0]["tool_call_id"] == "mistral-call"
+                assert results[0]["content"] == "saved script source"
+            self.sse(answer())
 
     def anthropic(self, body):
         assert self.headers["x-api-key"] == "synthetic-fixture-key"
@@ -171,6 +268,12 @@ class Handler(BaseHTTPRequestHandler):
 
 class DedicatedProviderTransportTest(unittest.TestCase):
     def test_real_provider_round_trips(self):
+        self.round_trips("dedicated_provider_integration_test.gd", 22)
+
+    def test_mistral_round_trips(self):
+        self.round_trips("mistral_provider_integration_test.gd", 26)
+
+    def round_trips(self, case, expected_requests):
         binary = os.environ.get("GODOT_BIN")
         if not binary:
             self.skipTest("Set GODOT_BIN to run actual Godot HTTP/SSE integration")
@@ -181,23 +284,38 @@ class DedicatedProviderTransportTest(unittest.TestCase):
             project.mkdir()
             shutil.copytree(ROOT / "addons/orca", project / "addons/orca", ignore=shutil.ignore_patterns("*.import", "__pycache__", "*.pyc"))
             (project / "tests").mkdir()
-            shutil.copy2(ROOT / "tests/dedicated_provider_integration_test.gd", project / "tests/dedicated_provider_integration_test.gd")
+            shutil.copy2(ROOT / "tests" / case, project / "tests" / case)
             (project / "project.godot").write_text('config_version=5\n[application]\nconfig/name="Orca provider transport fixture"\n')
             server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
             server.requests, server.failures = [], []
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
-            env = dict(os.environ, ORCA_DISABLE_ACCOUNT_RESTORE="1", ORCA_DISABLE_UPDATE_CHECKS="1", ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS="1", XDG_CONFIG_HOME=str(state / "config"), XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache"), ORCA_PROVIDER_FIXTURE_URL=f"http://127.0.0.1:{server.server_port}")
+            env = dict(os.environ, ORCA_DISABLE_ACCOUNT_RESTORE="1", ORCA_DISABLE_UPDATE_CHECKS="1", ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS="1", ORCA_DISABLE_ANALYTICS="1", XDG_CONFIG_HOME=str(state / "config"), XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache"), ORCA_PROVIDER_FIXTURE_URL=f"http://127.0.0.1:{server.server_port}")
             try:
                 self.assertTrue(execute([binary, "--headless", "--editor", "--path", str(project), "--import", "--quiet"], env))
-                passed = execute([binary, "--headless", "--path", str(project), "--script", "res://tests/dedicated_provider_integration_test.gd"], env, "dedicated_provider_integration_test: PASS")
+                passed = execute([binary, "--headless", "--path", str(project), "--script", "res://tests/" + case], env, case.removesuffix(".gd") + ": PASS")
                 self.assertEqual(server.failures, [])
                 self.assertTrue(passed)
-                self.assertEqual(len(server.requests), 22, "accepted requests must not be replayed")
+                self.assertEqual(len(server.requests), expected_requests, "accepted requests must not be replayed")
             finally:
                 server.shutdown()
                 server.server_close()
                 thread.join(timeout=5)
+
+
+@contextmanager
+def mistral_editor_fixture():
+    """Same real HTTP fixture for the normal-editor and restart smoke cases."""
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.requests, server.failures = [], []
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
 
 
 if __name__ == "__main__":
