@@ -1586,7 +1586,6 @@ func _set_efforts(efforts, selected_effort: String) -> void:
 	effort_help.text = "Supported levels depend on your deployment. Provider default does not disable reasoning. For GPT reasoning with tools, prefer Responses; use None on Chat only if the deployment supports it." if _current_provider in ["azure", "custom"] else "Higher effort can improve difficult planning and debugging, but may use more tokens."
 	if _current_provider == "qwen": effort_help.text = "On and Off control thinking on supported Qwen models. Provider default follows the model's default. Workspace and custom profiles need a matching check after changes."
 	if _current_provider == "anthropic": effort_help.text = "Thinking options depend on the selected Claude model. Signed thinking is private and retained only during the active tool turn."
-	if _current_provider == "mistral": effort_help.text = "Reasoning levels depend on the exact Mistral model. Thinking is private and is never displayed, saved or replayed. Provider default follows the model's default."
 
 
 func _sync_api_controls() -> void:
