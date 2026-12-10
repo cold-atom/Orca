@@ -180,13 +180,12 @@ func _route(route: String) -> void:
 	var notes := "res://parity_notes_" + route + ".md"
 	await _call("apply_patch", {"filepath": notes, "base_hash": "", "edits": [{"start_line": 1, "end_line": 0, "replacement": "Five linked coins placed over the bridge."}]})
 	_expect(FileAccess.get_file_as_string(notes).contains("Five linked coins") and store.load_session(session["id"]).get("project_changes", []).size() >= 1, "automatic disk writes retain actual durable source checkpoints")
-	var undo := EditorInterface.get_editor_undo_redo().get_history_undo_redo(EditorInterface.get_editor_undo_redo().get_object_history_id(scene))
-	undo.undo()
-	await _settle()
+	await _scene_history_shortcut(false)
 	_expect(not scene.has_node("Coins/BridgeCoin4") and scene.has_node("Coins/BridgeCoin3"), "native Undo removes only the final coin")
-	undo.redo()
-	await _settle()
+	_expect(game in EditorInterface.get_unsaved_scenes(), "Undo from the saved placement marks the scene dirty")
+	await _scene_history_shortcut(true)
 	_expect(scene.has_node("Coins/BridgeCoin4"), "native Redo restores the same linked placement")
+	_expect(game not in EditorInterface.get_unsaved_scenes(), "Redo back to the saved placement marks the scene clean")
 	EditorInterface.save_scene_as(game, false)
 	await _settle()
 	api.reply("Added five coins over the bridge.")
@@ -210,7 +209,6 @@ func _route(route: String) -> void:
 
 func _remove_group(game: String, scene: Node2D) -> void:
 	var manager := EditorInterface.get_editor_undo_redo()
-	var history := manager.get_history_undo_redo(manager.get_object_history_id(scene))
 	var coins := scene.get_node("Coins")
 	var original := coins.get_node("Coin") as Node2D
 	var before := coins.get_children()
@@ -255,12 +253,12 @@ func _remove_group(game: String, scene: Node2D) -> void:
 	api.reply("Removed the five linked instances. Save pending.")
 	await _idle()
 	if coins.get_child_count() != 1: return
-	history.undo()
+	await _scene_history_shortcut(false)
 	_expect(coins.get_children() == before and original.position == Vector2(45, 55), "one Undo restores exact nodes/order and leaves unrelated edits intact")
 	for n in before: _expect(n.owner == scene and n.get_node("CollisionShape2D").owner == n, "native Undo restores level and prefab ownership")
-	history.redo()
+	await _scene_history_shortcut(true)
 	_expect(coins.get_children() == [original], "one Redo removes exactly the same group")
-	history.undo()
+	await _scene_history_shortcut(false)
 	var fresh := Tools.prepare_reviewed_change("propose_scene_changes", "inverse", args)
 	_expect(fresh.get("success", false), "restored placements accept a fresh review")
 	if not fresh.get("success", false): return
@@ -367,6 +365,25 @@ func _settle() -> void:
 	for frame in 4: await process_frame
 	while EditorInterface.get_resource_filesystem().is_scanning(): await process_frame
 	for frame in 4: await process_frame
+
+
+func _scene_history_shortcut(redo: bool) -> void:
+	# Drive the editor manager so the scene action and saved-version stacks stay
+	# in sync. Calling the underlying UndoRedo directly bypasses that bookkeeping.
+	EditorInterface.set_main_screen_editor("2D")
+	var viewport := EditorInterface.get_base_control().get_viewport()
+	var focused := viewport.gui_get_focus_owner()
+	if focused != null: focused.release_focus()
+	var key := InputEventKey.new()
+	key.keycode = KEY_Z
+	key.ctrl_pressed = true
+	key.shift_pressed = redo
+	key.pressed = true
+	viewport.push_input(key)
+	key = key.duplicate()
+	key.pressed = false
+	viewport.push_input(key)
+	await _settle()
 
 
 func _hash(path: String) -> String: return FileAccess.get_file_as_string(path).sha256_text()

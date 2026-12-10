@@ -307,8 +307,12 @@ the editor and wire contract, not live model decisions.
 `cloud_context_editor_test.gd` exercises the five-coin follow-up on both managed
 and direct provider fixtures with real Godot scenes, a renamed unsaved placement,
 unrelated edits, a stale review, script view/background scene, grouped Undo/Redo
-and a public save. The plugin changes shipped in 1.11.0; hosted deployment and
-paid-model acceptance remain separate from these fixtures.
+and a public save. The fixture sends editor Undo/Redo shortcuts rather than
+calling the underlying per-scene `UndoRedo` directly, which bypasses the editor
+manager's saved-version bookkeeping. It verifies that undoing a saved placement
+marks the scene dirty and redoing it restores the clean state. The plugin changes
+shipped in 1.11.0; hosted deployment and paid-model acceptance remain separate
+from these fixtures.
 
 ## 1.11.0: scene-instance placement without tab chores
 
