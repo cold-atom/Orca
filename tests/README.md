@@ -779,10 +779,12 @@ See [update/release/recovery documentation](../docs/UPDATES.md).
 single-flight refresh, account/capability drift denial, chat-only gating, and Stop
 during auth without orphan inference. CI runs this component suite and a separate
 four-platform native-helper workflow. `hosted_defaults_test.gd` uses the actual root guide and full Work
-schemas; `managed_settings_editor_test.gd` checks automatic included-model selection
-and the absence of subscriber compatibility/reasoning controls after sign-in,
-switching from an editable provider, catalog refresh and sign-out. Use all three
-startup-suppression flags during ordinary editor tests.
+schemas; `managed_settings_editor_test.gd` checks the recommended provider row,
+preservation of a configured provider, narrow localized sign-in layout, explicit
+routing into Account pairing, and automatic included-model selection. It also
+checks that compatibility/reasoning controls stay hidden after sign-in, switching
+from an editable provider, catalog refresh and sign-out. Use all three startup-
+suppression flags during ordinary editor tests.
 
 Production-origin regressions verify `https://cloud.aiorca.dev` pairing/Console
 URLs, isolation from localhost vault records, rejection of confirmed noncanonical

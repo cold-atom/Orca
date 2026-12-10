@@ -522,11 +522,23 @@ msgstr "アカウント"
 msgid "About"
 msgstr "Orca について"
 
-msgid "API CONFIGURATION"
-msgstr "API 設定"
+msgid "CONNECTION"
+msgstr "接続"
 
-msgid "API Provider"
-msgstr "API プロバイダー"
+msgid "Model provider"
+msgstr "モデルプロバイダー"
+
+msgid "Orca Cloud · Recommended"
+msgstr "Orca Cloud · おすすめ"
+
+msgid "Other providers"
+msgstr "その他のプロバイダー"
+
+msgid "Sign in with your Orca account to use hosted models. No API key required."
+msgstr "Orca アカウントでサインインすると、クラウド上のモデルを利用できます。API キーは不要です。"
+
+msgid "Sign in with Orca"
+msgstr "Orca でサインイン"
 
 msgid "API Key"
 msgstr "API キー"
@@ -936,8 +948,8 @@ msgstr "正確なデプロイ名を入力し、ツールを検証して有効化
 msgid "Enter a Model ID and run Test & Enable Agent tools."
 msgstr "モデル ID を入力し、ツールを検証して有効化してください。"
 
-msgid "Connect in Account to load Orca models."
-msgstr "Orca のモデルを読み込むには「アカウント」で接続してください。"
+msgid "Refresh to load Orca models."
+msgstr "「更新」で Orca のモデルを読み込みます。"
 
 msgid "Endpoint changed. Select Refresh to contact it."
 msgstr "エンドポイントが変更されました。「更新」で接続します。"

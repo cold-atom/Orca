@@ -522,11 +522,23 @@ msgstr "账户"
 msgid "About"
 msgstr "关于"
 
-msgid "API CONFIGURATION"
-msgstr "API 配置"
+msgid "CONNECTION"
+msgstr "连接"
 
-msgid "API Provider"
-msgstr "API 提供商"
+msgid "Model provider"
+msgstr "模型提供商"
+
+msgid "Orca Cloud · Recommended"
+msgstr "Orca Cloud · 推荐"
+
+msgid "Other providers"
+msgstr "其他提供商"
+
+msgid "Sign in with your Orca account to use hosted models. No API key required."
+msgstr "登录 Orca 账户即可使用云端模型，无需 API 密钥。"
+
+msgid "Sign in with Orca"
+msgstr "使用 Orca 账户登录"
 
 msgid "API Key"
 msgstr "API 密钥"
@@ -936,8 +948,8 @@ msgstr "输入准确的部署名称，然后测试并启用智能体工具。"
 msgid "Enter a Model ID and run Test & Enable Agent tools."
 msgstr "输入模型 ID，然后测试并启用智能体工具。"
 
-msgid "Connect in Account to load Orca models."
-msgstr "在账户页连接以加载 Orca 模型。"
+msgid "Refresh to load Orca models."
+msgstr "点击刷新以加载 Orca 模型。"
 
 msgid "Endpoint changed. Select Refresh to contact it."
 msgstr "端点已更改。点击刷新以连接。"

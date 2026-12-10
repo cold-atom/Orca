@@ -20,7 +20,7 @@ const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
 const QwenProvider = preload("res://addons/orca/scripts/providers/qwen_provider.gd")
 const AnthropicProvider = preload("res://addons/orca/scripts/providers/anthropic_provider.gd")
 const PLUGIN_CONFIG_PATH := "res://addons/orca/plugin.cfg"
-const ABOUT_LOGO_PATH := "res://addons/orca/assets/orca.svg"
+const ORCA_LOGO_PATH := "res://addons/orca/assets/orca.svg"
 const PROVIDER_ICON = preload("res://addons/orca/assets/providerconfig.svg")
 const SYSTEM_ICON = preload("res://addons/orca/assets/systems.svg")
 const ABOUT_ICON = preload("res://addons/orca/assets/about.svg")
@@ -29,10 +29,13 @@ const EXTENSIONS_ICON = preload("res://addons/orca/assets/extension.svg")
 const SUPPORTED_GODOT_VERSION := "4.7.2"
 
 var provider_selector: OptionButton
+var _cloud_setup_help: Label
+var _cloud_sign_in_button: Button
 var api_key_label: Label
 var api_key_input: LineEdit
 var show_key_button: Button
 var key_link: Button
+var _model_label: Label
 var model_search: LineEdit
 var model_selector: OptionButton
 var custom_url_label: Label
@@ -296,18 +299,28 @@ func _build_ui() -> void:
 	settings_scroll.add_child(content)
 
 	var section := Label.new()
-	section.text = "API CONFIGURATION"
+	section.text = "CONNECTION"
 	section.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	section.add_theme_font_size_override("font_size", _meta_font_size)
 	section.add_theme_color_override("font_color", Color(0.66, 0.7, 0.76))
 	content.add_child(section)
-	content.add_child(_field_label("API Provider"))
+	content.add_child(_field_label("Model provider"))
 	provider_selector = OptionButton.new()
+	provider_selector.accessibility_name = "Model provider"
 	provider_selector.clip_text = true
 	provider_selector.fit_to_longest_item = false
 	provider_selector.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	provider_selector.add_theme_constant_override("icon_max_width", UiMetrics.scaled_int(16))
 	provider_selector.item_selected.connect(_on_provider_selected)
 	content.add_child(provider_selector)
+	_cloud_setup_help = _field_label("Sign in with your Orca account to use hosted models. No API key required.")
+	_cloud_setup_help.add_theme_color_override("font_color", Color(0.68, 0.73, 0.8))
+	_cloud_setup_help.hide()
+	content.add_child(_cloud_setup_help)
+	_cloud_sign_in_button = _account_button(content, "Sign in with Orca", "CloudProviderSignIn", _on_cloud_provider_sign_in)
+	_cloud_sign_in_button.clip_text = true
+	_cloud_sign_in_button.tooltip_text = _cloud_sign_in_button.text
+	_cloud_sign_in_button.hide()
 
 	api_key_label = _field_label("API Key")
 	content.add_child(api_key_label)
@@ -400,7 +413,8 @@ func _build_ui() -> void:
 	continuation_selector.item_selected.connect(_on_continuation_selected)
 	content.add_child(continuation_selector)
 
-	content.add_child(_field_label("Model"))
+	_model_label = _field_label("Model")
+	content.add_child(_model_label)
 	model_search = LineEdit.new()
 	model_search.placeholder_text = "Search available models..."
 	model_search.text_changed.connect(_on_model_search_changed)
@@ -896,6 +910,13 @@ func _on_account_sign_in() -> void:
 	if account_service != null:
 		account_service.begin_pairing()
 
+func _on_cloud_provider_sign_in() -> void:
+	if _current_provider != "orca_cloud" or account_service == null or _cloud_sign_in_button.disabled or account_service.connected():
+		return
+	_show_section("account")
+	if account_service.state not in ["connecting", "pairing"]:
+		_on_account_sign_in()
+
 func _on_account_reopen() -> void:
 	if account_service != null:
 		account_service.open_pairing_browser()
@@ -940,12 +961,27 @@ func _on_cloud_signed_in() -> void:
 
 func _on_account_changed() -> void:
 	_render_account()
+	_sync_cloud_provider_setup()
 	if extensions_view != null: extensions_view.refresh_blender_setup()
 	if _current_provider == "orca_cloud" and account_service != null:
 		var incoming: Array = account_service.models.duplicate(true)
 		if incoming != _current_models:
 			_cancel_agent_probe_for_change()
 			_on_models_loaded("orca_cloud", incoming, false)
+
+
+func _sync_cloud_provider_setup() -> void:
+	var cloud := _current_provider == "orca_cloud"
+	var needs_sign_in: bool = cloud and (account_service == null or not account_service.connected())
+	_cloud_setup_help.visible = needs_sign_in
+	_cloud_sign_in_button.visible = needs_sign_in
+	_cloud_sign_in_button.disabled = account_service == null or account_service.state in ["restoring", "signing_out"]
+	_model_label.visible = not needs_sign_in
+	status_label.visible = not needs_sign_in
+	metadata_label.visible = not needs_sign_in
+	if cloud:
+		model_search.visible = not needs_sign_in
+		model_selector.get_parent().visible = not needs_sign_in
 
 
 func _build_about_view() -> ScrollContainer:
@@ -1148,7 +1184,7 @@ func _on_copy_support_report_pressed() -> void:
 
 
 func _about_logo_texture() -> Texture2D:
-	var loaded := load(ABOUT_LOGO_PATH)
+	var loaded := load(ORCA_LOGO_PATH)
 	if loaded is Texture2D:
 		return loaded
 	var fallback_size := UiMetrics.scaled_int(72)
@@ -1168,6 +1204,8 @@ func _field_label(text: String) -> Label:
 func _focus_model_configuration() -> void:
 	var definition: Dictionary = ProviderRegistry.get_provider(_current_provider).definition()
 	var target: Control = model_search if bool(definition.get("model_discovery", _current_provider != "custom")) else custom_model_input
+	if _cloud_sign_in_button.visible:
+		target = _cloud_sign_in_button if not _cloud_sign_in_button.disabled else provider_selector
 	target.grab_focus()
 	settings_scroll.ensure_control_visible(target)
 
@@ -1196,22 +1234,34 @@ func _sync_image_support() -> void:
 
 func _populate_providers() -> void:
 	provider_selector.clear()
+	provider_selector.add_item("Orca Cloud · Recommended")
+	provider_selector.set_item_metadata(0, "orca_cloud")
+	# The plugin waits for brand asset import during startup. Leave a text-only
+	# entry if the texture is unavailable when Settings is opened independently.
+	if ResourceLoader.exists(ORCA_LOGO_PATH, "Texture2D"):
+		provider_selector.set_item_icon(0, load(ORCA_LOGO_PATH) as Texture2D)
+		provider_selector.get_popup().set_item_icon_max_width(0, UiMetrics.scaled_int(16))
+	provider_selector.add_separator("Other providers")
 	for definition in ProviderRegistry.definitions():
+		if definition["id"] == "orca_cloud":
+			continue
 		provider_selector.add_item(str(definition["name"]))
 		provider_selector.set_item_metadata(provider_selector.item_count - 1, definition["id"])
 
 
 func _select_provider(provider_id: String) -> void:
+	if provider_id not in ProviderRegistry.PROVIDER_IDS:
+		provider_id = "openai"
 	for index in range(provider_selector.item_count):
 		if str(provider_selector.get_item_metadata(index)) == provider_id:
 			provider_selector.select(index)
 			_load_provider(provider_id)
 			return
-	provider_selector.select(0)
-	_load_provider(str(provider_selector.get_item_metadata(0)))
 
 
 func _on_provider_selected(index: int) -> void:
+	if provider_selector.is_item_separator(index):
+		return
 	_cancel_agent_probe_for_change()
 	_save_current_profile()
 	_load_provider(str(provider_selector.get_item_metadata(index)))
@@ -1260,6 +1310,7 @@ func _load_provider(provider_id: String) -> void:
 	var supports_manual_model := bool(definition.get("manual_model", provider_id == "custom"))
 	var auth_optional := bool(definition.get("auth_optional", false))
 	model_search.visible = supports_discovery
+	model_selector.get_parent().show()
 	model_selector.visible = supports_discovery
 	refresh_button.visible = supports_discovery
 	custom_model_input.visible = supports_manual_model
@@ -1282,8 +1333,10 @@ func _load_provider(provider_id: String) -> void:
 		_refresh_models()
 	_loading_provider = false
 	if managed:
-		status_label.text = "Connect in Account to load Orca models."
+		status_label.text = "Refresh to load Orca models."
 		_on_account_changed()
+	else:
+		_sync_cloud_provider_setup()
 	_sync_agent_compatibility()
 	_sync_image_support()
 

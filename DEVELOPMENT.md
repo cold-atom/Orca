@@ -69,6 +69,14 @@ Cloud/model acceptance.
   model markup; raw Markdown remains the stored source. Live token text remains
   provisional until the response block completes.
 
+## Unreleased: Orca Cloud provider setup
+
+The localized Model provider menu presents Orca Cloud first with the fin icon
+and a Recommended label, above the Other providers divider. Selection still
+uses the saved provider ID. Signed-out Cloud settings explain that no API key is
+required and show an explicit action that opens the existing Account pairing
+flow. Model controls appear once connected.
+
 ## Published Orca 1.10.0: Qwen, Claude & Blender Reliability
 
 **1.10.0 — Qwen, Claude & Blender Reliability** is an earlier published release for

@@ -522,11 +522,23 @@ msgstr "Cuenta"
 msgid "About"
 msgstr "Acerca de"
 
-msgid "API CONFIGURATION"
-msgstr "CONFIGURACIÓN DE API"
+msgid "CONNECTION"
+msgstr "CONEXIÓN"
 
-msgid "API Provider"
-msgstr "Proveedor de API"
+msgid "Model provider"
+msgstr "Proveedor de modelos"
+
+msgid "Orca Cloud · Recommended"
+msgstr "Orca Cloud · Recomendado"
+
+msgid "Other providers"
+msgstr "Otros proveedores"
+
+msgid "Sign in with your Orca account to use hosted models. No API key required."
+msgstr "Inicia sesión con tu cuenta de Orca para usar modelos en la nube. No necesitas una clave de API."
+
+msgid "Sign in with Orca"
+msgstr "Iniciar sesión con Orca"
 
 msgid "API Key"
 msgstr "Clave de API"
@@ -936,8 +948,8 @@ msgstr "Introduce el nombre exacto de la implementación y prueba y activa las h
 msgid "Enter a Model ID and run Test & Enable Agent tools."
 msgstr "Introduce un ID de modelo y prueba y activa las herramientas."
 
-msgid "Connect in Account to load Orca models."
-msgstr "Conecta desde Cuenta para cargar los modelos de Orca."
+msgid "Refresh to load Orca models."
+msgstr "Selecciona Actualizar para cargar los modelos de Orca."
 
 msgid "Endpoint changed. Select Refresh to contact it."
 msgstr "El endpoint cambió. Selecciona Actualizar para conectarte."
