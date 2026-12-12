@@ -121,6 +121,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p editor_test_runner_test.py -v
           python3 tests/run_editor_test.py provider_adapter_editor_test.gd
+          python3 tests/run_editor_test.py mistral_provider_editor_test.gd
           python3 tests/run_editor_test.py analytics_editor_test.gd
           python3 tests/run_editor_test.py provider_settings_editor_test.gd
           python3 tests/run_editor_test.py mcp_editor_test.gd

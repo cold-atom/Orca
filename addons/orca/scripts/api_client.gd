@@ -89,6 +89,7 @@ var _responses_arguments: Dictionary = {}
 var _anthropic_stream
 var _anthropic_reply: Dictionary = {}
 var _deepseek_prefix_filter
+var _mistral_decoder
 var account_service
 var _cloud_metadata: Dictionary = {}
 var _cloud_error: Dictionary = {}
@@ -127,6 +128,7 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 		request_failed.emit(lifecycle_request_id, _make_error(str(timeouts["error"]), "configuration", false))
 		return
 	var provider = ProviderRegistry.get_provider(provider_id)
+	if provider_id == "mistral": request_config["agent_tools_requested"] = not tools.is_empty()
 	var config_error: String = provider.validate_config(request_config)
 	if not config_error.is_empty():
 		request_failed.emit(lifecycle_request_id, _make_error(config_error, "configuration", false))
@@ -242,6 +244,7 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 
 	_request_config_snapshot = request_config.duplicate(true)
 	_reset_stream_state()
+	if _configured_api_mode == "chat_completions": _mistral_decoder = provider.get_stream_decoder()
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
 	_response_start_timeout_ms = int(timeouts["response_start_ms"])
@@ -304,6 +307,10 @@ func cancel_request() -> void:
 
 
 func _perform_request(request_id: int, endpoint: Dictionary, base_headers: PackedStringArray, body: Dictionary, allow_usage_retry: bool, connect_retries_remaining: int) -> void:
+	# Connection/stream-options retries reset all stream state. Recreate the
+	# decoder from the same immutable provider snapshot before reading bytes.
+	if _mistral_decoder == null and _configured_api_mode == "chat_completions":
+		_mistral_decoder = ProviderRegistry.get_provider(_configured_provider).get_stream_decoder()
 	if _configured_provider == "orca_cloud" and _cloud_tool_names.is_empty():
 		for tool in body.get("tools", []):
 			_cloud_tool_names.append(str(tool.get("function", {}).get("name", "")))
@@ -484,7 +491,7 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 			body.erase("stream_options")
 			await _perform_request(request_id, endpoint, base_headers, body, false, MAX_CONNECT_RETRIES)
 			return
-		var error_message := _format_http_error(response_code, error_body)
+		var error_message := "Mistral returned HTTP %d." % response_code if _configured_provider == "mistral" else _format_http_error(response_code, error_body)
 		_fail_request(request_id, error_message, "http", response_code in [408, 425, 429, 500, 502, 503, 504])
 		return
 
@@ -626,7 +633,9 @@ func _dispatch_sse_event() -> void:
 			_stream_usage = normalized_usage
 	if data.has("error"):
 		var api_error = data["error"]
-		if typeof(api_error) == TYPE_DICTIONARY:
+		if _mistral_decoder != null:
+			_stream_error = "Mistral returned a streaming error."
+		elif typeof(api_error) == TYPE_DICTIONARY:
 			_stream_error = str(api_error.get("message", "The API returned a streaming error."))
 		else:
 			_stream_error = str(api_error)
@@ -634,6 +643,10 @@ func _dispatch_sse_event() -> void:
 		return
 
 	var choices = data.get("choices", [])
+	if _mistral_decoder != null and (typeof(choices) != TYPE_ARRAY or choices.size() > 1 or (choices.is_empty() and not data.has("usage"))):
+		_stream_error = "Mistral returned invalid completion choices."
+		_stream_done = true
+		return
 	if _configured_provider == "orca_cloud" and (typeof(choices) != TYPE_ARRAY or choices.size() > 1 or (choices.is_empty() and not data.has("usage"))):
 		_stream_error = "Invalid hosted completion choices."
 		_stream_done = true
@@ -648,6 +661,10 @@ func _dispatch_sse_event() -> void:
 	if typeof(choice) != TYPE_DICTIONARY:
 		return
 	var delta = choice.get("delta", {})
+	if _mistral_decoder != null and typeof(delta) != TYPE_DICTIONARY:
+		_stream_error = "Mistral returned an invalid content delta."
+		_stream_done = true
+		return
 	if _configured_provider == "orca_cloud":
 		if delta.has("reasoning") or delta.has("reasoning_details") or (typeof(delta.get("reasoning_content")) == TYPE_STRING and not delta["reasoning_content"].is_empty() and _request_config_snapshot.get("continuation_style", "standard") != "reasoning_content"):
 			_stream_error = "The hosted profile returned unsupported private continuation."
@@ -659,6 +676,12 @@ func _dispatch_sse_event() -> void:
 				_stream_done = true
 				return
 	if typeof(delta) != TYPE_DICTIONARY:
+		return
+	if _mistral_decoder != null:
+		var mistral_delta: Dictionary = delta.duplicate(true)
+		if choice.get("finish_reason") != null: mistral_delta["finish_reason"] = choice["finish_reason"]
+		if not _mistral_decoder.consume(mistral_delta, self): return
+		if choice.get("finish_reason") != null: _finish_reason = choice["finish_reason"]
 		return
 
 	var content = delta.get("content")
@@ -1030,6 +1053,19 @@ func _complete_json_response(request_id: int) -> void:
 					_fail_request(request_id, "Assistant text exceeded the 2 MiB safety limit.", "response_limit", false)
 					return
 				message["content"] = DeepSeekCompatibility.normalize(message["content"])
+	if _mistral_decoder != null:
+		var choices = data.get("choices")
+		if typeof(choices) == TYPE_ARRAY and choices.size() == 1 and typeof(choices[0]) == TYPE_DICTIONARY and typeof(choices[0].get("message")) == TYPE_DICTIONARY:
+			var converted: Dictionary = _mistral_decoder.normalize_json_message(choices[0]["message"])
+			_partial_response_detected = _json_has_partial_response(data)
+			if not converted.get("success", false):
+				_fail_request(request_id, str(converted["error"]), str(converted["category"]), false)
+				return
+			# Only normalized public completion fields can leave the transport.
+			data = {"choices": [{"message": converted["message"], "finish_reason": choices[0].get("finish_reason")}], "model": data.get("model", _configured_request_model), "usage": _normalize_usage(data.get("usage", {}))}
+		else:
+			_fail_request(request_id, "Mistral returned an invalid completion.", "malformed_response", false)
+			return
 	_partial_response_detected = _partial_response_detected or _json_has_partial_response(data)
 	var response_error := _validate_json_response(data)
 	if not response_error.is_empty():
@@ -1175,6 +1211,8 @@ func _cancel_cloud_operation() -> void:
 
 
 func _reset_stream_state() -> void:
+	if _mistral_decoder != null: _mistral_decoder.clear()
+	_mistral_decoder = null
 	_anthropic_stream = null
 	_anthropic_reply.clear()
 	_cloud_metadata.clear()
@@ -1242,6 +1280,11 @@ func _validate_completion(content: String, tool_calls, finish_reason) -> String:
 		return tool_call_error
 	var has_content := not content.strip_edges().is_empty()
 	var has_tool_calls: bool = typeof(tool_calls) == TYPE_ARRAY and not tool_calls.is_empty()
+	if _configured_provider == "mistral":
+		if finish_reason not in ["stop", "tool_calls"]: return "Mistral stopped without a successful completion reason."
+		for call in tool_calls:
+			var arguments := JSON.new()
+			if arguments.parse(call["function"]["arguments"]) != OK or typeof(arguments.get_data()) != TYPE_DICTIONARY: return "Mistral returned malformed function-call arguments."
 	if not has_content and not has_tool_calls:
 		return "The provider completed without visible assistant content or a valid tool call."
 	# Some otherwise compatible providers omit or extend finish reasons. The
@@ -1265,6 +1308,7 @@ func _validate_completion(content: String, tool_calls, finish_reason) -> String:
 
 
 func _json_has_partial_response(data: Dictionary) -> bool:
+	if _mistral_decoder != null and _mistral_decoder.has_reasoning_content(): return true
 	var choices = data.get("choices", [])
 	if typeof(choices) != TYPE_ARRAY or choices.is_empty() or typeof(choices[0]) != TYPE_DICTIONARY:
 		return false
