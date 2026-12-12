@@ -44,7 +44,7 @@ func _exercise(view) -> void:
 	view._selected_effort = "high"
 	view._sync_agent_compatibility()
 	var controller := Controller.new()
-	_expect(view.agent_enable_toggle.button_pressed and not view.agent_probe_button.visible and controller._profile_allows_tools(view._current_form_config()), "official UI/controller readiness agree")
+	_expect(not view.agent_enable_toggle.button_pressed and view.agent_probe_button.visible, "empty AGENT_MODELS defaults to explicit probe")
 	view.custom_url_input.text = base
 	view._on_custom_url_changed(base)
 	var discovery := {}
