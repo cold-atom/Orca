@@ -27,6 +27,8 @@ CASES = {
     "startup_verification_editor_test.gd": ["fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "provider_settings_editor_test.gd": [],
     "provider_adapter_editor_test.gd": [],
+    "mistral_provider_editor_test.gd": [],
+    "zhipu_provider_editor_test.gd": [],
     "blender_session_editor_test.gd": ["auto_apply_test.gd", "blender_live_fixture.py", "blender_live_server.py", "fixtures/blender_workspace_scene.tscn"],
     "blender_workspace_editor_test.gd": ["auto_apply_test.gd", "blender_workspace_fixture.py", "fixtures/blender_workspace_scene.tscn"],
     "mcp_editor_test.gd": ["auto_apply_test.gd", "mcp_fixture.py"],
@@ -252,6 +254,20 @@ def main() -> int:
         enable_plugins(project)
         env["ORCA_EDITOR_TEST_CASE"] = args.case
         display = ["--display-driver", "x11", "--rendering-method", "gl_compatibility"] if args.graphical else ["--headless"]
+        if args.case in {"mistral_provider_editor_test.gd", "zhipu_provider_editor_test.gd"}:
+            from dedicated_provider_transport_test import mistral_editor_fixture
+            provider = "zhipu" if args.case == "zhipu_provider_editor_test.gd" else "mistral"
+            with mistral_editor_fixture() as server:
+                env["ORCA_PROVIDER_FIXTURE_URL"] = f"http://127.0.0.1:{server.server_port}"
+                for phase in ["exercise", "restart"]:
+                    env[f"ORCA_{provider.upper()}_EDITOR_PHASE"] = phase
+                    if not execute([*common, *display], env, f"{provider}_provider_editor_test: PASS ({phase})"):
+                        return 1
+                if server.failures or len(server.requests) != 2:
+                    print(f"run_editor_test: FAIL {provider} fixture contracts/count: {server.failures}; {len(server.requests)} requests", file=sys.stderr)
+                    return 1
+            print(f"run_editor_test: PASS {args.case} (real HTTP discovery/chat; two clean editor processes)")
+            return 0
         if args.case == "analytics_editor_test.gd":
             other_project = state / "other-project"
             other_project.mkdir()

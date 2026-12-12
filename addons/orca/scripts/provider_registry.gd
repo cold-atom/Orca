@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
 
-const PROVIDER_IDS := ["openai", "gemini", "xai", "deepseek", "qwen", "anthropic", "openrouter", "azure", "orca_cloud", "ollama", "lmstudio", "local_openai", "custom"]
+const PROVIDER_IDS := ["anthropic", "azure", "custom", "deepseek", "gemini", "lmstudio", "local_openai", "mistral", "ollama", "openai", "openrouter", "orca_cloud", "qwen", "xai", "zhipu"]
 
 
 static func get_provider(provider_id: String):
@@ -16,6 +16,10 @@ static func get_provider(provider_id: String):
 			return preload("res://addons/orca/scripts/providers/xai_provider.gd").new()
 		"deepseek":
 			return preload("res://addons/orca/scripts/providers/deepseek_provider.gd").new()
+		"mistral":
+			return preload("res://addons/orca/scripts/providers/mistral_provider.gd").new()
+		"zhipu":
+			return preload("res://addons/orca/scripts/providers/zhipu_provider.gd").new()
 		"qwen":
 			return preload("res://addons/orca/scripts/providers/qwen_provider.gd").new()
 		"anthropic":
@@ -47,6 +51,10 @@ static func infer_provider(api_url: String) -> String:
 		return "xai"
 	if normalized in ["https://api.deepseek.com", "https://api.deepseek.com/v1"]:
 		return "deepseek"
+	if normalized == "https://api.mistral.ai/v1":
+		return "mistral"
+	if normalized == "https://open.bigmodel.cn/api/paas/v4":
+		return "zhipu"
 	if normalized in ["https://openrouter.ai", "https://openrouter.ai/api/v1"]:
 		return "openrouter"
 	if normalized in ["http://localhost:11434/v1", "http://127.0.0.1:11434/v1"]:

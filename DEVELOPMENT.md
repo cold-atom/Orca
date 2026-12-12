@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-06
+Last updated: 2026-12-08
 
 ## Purpose
 
@@ -531,6 +531,176 @@ usage remains complete after verified rejection. Existing checkpoints and explic
 user follow-up remain non-replaying. Strict-allowlist support-report correlation
 and a dedicated persistent countdown UI remain future work; the published 1.10.0
 still has its original generic error presentation.
+
+## Unreleased: Dedicated Z.ai (Zhipu GLM) BYOK provider
+
+`providers/zhipu_provider.gd` follows the Mistral adapter contracts and registers
+`zhipu` / **Z.ai (GLM)** with bearer authentication, the exact official base
+`https://open.bigmodel.cn/api/paas/v4`, and initial model `glm-5.4`. Bounded `/models`
+discovery filters non-chat GLM families, accepts ordinary ID-only lists, validates
+optional boolean chat/vision/function capabilities and integral context limits,
+and retains manual entry on empty/failed discovery. Capability evidence remains
+endpoint/credential-bound; discovery context uses the bounded exact-endpoint runtime
+cache and does not populate public vision/pricing metadata. Unknown prices remain
+unavailable. Settings uses the adapter's effort contract for manual and discovered IDs.
+
+Automatic official readiness covers only exact `glm-5.4`, `glm-5.3`, `glm-5.2`,
+`glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` IDs on the pinned route. A negative
+typed discovered function-calling flag denies both readiness and actual tool HTTP
+dispatch. The shared user opt-out, validated credentials/config, exact-origin
+confirmation and passed-and-enabled probe fallback apply. Future IDs and same-origin
+path changes do not inherit readiness. GLM-5.4/5.3 reasoning effort uses only
+`low/high/max`; GLM-5.2 accepts its documented compatibility enum. Unknown/older
+models retain Provider default. Chat output is bounded to 8192 tokens; tools set
+`parallel_tool_calls=false`. No Cloud account/catalog/readiness changes were made.
+
+Z.ai's documented Chat SSE has ordinary string `content`/`reasoning_content`
+deltas and OpenAI-shaped function calls. It uses the existing parser, with no
+custom stream decoder. The Z.ai transport validates choices/order, string content,
+successful `stop/tool_calls` finishes and JSON-object function arguments. Streamed
+and JSON-fallback text/reasoning are bounded to 2 MiB each; tool arguments retain
+the shared bounds and JSON tool records are capped at 2 MiB. Existing 16 MiB
+transport/request, 1 MiB SSE event/line and 16-call limits remain. JSON fallback
+uses a closed completion/message projection and normalizes null tool content to
+the controller's empty string. HTTP/SSE provider error bodies are not echoed,
+since they can quote private reasoning. Stop/failure/reset clear transport buffers.
+
+Unlike Mistral, GLM's tool protocol requires private reasoning replay. The
+`_orca_zhipu` v1 envelope contains an exact provider/base/model/effort/protocol/style/
+credential fingerprint binding and a digest of the visible assistant content and
+canonical function calls. It is attached only to assistant tool-call messages,
+never to final answers. `prepare_messages` strips all raw legacy reasoning and
+envelopes, then projects matching bounded reasoning into outgoing copies only
+after the latest user message. Other profiles/transports cannot forward the
+envelope. The controller retains it only during the active tool turn and clears it
+on every terminal; snapshot/session strict allowlists exclude it even while active.
+`thinking.clear_thinking=true` disables cross-user-turn preserved thinking.
+Visible UI and tool schemas/results never receive reasoning. Plan/Work approvals,
+checkpoints, conflicts, cancellation and complete tool-result history retain their
+existing contracts. GLM-5.4 vision uses the existing capability-gated `image_url`
+projection, with no new image-intake or edit authority.
+
+Public format and effort contracts checked on 2026-12-08:
+[Chat Completion](https://docs.z.ai/api-reference/llm/chat-completion).
+That international reference advertises a different service hostname; this adapter
+pins the requested Bigmodel route and does not automatically trust alternate hosts.
+No authenticated Bigmodel discovery or live model call was available for acceptance.
+
+Completed local verification (Godot 4.7.2, account restore/helper downloads/update
+checks/analytics disabled, disposable XDG config/data/cache):
+
+```bash
+python3 -m unittest discover -s tests -p dedicated_provider_transport_test.py -v
+python3 tests/run_editor_test.py zhipu_provider_editor_test.gd
+python3 -m unittest discover -s tests -p editor_test_runner_test.py -v
+"$GODOT_BIN" --headless --path . --script res://tests/provider_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/dedicated_provider_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/api_client_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
+"$GODOT_BIN" --headless --path . --script res://tests/context_budget_test.gd
+```
+
+All passed. `zhipu_provider_integration_test.gd` runs through the isolated transport
+runner: 29 exact requests for discovery/empty manual fallback, two successive tool
+calls/results/final answer, JSON null-content tool continuation, text/reasoning
+limits, malformed/order/error replies, Stop during thinking/text, image projection
+and the actual two-step probe. Existing Mistral (26) and Qwen/Anthropic (22)
+transport requests also pass, totaling 77. The normal-editor fixture checks picker,
+discovery/chat, manual effort changes, negative discovery denial before HTTP,
+credential isolation, persisted profile/opt-out across two clean editor processes,
+and 300-unit layouts in five languages. CI registers the editor case and runs the
+new integration case through the transport suite. Isolated headless editor init
+passed after each changed file. Live paid-provider, graphical and Windows/macOS
+acceptance were not exercised.
+
+## Unreleased: Dedicated Mistral BYOK provider
+
+The provider registry now includes Mistral alongside OpenAI, Gemini, xAI,
+DeepSeek, Qwen, Anthropic, OpenRouter, Azure, Cloud and local/custom adapters.
+`providers/mistral_provider.gd` uses bearer authentication and the exact official
+base `https://api.mistral.ai/v1`. The initial model remains
+`mistral-large-latest`; bounded `/models` discovery keeps exact returned IDs,
+ignores aliases, requires strictly boolean `capabilities.completion_chat=true`,
+and records typed function-calling, vision and reasoning flags plus validated
+`max_context_length`. Public catalog prices are used when available, otherwise
+rates remain `-1.0`. Capability flags never grant effort levels or tool readiness.
+Cached function/vision evidence is endpoint- and credential-specific; Mistral
+overrides cannot populate canonical public metadata. Discovery's negative
+function-calling evidence rejects tool requests and automatic readiness.
+
+Automatic readiness is release-owned and restricted to these documented exact
+IDs on the official route: `mistral-small-2603`, `mistral-medium-3-5`,
+`mistral-large-4-0`. The existing Config/controller flow enforces nonempty keys,
+validated options, persistent user opt-out and exact route identity. Unlisted IDs
+(including the initial `mistral-large-latest` alias), future snapshots and overrides
+retain exact passed-and-enabled probing. Same-origin path changes do not inherit
+readiness. No controller-specific Mistral branch or new edit authority is needed.
+
+Small 4 and Medium 3.5 have hardcoded `none/high` efforts; Large 4 has
+`low/medium/high`. Documented explicit aliases share only the relevant effort
+settings, never automatic readiness. Unknown models use Provider default.
+Settings uses these contracts for manual IDs as well as discovered models.
+Chat output is bounded to 8192 tokens, and tools always set
+`parallel_tool_calls=false`. Model IDs, keys, protocol/continuation and effort
+are validated; remote override origins require confirmation through the shared
+endpoint policy before request headers are created.
+
+`ProviderBase.get_stream_decoder()` returns null by default. Mistral returns a
+fresh `mistral_stream_decoder.gd` RefCounted for each Chat request; connection or
+stream-options resets recreate it from the unchanged profile. It consumes nested
+`thinking:[{type:"text",text:...}]` chunks privately, emits only visible `text`
+chunks/string deltas, and delegates normalized function deltas to the existing
+tool accumulator. Content can transition from thinking arrays through mixed
+arrays to plain strings. JSON fallback uses the same normalization and a closed
+public completion envelope. `tool_calls:null` means no calls, rather than an
+invalid array. Private legacy fields are counted but omitted too.
+
+Text, thinking and tool-stream data have independent 2 MiB limits, within the
+existing 16 MiB transport, 1 MiB SSE event/line and 16-call caps. Nested chunk
+scan work is capped at 4096 entries per normalization. Successful finish reasons
+must be `stop` or `tool_calls`, with the existing meaningful-output and
+contradictory-finish checks; malformed JSON function arguments fail before tool
+dispatch. Provider error bodies are not echoed because they can quote thinking.
+Reasoning-only progress counts as partial response evidence. Completion, Stop,
+failure and reset clear private state; streamed reasoning never enters the
+controller response, outgoing messages, visible UI or session persistence.
+Orca deliberately does not replay Mistral thinking, despite the provider's
+quality recommendation; live reasoning-heavy continuation quality remains an
+acceptance item. No Cloud catalog, account or managed-readiness contract changes.
+
+Public contracts checked on 2026-12-08:
+[models API](https://docs.mistral.ai/api/endpoint/models),
+[reasoning/chunk format](https://docs.mistral.ai/inference/conversations/reasoning),
+[Small 4](https://docs.mistral.ai/models/mistral-small-4-0-26-03), and
+[Large 4](https://docs.mistral.ai/models/mistral-large-4-0).
+An authenticated discovery response was unavailable without a live key; exact
+readiness IDs follow the documented cards, not invented discovery aliases.
+
+Permanent verification commands (set `GODOT_BIN` to Godot 4.7.2 and suppress
+account restore, update checks, helper downloads and analytics as in AGENTS.md):
+
+```bash
+python3 -m unittest discover -s tests -p dedicated_provider_transport_test.py -v
+python3 tests/run_editor_test.py mistral_provider_editor_test.gd
+```
+
+The transport runner always supplies `ORCA_PROVIDER_FIXTURE_URL` in an isolated
+source-only project and runs `mistral_provider_integration_test.gd`, including
+26 exact HTTP requests for discovery, private structured/string streams, tools,
+images, model switching, usage-option retry, null tools, malformed/incomplete
+replies, Stop during thinking/text and the actual two-step probe. It also runs
+the existing 22-request Qwen/Anthropic suite. The normal-editor runner uses the
+same HTTP server across exercise/restart processes and verifies picker/model
+population, streaming, typed negative capability checks, manual effort contracts,
+credential separation, persisted opt-out/profile and 300-unit five-language
+layouts. CI runs both suites. All editor preferences/data/cache are disposable.
+
+Optional `ORCA_MISTRAL_LIVE_KEY` adds real discovery, Small 4/Large 4 effort/chat/
+tool continuation, vision and Stop checks, plus editor smoke completions. Live
+status is reported separately as `MISTRAL_LIVE` / `MISTRAL_EDITOR_LIVE` with
+SKIP/PASS/FAIL. Malformed-provider responses remain synthetic tests: the real
+service cannot be instructed to emit invalid SSE. Live checks were skipped for
+this implementation; Windows/macOS and graphical editor acceptance were not run.
 
 ## 1.10.0: Dedicated Qwen and native Anthropic providers
 
@@ -1946,7 +2116,7 @@ Each completed HTTP request contributes its reported input, output, and cached t
 
 `provider_model_service.gd` requests the selected provider's model-discovery endpoint with a 30-second timeout and 8 MB response limit. Hosted profiles require authentication; local profiles omit Authorization when their optional key is empty and are contacted only after an explicit Refresh action. Ollama uses one same-origin `/api/tags` request, LM Studio uses `/api/v1/models`, generic compatible servers use `/v1/models`, and Gemini uses native `v1beta/models`. Native type/capability metadata excludes known embedding models; absent metadata falls back to a case-insensitive `embed` name filter while manual Model ID remains unrestricted. No per-model `/api/show` fan-out occurs. Normalization retains at most 200 models and bounds display/reasoning metadata and cached records. Model lists are cached for one hour in a v3 cache keyed by provider, final endpoint hash, and one-way API-key fingerprint. Discovery failures remain inline settings errors and do not alter the active provider profile.
 
-`provider_registry.gd` is the extension point for provider support. Each adapter defines its canonical endpoint, key help URL, model-list normalization, request headers, reasoning request shape, provider-specific reasoning-history sanitation, and narrowly scoped response-compatibility capabilities. Gemini alone currently permits a valid tool-call response labeled with the otherwise contradictory `stop` finish reason; malformed calls and known incomplete finish reasons remain rejected. Native non-Chat-Completions providers still require separate transport adapters.
+`provider_registry.gd` is the extension point for provider support. Each adapter defines its canonical endpoint, key help URL, model-list normalization, request headers, reasoning request shape, provider-specific reasoning-history sanitation, and narrowly scoped response-compatibility capabilities. The optional `get_stream_decoder()` hook supplies Mistral's bounded structured Chat decoder; other adapters default to the existing decoding path. Gemini alone currently permits a valid tool-call response labeled with the otherwise contradictory `stop` finish reason; malformed calls and known incomplete finish reasons remain rejected. Native non-Chat-Completions providers still require separate transport adapters.
 
 `local_openai_provider.gd` sanitizes a deep-copied wire message array after image materialization. It joins all string system content with blank-line separators into the first system record and places that record before the ordered non-system conversation. It neither converts user/tool content into system instructions nor invents a prompt for system-free input; malformed non-string system content is retained rather than silently coerced or dropped. Base reasoning sanitation still applies, while opaque tool metadata and multimodal parts are preserved. Normalization is idempotent and stays within the original conservative context estimate. Canonical hosted and advanced Custom adapters retain their own message layouts.
 
@@ -2794,6 +2964,23 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-08 — Dedicated Mistral BYOK provider (unreleased)
+
+- Added capability-aware Mistral discovery, exact official-model readiness,
+  model-specific reasoning settings and private bounded structured Chat/JSON
+  decoding. Existing Plan/Work, approval, endpoint and Cloud contracts remain
+  authoritative. Thinking is never displayed, persisted or replayed.
+- Godot 4.7.2 headless initialization passed after each edited/created file;
+  the initial baseline alone reported corrupt existing untracked WebP imports.
+  Source-only disposable projects initialized without diagnostics. Provider/API/
+  dedicated-provider/endpoint/controller/session-store/Settings components,
+  26 Mistral and 22 existing provider HTTP requests, two-process Mistral and
+  existing provider-editor checks, and eight runner checks passed.
+- CI includes permanent fixture/editor cases. `MISTRAL_LIVE` and
+  `MISTRAL_EDITOR_LIVE` reported SKIP because no live key was supplied. Exact
+  live discovery/model quality, graphical layouts and other OS editor acceptance
+  remain unverified. The user's preexisting research inputs were preserved.
 
 ### 2026-12-06 — 1.11.0 publication record and documentation reconciliation
 

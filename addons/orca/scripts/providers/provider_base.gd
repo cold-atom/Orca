@@ -69,6 +69,10 @@ func api_mode(config: Dictionary) -> String:
 	return "chat_completions"
 
 
+func get_stream_decoder() -> RefCounted:
+	return null
+
+
 func prepare_messages(messages: Array, config: Dictionary) -> Array:
 	return sanitize_messages(messages)
 
@@ -113,6 +117,7 @@ func sanitize_messages(messages: Array) -> Array:
 		if typeof(message) == TYPE_DICTIONARY:
 			message.erase("_orca_responses")
 			message.erase("_orca_anthropic")
+			message.erase("_orca_zhipu")
 			message.erase("reasoning_content")
 			message.erase("reasoning")
 			message.erase("reasoning_details")

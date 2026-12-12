@@ -108,12 +108,15 @@ func _on_request_completed(result: int, response_code: int, _headers: PackedStri
 
 
 func _merge_public_metadata(provider_id: String, models: Array[Dictionary], api_url: String) -> void:
-	if provider_id in ["qwen", "anthropic"]:
+	# Mistral overrides retain exact-profile discovery/cache evidence, but may
+	# never populate canonical public capabilities for another endpoint.
+	if provider_id == "mistral" and api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
+	if provider_id in ["qwen", "anthropic", "zhipu"]:
 		for model in models:
 			ModelMetadata.set_endpoint_context(provider_id, api_url, str(model.get("id", "")), int(model.get("context_window", 0)))
 		# Editable/discovery evidence stays endpoint-scoped. It cannot become
 		# canonical public vision/pricing metadata for another origin or region.
-		if provider_id == "qwen" or api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
+		if provider_id in ["qwen", "zhipu"] or api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
 	var metadata_provider := ModelMetadata.infer_provider(api_url)
 	if metadata_provider.is_empty():
 		metadata_provider = provider_id
@@ -160,6 +163,8 @@ func _sanitize_cached_models(raw_models: Array) -> Array[Dictionary]:
 		var efforts = raw_model.get("efforts", [])
 		if typeof(raw_model.get("image_input")) == TYPE_BOOL:
 			model["image_input"] = raw_model["image_input"]
+		for capability in ["function_calling", "reasoning"]:
+			if typeof(raw_model.get(capability)) == TYPE_BOOL: model[capability] = raw_model[capability]
 		if typeof(efforts) in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY]:
 			for effort in Array(efforts).slice(0, ProviderBase.MAX_MODEL_EFFORTS):
 				var value := str(effort)

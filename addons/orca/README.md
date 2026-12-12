@@ -282,7 +282,29 @@ continuation is active-turn-only. Accepted failures/Stop never replay tool work;
 remaining/reserved allowance is visible in Account/Console. Backend sessions
 currently have an absolute lifetime, so expiry/revocation can require reauthentication.
 
-Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Z.ai (GLM), Qwen, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+
+### Z.ai (Zhipu GLM, unreleased)
+
+1. Select **Z.ai (GLM)** in **Settings → Provider** and enter a [Z.ai API key](https://open.bigmodel.cn/usercenter/apikeys). The dedicated BYOK route is `https://open.bigmodel.cn/api/paas/v4`; requests and billing belong to your Zhipu account.
+2. The default model is `glm-5.4`. **Refresh Models** uses `/models`; enter an exact model ID manually if discovery fails or omits a model. Discovery keeps compatible GLM chat IDs and typed vision/function-calling capabilities. Unknown context limits and prices remain unavailable.
+3. Exact official `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` profiles have automatic Agent readiness with a persistent opt-out. Negative discovered function-calling support blocks tools. Other models or endpoint overrides require the existing exact-profile **Test & Enable Agent tools** check; remote overrides also need exact-origin confirmation.
+4. GLM-5.4 and supported GLM-5.3 models offer **Low / High / Max** reasoning effort. GLM-5.2 additionally accepts its documented compatibility levels. Older and unknown models keep **Provider default**. Output is capped at 8192 tokens, including reasoning.
+5. Standard SSE streams expose only visible text. Private `reasoning_content` is retained, bounded and returned unmodified only with matching assistant tool calls during the active turn and exact endpoint/model/effort/credential profile. It is never displayed or saved in conversation history. Completion, failure and Stop clear the turn's private continuation; later user turns do not replay it.
+6. GLM-5.4 supports image attachments through ordinary `image_url` blocks. Use discovered vision support or the existing explicit image-capability setting when the profile is unconfirmed.
+
+Automated coverage uses synthetic HTTP/SSE replies and a real two-process Godot editor lifecycle, including narrow layouts in all five interface languages. Live account/model availability, authenticated discovery and reasoning-heavy task quality still require acceptance with a real key.
+
+### Mistral
+
+1. Select **Mistral** in **Settings → Provider** and enter a [Mistral API key](https://console.mistral.ai/api-keys). Requests use `https://api.mistral.ai/v1`; API access and billing belong to your Mistral account.
+2. Click **Refresh** to discover available chat models, or enter an exact **Model ID** manually. Discovery preserves returned IDs and filters models without chat-completion capability. Vision, reasoning and function-calling capabilities come from typed discovery fields; public pricing is used when available, otherwise pricing remains unavailable.
+3. The initial model is `mistral-large-latest`. For automatic **Agent tools ready**, select one of the explicitly supported IDs: `mistral-small-2603` (Small 4), `mistral-medium-3-5` (Medium 3.5), or `mistral-large-4-0` (Large 4). Other IDs, including the initial alias, require **Test & Enable Agent tools**. Discovery alone cannot enable tools. Use the toggle to opt out; the choice survives provider switches and editor restarts.
+4. Small 4 and Medium 3.5 offer **None / High** reasoning; Large 4 offers **Low / Medium / High**. **Provider default** follows the model's default. Effort choices are model-specific, not inferred from the API-wide enum. Unknown models keep Provider default. Output is capped at 8192 tokens, including reasoning.
+5. Structured thinking stays private in the active request: it is never displayed, saved in history, or replayed in subsequent requests. Orca decodes the final text and function calls from both structured and ordinary replies. Stop clears private state. Mistral recommends replaying thinking for model quality; Orca deliberately follows its stricter privacy contract, so reasoning-heavy continuation quality needs live acceptance.
+6. Attach images only with confirmed model/endpoint vision support. Click **Done** to save and select the profile. Model tools follow Orca's existing Plan/Work and edit-approval rules. Endpoint overrides retain exact-origin confirmation and exact-profile compatibility checks.
+
+This is a dedicated BYOK integration; Orca Cloud accounts, catalogs and managed-model readiness are unaffected. Synthetic HTTP/editor tests cover discovery, streaming, tool continuations, images, cancellation, invalid replies and restart persistence. Live discovery/model quality remains unverified until the optional `ORCA_MISTRAL_LIVE_KEY` checks pass.
 
 ### Qwen
 
