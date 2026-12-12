@@ -2,8 +2,10 @@
 extends "res://addons/orca/scripts/providers/provider_base.gd"
 
 const BASE_URL := "https://open.bigmodel.cn/api/paas/v4"
-# Exact documented client-function models; unknown snapshots require the probe.
-const AGENT_MODELS := ["glm-5.4", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5", "glm-4.7", "glm-4.6"]
+# Automatic Agent readiness is disabled until a live GLM-5.4 smoke test
+# confirms chat streaming and a full tool-call round-trip against the
+# official BigModel endpoint. Use Test & Enable Agent tools probe instead.
+const AGENT_MODELS := []
 const PRIVATE_FIELD := "_orca_zhipu"
 const MAX_REASONING_BYTES := 2 * 1024 * 1024
 
