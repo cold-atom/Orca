@@ -532,10 +532,10 @@ user follow-up remain non-replaying. Strict-allowlist support-report correlation
 and a dedicated persistent countdown UI remain future work; the published 1.10.0
 still has its original generic error presentation.
 
-## Unreleased: Dedicated Z.ai (Zhipu GLM) BYOK provider
+## Unreleased: Dedicated Zhipu AI (BigModel) BYOK provider
 
 `providers/zhipu_provider.gd` follows the Mistral adapter contracts and registers
-`zhipu` / **Z.ai (GLM)** with bearer authentication, the exact official base
+`zhipu` / **Zhipu AI (BigModel)** with bearer authentication, the exact official base
 `https://open.bigmodel.cn/api/paas/v4`, and initial model `glm-5.4`. Bounded `/models`
 discovery filters non-chat GLM families, accepts ordinary ID-only lists, validates
 optional boolean chat/vision/function capabilities and integral context limits,
@@ -545,8 +545,9 @@ cache and does not populate public vision/pricing metadata. Unknown prices remai
 unavailable. Settings uses the adapter's effort contract for manual and discovered IDs.
 
 Automatic official readiness covers only exact `glm-5.4`, `glm-5.3`, `glm-5.2`,
-`glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` IDs on the pinned route. A negative
-typed discovered function-calling flag denies both readiness and actual tool HTTP
+`glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` IDs on the pinned route, documented by
+BigModel as function-calling capable. A negative typed discovered function-calling
+flag denies both readiness and actual tool HTTP
 dispatch. The shared user opt-out, validated credentials/config, exact-origin
 confirmation and passed-and-enabled probe fallback apply. Future IDs and same-origin
 path changes do not inherit readiness. GLM-5.4/5.3 reasoning effort uses only
@@ -554,10 +555,10 @@ path changes do not inherit readiness. GLM-5.4/5.3 reasoning effort uses only
 models retain Provider default. Chat output is bounded to 8192 tokens; tools set
 `parallel_tool_calls=false`. No Cloud account/catalog/readiness changes were made.
 
-Z.ai's documented Chat SSE has ordinary string `content`/`reasoning_content`
+The documented GLM Chat SSE has ordinary string `content`/`reasoning_content`
 deltas and OpenAI-shaped function calls. It uses the existing parser, with no
-custom stream decoder. The Z.ai transport validates choices/order, string content,
-successful `stop/tool_calls` finishes and JSON-object function arguments. Streamed
+custom stream decoder. The Zhipu AI (BigModel) transport validates choices/order,
+string content, successful `stop/tool_calls` finishes and JSON-object function arguments. Streamed
 and JSON-fallback text/reasoning are bounded to 2 MiB each; tool arguments retain
 the shared bounds and JSON tool records are capped at 2 MiB. Existing 16 MiB
 transport/request, 1 MiB SSE event/line and 16-call limits remain. JSON fallback

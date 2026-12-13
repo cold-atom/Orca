@@ -282,11 +282,11 @@ continuation is active-turn-only. Accepted failures/Stop never replay tool work;
 remaining/reserved allowance is visible in Account/Console. Backend sessions
 currently have an absolute lifetime, so expiry/revocation can require reauthentication.
 
-Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Z.ai (GLM), Qwen, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Zhipu AI (BigModel), Qwen, OpenRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
 
-### Z.ai (Zhipu GLM, unreleased)
+### Zhipu AI (BigModel, unreleased)
 
-1. Select **Z.ai (GLM)** in **Settings → Provider** and enter a [Z.ai API key](https://open.bigmodel.cn/usercenter/apikeys). The dedicated BYOK route is `https://open.bigmodel.cn/api/paas/v4`; requests and billing belong to your Zhipu account.
+1. Select **Zhipu AI (BigModel)** in **Settings → Provider** and enter a [BigModel API key](https://open.bigmodel.cn/usercenter/apikeys). The dedicated BYOK route is `https://open.bigmodel.cn/api/paas/v4`; requests and billing belong to your Zhipu account.
 2. The default model is `glm-5.4`. **Refresh Models** uses `/models`; enter an exact model ID manually if discovery fails or omits a model. Discovery keeps compatible GLM chat IDs and typed vision/function-calling capabilities. Unknown context limits and prices remain unavailable.
 3. Exact official `glm-5.4`, `glm-5.3`, `glm-5.2`, `glm-5.1`, `glm-5`, `glm-4.7` and `glm-4.6` profiles have automatic Agent readiness with a persistent opt-out. Negative discovered function-calling support blocks tools. Other models or endpoint overrides require the existing exact-profile **Test & Enable Agent tools** check; remote overrides also need exact-origin confirmation.
 4. GLM-5.4 and supported GLM-5.3 models offer **Low / High / Max** reasoning effort. GLM-5.2 additionally accepts its documented compatibility levels. Older and unknown models keep **Provider default**. Output is capped at 8192 tokens, including reasoning.

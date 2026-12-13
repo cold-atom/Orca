@@ -2,16 +2,14 @@
 extends "res://addons/orca/scripts/providers/provider_base.gd"
 
 const BASE_URL := "https://open.bigmodel.cn/api/paas/v4"
-# Automatic Agent readiness enabled for fixture-verified GLM-5.4.
-# Live smoke test (chat streaming + tool-call round-trip against the
-# official BigModel endpoint) is pending; add more IDs after live verification.
-const AGENT_MODELS := ["glm-5.4"]
+# These exact model IDs are documented by BigModel as function-calling capable.
+const AGENT_MODELS := ["glm-5.4", "glm-5.3", "glm-5.2", "glm-5.1", "glm-5", "glm-4.7", "glm-4.6"]
 const PRIVATE_FIELD := "_orca_zhipu"
 const MAX_REASONING_BYTES := 2 * 1024 * 1024
 
 
 func definition() -> Dictionary:
-	return {"id": "zhipu", "name": "Z.ai (GLM)", "base_url": BASE_URL, "default_model": "glm-5.4", "model_discovery": true, "manual_model": true, "key_label": "Z.ai API Key", "key_url": "https://open.bigmodel.cn/usercenter/apikeys", "description": "Zhipu AI GLM chat, vision and tool-calling models", "agent_tools": false}
+	return {"id": "zhipu", "name": "Zhipu AI (BigModel)", "base_url": BASE_URL, "default_model": "glm-5.4", "model_discovery": true, "manual_model": true, "key_label": "BigModel API Key", "key_url": "https://open.bigmodel.cn/usercenter/apikeys", "description": "Zhipu AI GLM chat, vision and tool-calling models", "agent_tools": false}
 
 
 func official_base_urls() -> PackedStringArray:
