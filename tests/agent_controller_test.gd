@@ -431,6 +431,7 @@ func _run() -> void:
 	await _test_context_pressure_finalization()
 	await _test_compact_scene_tool_continuation()
 	await _test_context_budget_integration()
+	await _test_context_compaction_after_cancel()
 	await _test_plan_revert_denial()
 	_finish()
 
@@ -2211,6 +2212,29 @@ func _test_context_budget_integration() -> void:
 		_expect(not continuation.any(func(message): return str(message.get("content", "")).begins_with("old ")), "session continuation should persist only retained model context")
 		_expect(not continuation.any(func(message): return message.get("content") == ContextBudget.COMPACTION_NOTICE), "the internal compaction notice should not enter persisted user/assistant continuation")
 	ModelMetadata.remove_runtime_metadata("openai", "orca-budget-test")
+	await _free_controller(controller)
+
+
+func _test_context_compaction_after_cancel() -> void:
+	var fixture := await _new_controller()
+	var controller = fixture["controller"]
+	var api: FakeApiClient = fixture["api"]
+	controller.set_mode(AgentController.AgentMode.PLAN)
+	controller.send_user_message("Unanswered inspection request")
+	controller.cancel_current_request()
+	_expect(api.requests.size() == 1 and controller.message_history.back().get("role") == "user", "cancelling before the first response should exercise an unanswered historical turn")
+	for index in 260:
+		controller.message_history.append({"role": "user", "content": "Earlier request %d" % index})
+		controller.message_history.append({"role": "assistant", "content": "Earlier answer %d" % index})
+	_expect(controller.message_history.size() > ContextBudget.MAX_REQUEST_MESSAGES, "issue #23 fixture must exceed the message limit before sending")
+	controller.send_user_message("Continue with a fresh inspection")
+	_expect(api.requests.size() == 2, "issue #23: an old cancelled turn must not block the next request under the token budget")
+	if api.requests.size() == 2:
+		var sent: Array = api.requests[1]["messages"]
+		var serialized := JSON.stringify(sent)
+		_expect(sent.size() <= ContextBudget.MAX_REQUEST_MESSAGES and serialized.contains(ContextBudget.COMPACTION_NOTICE), "the next request should compact below the message limit")
+		_expect(not serialized.contains("Unanswered inspection request") and serialized.contains("Earlier answer 259") and sent.back().get("content") == "Continue with a fresh inspection", "compaction should omit the unanswered turn and keep the latest completed and current work")
+		controller.cancel_current_request()
 	await _free_controller(controller)
 
 

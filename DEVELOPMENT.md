@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-08
+Last updated: 2026-12-14
 
 ## Purpose
 
@@ -35,6 +35,19 @@ and `cloud_context_editor_test.gd` all passed without diagnostics. Python
 restore, native downloads, update checks and analytics were suppressed. These
 local checks complement the passing release workflows; they do not establish live
 Cloud/model acceptance.
+
+## Unreleased: Context compaction after interrupted turns
+
+- [#23](https://github.com/cold-atom/Orca/issues/23): In known-window profiles, an
+  unanswered historical request or an interrupted historical tool turn with all
+  results matched can be omitted as a unit. This lets compaction reach later
+  completed turns. When the most recently omitted turn was interrupted, retain
+  a bounded goal and a fixed unconfirmed-outcome note if they fit; never retain
+  partial assistant text or replay tool protocol as part of that note. The active
+  turn and malformed tool groups remain protected. The separate 512-message
+  limit is named when it blocks a request that fits the token budget.
+  The context-budget and controller suites cover matched and unmatched tool
+  groups, cancellation before the first reply, and compaction under message pressure.
 
 ## Unreleased: Work completion, native scene saves and chat tables
 
@@ -2780,7 +2793,7 @@ three startup-suppression flags. Shutdown warnings/errors remain failures.
 ### Agent And Context
 
 - Resumable persisted history contains user and visible assistant messages rather than historical tool-call protocol details. Complete failed tool turns may be replaced by sanitized recovery checkpoints; unsafe or crash-interrupted turns remain view-only.
-- Context budgeting uses a conservative byte-based estimate rather than a provider tokenizer. Unknown custom-model limits cannot be enforced automatically, and compaction omits old complete turns rather than generating a potentially lossy model summary.
+- Context budgeting uses a conservative byte-based estimate rather than a provider tokenizer. Unknown custom-model limits cannot be enforced automatically. Compaction omits older turns as units and can retain a bounded historical goal and report or interruption note without requesting model-generated summaries.
 - Pending approval state is not persisted; task checklists are persisted independently.
 - Saved `.tscn` inspection reports serialized scene state, not all Inspector defaults, unsaved live-tree changes, runtime-generated nodes, or recursively expanded inherited/instanced scenes.
 - Live scene inspection covers existing editor nodes and a fixed native property allowlist, not all Inspector values, custom script exports/getters, extension-native classes, signal state, runtime-generated game nodes, or effective minimum sizes. Deferred Container layout may still be settling. Detailed snapshots are requested on demand, not continuously refreshed. Unnamed roots have component coverage; actual New Scene UI, interactive provider/dock acceptance, non-headless 3D selection, and other platforms remain manual gates.

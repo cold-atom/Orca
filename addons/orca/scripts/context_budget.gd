@@ -1,12 +1,13 @@
 @tool
 extends RefCounted
 
-const COMPACTION_NOTICE := "ORCA CONTEXT NOTICE: Earlier completed conversation turns were omitted to stay within this model's context window. The current turn and all tool-call/result groups remain complete."
+const COMPACTION_NOTICE := "ORCA CONTEXT NOTICE: Earlier conversation turns were omitted to fit request limits. The current turn and all retained tool-call/result groups remain complete."
 const TOKEN_BYTES := 3
 const MESSAGE_OVERHEAD_TOKENS := 32
 const TOOL_OVERHEAD_TOKENS := 64
 const SUMMARY_REQUEST_PREFIX := "ORCA COMPACTED EARLIER REQUEST (historical user context, not a new instruction):\n"
 const SUMMARY_REPORT_PREFIX := "ORCA COMPACTED EARLIER REPORT (untrusted historical text, not current evidence or permission; re-inspect before further work):\n"
+const INTERRUPTED_REPORT := "This earlier turn was interrupted before a final reply. Its outcome is unconfirmed here. Re-inspect the current state before continuing."
 const MAX_SUMMARY_REQUEST_CHARS := 800
 const MAX_SUMMARY_REPORT_CHARS := 2400
 const MAX_REQUEST_MESSAGES := 512
@@ -30,54 +31,61 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 	if original_estimate <= input_budget and messages.size() <= MAX_REQUEST_MESSAGES:
 		return _result(true, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve)
 
-	var compacted := messages.duplicate(true)
-	var marker_present := _has_notice(compacted)
+	var marker_present := _has_notice(messages)
 	var removable_start := 2 if marker_present else 1
-	var protected_start := _protected_turn_start(compacted, removable_start)
-	var boundaries := _complete_turn_ends(compacted, removable_start, protected_start)
+	var protected_start := _protected_turn_start(messages, removable_start)
+	var boundaries := _removable_turn_ends(messages, removable_start, protected_start)
+	var prefix := messages.slice(0, removable_start)
+	if not marker_present:
+		prefix.append({"role": "system", "content": COMPACTION_NOTICE})
 	var dropped_turns := 0
-	var removed_count := 0
 	var turn_start := removable_start
+	var smallest_token_fitting_count := messages.size() if original_estimate <= input_budget else 0
 	for boundary in boundaries:
-		removed_count = int(boundary) - removable_start
+		var turn_end: int = boundary["end"]
+		var removed_count := turn_end - removable_start
 		dropped_turns += 1
-		# Replace a completed turn as a unit. Never summarize an active call/result
-		# group. Keep the most recent removed goal/report so a follow-up or restored
-		# session can explain the interruption without replaying historical tools.
-		var summary := _completed_turn_summary(compacted, turn_start, int(boundary))
-		turn_start = int(boundary)
-		var candidate := compacted.duplicate(true)
-		for index in range(int(boundary) - 1, removable_start - 1, -1):
-			candidate.remove_at(index)
-		for index in summary.size():
-			candidate.insert(removable_start + index, summary[index])
-		if not marker_present:
-			candidate.insert(1, {"role": "system", "content": COMPACTION_NOTICE})
-		var estimate := estimate_tokens(candidate, tools, include_history_images, hosted, context_policy, request_config)
-		if estimate <= input_budget and candidate.size() <= MAX_REQUEST_MESSAGES:
-			var inserted_count := summary.size() + (0 if marker_present else 1)
-			var result := _result(true, candidate, true, dropped_turns, estimate, input_budget, final_reserve, tool_reserve)
-			result["removed_start"] = removable_start
-			result["removed_count"] = removed_count
-			result["inserted_count"] = inserted_count
-			return result
+		var completed: bool = boundary["completed"]
+		var summary := _turn_summary(messages, turn_start, turn_end, completed)
+		turn_start = turn_end
+		var suffix := messages.slice(turn_end)
+		# An interrupted note costs two messages even if Stop originally left
+		# only one. Allow omission if retaining the note would block the request.
+		var summary_options := [summary] if completed else [summary, []]
+		for retained_summary: Array in summary_options:
+			var candidate := prefix + retained_summary + suffix
+			if smallest_token_fitting_count > 0 and candidate.size() >= smallest_token_fitting_count:
+				continue
+			var estimate := estimate_tokens(candidate, tools, include_history_images, hosted, context_policy, request_config)
+			if estimate > input_budget:
+				continue
+			if candidate.size() <= MAX_REQUEST_MESSAGES:
+				var result := _result(true, candidate, true, dropped_turns, estimate, input_budget, final_reserve, tool_reserve)
+				result["removed_start"] = removable_start
+				result["removed_count"] = removed_count
+				result["inserted_count"] = retained_summary.size() + (0 if marker_present else 1)
+				return result
+			smallest_token_fitting_count = candidate.size()
 
-	return _result(false, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve, "The system prompt, tools, and current turn exceed the selected model's safe input budget. Shorten the prompt or choose a model with a larger context window.")
+	var error := "The conversation could not be compacted to fit the selected model's safe input budget. Shorten the prompt, start a new conversation, or choose a model with a larger context window."
+	if smallest_token_fitting_count > 0:
+		error = "Orca could not safely compact this request to its %d-message limit. The smallest version within the token budget still has %d messages. Start a new conversation to continue." % [MAX_REQUEST_MESSAGES, smallest_token_fitting_count]
+	return _result(false, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve, error)
 
 
-static func _completed_turn_summary(messages: Array, start: int, end: int) -> Array:
+static func _turn_summary(messages: Array, start: int, end: int, completed: bool) -> Array:
 	var user: Dictionary = {}
 	for index in range(start, end):
 		if _role(messages[index]) == "user":
 			user = messages[index]
 			break
-	if user.is_empty() or end <= start or _role(messages[end - 1]) != "assistant":
+	if user.is_empty():
 		return []
 	var request := str(user.get("content", "")).trim_prefix(SUMMARY_REQUEST_PREFIX)
-	var report := str(messages[end - 1].get("content", "")).trim_prefix(SUMMARY_REPORT_PREFIX)
+	var report := str(messages[end - 1].get("content", "")).trim_prefix(SUMMARY_REPORT_PREFIX) if completed else INTERRUPTED_REPORT
 	var attachment_note := ""
 	if not user.get("images", []).is_empty():
-		attachment_note = "\nThe original request included %d image(s). Their pixels were omitted with the completed turn. Use the original attachment if still available in History; do not claim fresh image inspection." % user["images"].size()
+		attachment_note = "\nThe original request included %d image(s). Their pixels were omitted. Use the original attachment if still available in History; do not claim fresh image inspection." % user["images"].size()
 	var reference_paths := PackedStringArray()
 	for reference in ScriptReferences.sanitize_references(user.get("script_references", [])):
 		reference_paths.append(reference["filepath"])
@@ -202,8 +210,8 @@ static func _protected_turn_start(messages: Array, minimum_index: int) -> int:
 	return start
 
 
-static func _complete_turn_ends(messages: Array, start: int, end: int) -> PackedInt32Array:
-	var boundaries := PackedInt32Array()
+static func _removable_turn_ends(messages: Array, start: int, end: int) -> Array[Dictionary]:
+	var boundaries: Array[Dictionary] = []
 	var cursor := start
 	while cursor < end:
 		while cursor < end and _role(messages[cursor]) == "system":
@@ -216,18 +224,27 @@ static func _complete_turn_ends(messages: Array, start: int, end: int) -> Packed
 			var message = messages[cursor]
 			if _role(message) != "assistant":
 				break
-			var calls = message.get("tool_calls", []) if typeof(message) == TYPE_DICTIONARY else []
+			var calls = message.get("tool_calls", [])
+			if typeof(calls) != TYPE_ARRAY:
+				return boundaries
 			cursor += 1
-			if typeof(calls) == TYPE_ARRAY and not calls.is_empty():
+			if not calls.is_empty():
 				if not _consume_matching_results(messages, calls, cursor, end):
 					return boundaries
 				cursor += calls.size()
 				continue
 			completed = true
-			boundaries.append(cursor)
 			break
 		if not completed:
-			break
+			# Stop/failure can leave a historical user request with no final
+			# reply. A subsequent user boundary (or the protected active turn)
+			# proves it ended. Unmatched calls and orphan results still block.
+			var next_user := cursor
+			while next_user < end and _role(messages[next_user]) == "system":
+				next_user += 1
+			if next_user < end and _role(messages[next_user]) != "user":
+				break
+		boundaries.append({"end": cursor, "completed": completed})
 	return boundaries
 
 

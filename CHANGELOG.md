@@ -4,6 +4,7 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
+- [#23](https://github.com/cold-atom/Orca/issues/23): Long conversations can compact past interrupted turns and keep a short reminder of the interrupted goal when it fits. If the request still exceeds Orca's separate message limit, the error names that limit instead of blaming tokens.
 - Model provider settings list **Orca Cloud · Recommended** first, with a direct account sign-in for hosted models that require no API key. Existing provider choices are preserved.
 - Work takes one bounded follow-up on eligible unfinished edits and reports linked-placement outcomes separately from startup verification. Fresh exact editor evidence can reopen a contradicted placement checklist item.
 - Eligible clean open levels can automatically save linked edits with ordinary imported TrueType fonts and bounded packed audio and tile data.

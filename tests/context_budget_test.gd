@@ -9,6 +9,8 @@ func _init() -> void:
 	_test_unknown_limit()
 	_test_complete_turn_compaction()
 	_test_historical_tool_turn_compaction()
+	_test_interrupted_tool_turn_compaction()
+	_test_interrupted_goal_for_follow_up()
 	_test_active_tool_group_is_indivisible()
 	_test_repeated_compaction_notice()
 	_test_oversized_active_turn_fails()
@@ -17,6 +19,7 @@ func _init() -> void:
 	_test_interrupted_image_turn_keeps_its_goal()
 	_test_repeated_summary_and_input_limit()
 	_test_message_bound_without_token_pressure()
+	_test_uncompactable_message_bound()
 	_test_hosted_projection_and_private_reserve()
 	_finish()
 
@@ -83,6 +86,56 @@ func _test_historical_tool_turn_compaction() -> void:
 	var compacted: Array = result.get("messages", [])
 	_expect(not compacted.any(func(message): return message.has("tool_calls") or message.get("role") == "tool"), "historical assistant calls and matching results should be removed together")
 	_expect(_contains_content(compacted, "current"), "historical tool compaction must preserve the active turn")
+
+
+func _test_interrupted_tool_turn_compaction() -> void:
+	var old_call := {"id": "interrupted_call", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var active_call := {"id": "active_call", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var active := [
+		{"role": "system", "content": "Fresh editor context"},
+		{"role": "user", "content": "Current request"},
+		{"role": "assistant", "content": "", "tool_calls": [active_call]},
+		{"role": "tool", "tool_call_id": "active_call", "content": "Current result"},
+	]
+	var messages := [
+		{"role": "system", "content": "system"},
+		{"role": "user", "content": "Interrupted request"},
+		{"role": "assistant", "content": "I will inspect the file first.", "tool_calls": [old_call]},
+		{"role": "tool", "tool_call_id": "interrupted_call", "content": "x".repeat(15000)},
+		{"role": "system", "content": "Historical mode transition"},
+		{"role": "user", "content": "Later completed request " + "y".repeat(15000)},
+		{"role": "assistant", "content": "Later completed report"},
+	]
+	messages.append_array(active)
+	var result := ContextBudget.prepare(messages, _tools(), 4096)
+	var compacted: Array = result["messages"]
+	_expect(result["success"] and result["dropped_turns"] == 2, "compaction should cross an interrupted tool turn and find later completed turns")
+	_expect(_tool_result_count(compacted, "interrupted_call") == 0 and not JSON.stringify(compacted).contains("interrupted_call"), "the interrupted call and result should be omitted together")
+	_expect(not _contains_content(compacted, "I will inspect the file first.") and _contains_content(compacted, "Later completed report"), "only the later completed turn should supply a historical report")
+	_expect(compacted.slice(compacted.size() - active.size()) == active, "the active request-scoped context and tool round should remain exact")
+
+
+func _test_interrupted_goal_for_follow_up() -> void:
+	var call := {"id": "stopped_call", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var follow_up := {"role": "user", "content": "Continue"}
+	var messages := [
+		{"role": "system", "content": "system"},
+		{"role": "user", "content": "Place five coins above the bridge"},
+		{"role": "assistant", "content": "UNCONFIRMED_TOOL_PREFACE", "tool_calls": [call], "reasoning_content": "PRIVATE_REASONING"},
+		{"role": "tool", "tool_call_id": "stopped_call", "content": "RAW_RESULT" + "x".repeat(15000)},
+		follow_up,
+	]
+	var tools := _tools()
+	var result := ContextBudget.prepare(messages, tools, 4096)
+	var sent: Array = result["messages"]
+	var serialized := JSON.stringify(sent)
+	_expect(result["success"] and result["compacted"] and sent.back() == follow_up, "Continue should fit after compaction without changing the active request")
+	_expect(_contains_content(sent, "Place five coins above the bridge") and _contains_content(sent, "interrupted before a final reply") and _contains_content(sent, "Re-inspect the current state"), "an interrupted turn should leave the original goal and an explicit unconfirmed-outcome note")
+	_expect(not serialized.contains("stopped_call") and not serialized.contains("RAW_RESULT") and not serialized.contains("PRIVATE_REASONING") and not serialized.contains("UNCONFIRMED_TOOL_PREFACE"), "the note must not replay tool protocol, private state, or unfinished assistant text")
+
+	var tighter_input: int = result["estimated_tokens"] - 1 + result["tool_reserve"]
+	var without_note := ContextBudget.prepare(messages, tools, 4096, true, 0, {}, {"context_input_limit": tighter_input})
+	_expect(without_note["success"] and without_note["compacted"] and without_note["messages"].back() == follow_up and not _contains_content(without_note["messages"], "Place five coins"), "a historical note that cannot fit should be omitted rather than block the active request")
 
 
 func _test_repeated_compaction_notice() -> void:
@@ -204,6 +257,21 @@ func _test_message_bound_without_token_pressure() -> void:
 	var result := ContextBudget.prepare(messages, _tools(), 1050000, true, 8192)
 	_expect(result.get("success", false) and result.get("compacted", false) and result["messages"].size() <= 512, "larger model context must not expose Cloud's independent wire-message bound as a late HTTP rejection")
 	_expect(_contains_content(result["messages"], "old report 259") and _contains_content(result["messages"], "current"), "message-count compaction keeps the newest completed work and current request")
+
+
+func _test_uncompactable_message_bound() -> void:
+	var messages := [
+		{"role": "system", "content": "system"},
+		{"role": "user", "content": "Read the file"},
+		{"role": "assistant", "content": "", "tool_calls": [{"id": "missing_result", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+	]
+	for index in 255:
+		messages.append({"role": "user", "content": "Earlier question %d" % index})
+		messages.append({"role": "assistant", "content": "Earlier answer %d" % index})
+	messages.append({"role": "user", "content": "Current question"})
+	var result := ContextBudget.prepare(messages, _tools(), 1000000)
+	_expect(not result["success"] and result["estimated_tokens"] < result["input_budget"] and result["error"].contains("512-message limit"), "a blocked request below the token budget should name the message limit")
+	_expect(result["messages"] == messages, "an unmatched historical tool call must not be treated as an omittable interruption")
 
 
 func _test_hosted_projection_and_private_reserve() -> void:
