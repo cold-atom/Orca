@@ -35,15 +35,11 @@ Orca is an MIT-licensed AI agent built directly into the Godot editor. It combin
 
 Connect an **Orca Cloud account**, bring your own provider API key, or use a local model through **Ollama**, **LM Studio**, or another OpenAI-compatible server. Orca keeps the workflow visible: it shows what it is inspecting, validates supported edits, and applies changes under your chosen edit permissions.
 
-**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release:
-expanded project Auto apply, linked 2D scene placement/removal, final startup
-checks, full-context Cloud support and optional usage sharing. See the
-[changelog](CHANGELOG.md#1110---2026-12-05) and
-[published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0).
-
-**1.12.0** is in preparation with dedicated Mistral and Z.ai providers, easier
-Orca Cloud setup and improvements to Work, chat tables and long conversations.
-See the [1.12.0 changelog](CHANGELOG.md#1120).
+**1.12.0 — Mistral, Z.ai & Workflow Reliability** is the latest release. It adds
+dedicated Mistral and Z.ai providers, easier Orca Cloud setup, and improvements
+to Work, chat tables, and recovery after interrupted conversations. See the
+[changelog](CHANGELOG.md#1120) and
+[published release](https://github.com/cold-atom/Orca/releases/tag/v1.12.0).
 
 > Orca is not a general chatbot placed beside Godot. It is a Godot development tool designed around scenes, scripts, resources, project settings, editor state, and safe project changes.
 
@@ -93,7 +89,8 @@ For provider setup and detailed workflows, see the [add-on guide](addons/orca/RE
 - Google Gemini
 - xAI
 - DeepSeek
-- Zhipu AI (BigModel, unreleased)
+- Mistral
+- Z.ai (GLM) / Zhipu AI (BigModel)
 - Qwen / Alibaba Cloud Model Studio
 - Anthropic / Claude native Messages API
 - OpenRouter
@@ -131,7 +128,7 @@ Orca complements source control, code review, backups, and project testing; it d
 
 Prompts, attached images, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. Project conversation history, including submitted images and script references, is stored locally as plaintext JSON. BYOK keys are saved in Godot Editor Settings; Orca Cloud refresh credentials use the OS credential vault, while access tokens stay in memory. Review [Security](SECURITY.md) for storage and endpoint details.
 
-Unreleased optional **Help improve Orca** sharing starts off and requires an explicit
+Optional **Help improve Orca** sharing starts off and requires an explicit
 choice in System Settings. Inspectable daily metadata summaries use a random
 editor-profile identifier, independently of Cloud accounts, and exclude conversation,
 code, paths and raw logs. Linked reports expire after 30 days; identifier-free trends

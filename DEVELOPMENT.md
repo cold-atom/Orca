@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-14
+Last updated: 2026-12-15
 
 ## Purpose
 
@@ -8,13 +8,17 @@ This document is the living technical source of truth for Orca. It records what 
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
 
-## Orca 1.12.0 preparation: Mistral, Z.ai & Workflow Reliability
+## Published Orca 1.12.0: Mistral, Z.ai & Workflow Reliability
 
-Source metadata, MCP client identity, About/support expectations and updater
-coverage target [1.12.0](CHANGELOG.md#1120) for Godot 4.7.2. The changes below
-marked Unreleased are included in this candidate. The updater fixture covers
-direct upgrades from 1.11.0 and earlier supported releases, exact official asset
-selection, same-version suppression and downgrade prevention.
+[Orca 1.12.0](https://github.com/cold-atom/Orca/releases/tag/v1.12.0) was published
+on **2026-12-14 UTC** at `0eed161` for Godot 4.7.2. The ZIP, checksum and four
+credential helpers are available. The [release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/49313862287)
+and [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/49404743427)
+passed on the exact release revision. See the [changelog](CHANGELOG.md#1120).
+Source metadata, MCP client identity and About/support expectations target 1.12.0.
+The updater fixture covers direct upgrades from 1.11.0 and earlier supported
+releases, exact official asset selection, same-version suppression and downgrade
+prevention.
 
 The [base revision's Tests run](https://github.com/cold-atom/Orca/actions/runs/49301662951)
 passed at `bf48d64`. Local Godot 4.7.2 checks passed for initialization, About,
@@ -23,9 +27,8 @@ provider transport/editor tests. The Python updater/package suite passed 17
 cases and helper packaging passed 8. The binary-free test ZIP was packaged
 with the four helpers from base CI. In disposable headless projects, it passed
 fresh installation, replacement of the published 1.11.0 package, editor startup
-after replacement and rollback to 1.11.0. Run CI again on the exact release
-revision and prepare the archive with publication disabled before release
-approval. Mistral and Z.ai fixtures do not establish live provider acceptance.
+after replacement and rollback to 1.11.0. Clean-machine acceptance of the published
+download and live Mistral and Z.ai provider checks remain separate.
 
 The [curated GitHub release notes](docs/releases/v1.12.0.md) are versioned
 with the source. Release preparation requires a nonempty `docs/releases/<tag>.md`
@@ -36,8 +39,8 @@ mentions; the Markdown is not attached as a public release asset. See the
 
 ## Published Orca 1.11.0: Scene Editing & Cloud Reliability
 
-**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release for
-Godot 4.7.2. The published tag's plugin metadata and MCP identity target 1.11.0.
+**1.11.0 — Scene Editing & Cloud Reliability** shipped for Godot 4.7.2.
+The published tag's plugin metadata and MCP identity target 1.11.0.
 The release groups
 expanded project Auto apply, linked scene placement/removal, startup verification,
 Cloud context/reliability improvements and optional usage sharing. GitHub published
@@ -62,7 +65,7 @@ restore, native downloads, update checks and analytics were suppressed. These
 local checks complement the passing release workflows; they do not establish live
 Cloud/model acceptance.
 
-## Unreleased: Context compaction after interrupted turns
+## Context compaction after interrupted turns (1.12.0)
 
 - [#23](https://github.com/cold-atom/Orca/issues/23): In known-window profiles, an
   unanswered historical request or an interrupted historical tool turn with all
@@ -75,7 +78,7 @@ Cloud/model acceptance.
   The context-budget and controller suites cover matched and unmatched tool
   groups, cancellation before the first reply, and compaction under message pressure.
 
-## Unreleased: Work completion, native scene saves and chat tables
+## Work completion, native scene saves and chat tables (1.12.0)
 
 - After a confirmed project edit and a checklist update in the same Work turn,
   a premature text-only stop with pending work gets at most one extra completion
@@ -108,7 +111,7 @@ Cloud/model acceptance.
   model markup; raw Markdown remains the stored source. Live token text remains
   provisional until the response block completes.
 
-## Unreleased: Orca Cloud provider setup
+## Orca Cloud provider setup (1.12.0)
 
 The localized Model provider menu presents Orca Cloud first with the fin icon
 and a Recommended label, above the Other providers divider. Selection still
@@ -571,7 +574,7 @@ user follow-up remain non-replaying. Strict-allowlist support-report correlation
 and a dedicated persistent countdown UI remain future work; the published 1.10.0
 still has its original generic error presentation.
 
-## Unreleased: Dedicated Zhipu AI (BigModel) BYOK provider
+## Dedicated Zhipu AI (BigModel) BYOK provider (1.12.0)
 
 `providers/zhipu_provider.gd` follows the Mistral adapter contracts and registers
 `zhipu` / **Zhipu AI (BigModel)** with bearer authentication, the exact official base
@@ -653,7 +656,7 @@ new integration case through the transport suite. Isolated headless editor init
 passed after each changed file. Live paid-provider, graphical and Windows/macOS
 acceptance were not exercised.
 
-## Unreleased: Dedicated Mistral BYOK provider
+## Dedicated Mistral BYOK provider (1.12.0)
 
 The provider registry now includes Mistral alongside OpenAI, Gemini, xAI,
 DeepSeek, Qwen, Anthropic, OpenRouter, Azure, Cloud and local/custom adapters.
@@ -937,8 +940,7 @@ interactive acceptance remain separate. Hosted compact finalization remains
 Historical preparation notes below; [v1.9.0 subsequently shipped](https://github.com/cold-atom/Orca/releases/tag/v1.9.0) at `e566b73` after [release-tag CI](https://github.com/cold-atom/Orca/actions/runs/43927177883).
 
 At preparation, plugin metadata and MCP client identity targeted **1.9.0** for
-Godot 4.7.2. The release subsequently shipped; the latest published version is
-1.11.0 above. The 1.9.0 candidate grouped
+Godot 4.7.2. The release subsequently shipped. The 1.9.0 candidate grouped
 the Extensions/MCP, dedicated Blender workspace, interactive
 preview, reviewed live-authoring and separate Auto apply work described below.
 The feature revision at `d799e05` passed

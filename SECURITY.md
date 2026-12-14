@@ -80,8 +80,10 @@ cancellation and supported versions.
 
 ## Supported Version
 
-Security work targets the latest published **Orca 1.11.0** for Godot 4.7.2.
-The release adds unified exact-project Auto apply, source-bound startup checks,
+Security work targets the [latest stable Orca release](https://github.com/cold-atom/Orca/releases/latest)
+for Godot 4.7.2. Version 1.12.0 adds the Mistral and Z.ai providers and rejects
+malformed line patch arguments before preparing an edit. Version 1.11.0 added
+unified exact-project Auto apply, source-bound startup checks,
 guarded linked scene edits and off-by-default metadata-only usage sharing.
 The earlier 1.10.0 release added dedicated Qwen/native Anthropic
 providers and supported official-profile readiness; endpoint/model readiness never
@@ -92,9 +94,9 @@ plugin validation proves no dispatch. Genuine failures pause the affected scope
 and require explicit resume; accepted work is never replayed.
 Plan/Work, original-proposal approval, conflict checks and execution trust remain
 enforced. Packaging remains binary-free and requires complete shipped Blender
-runtime source. The [1.11.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/47540566248)
+runtime source. The [1.12.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/49313862287)
 passed Godot, three-platform native Blender and four-platform credential-helper/
-package CI. [Release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/47543306460)
+package CI. [Release preparation](https://github.com/cold-atom/Orca/actions/runs/49404743427)
 also passed. Live-provider/downloaded-package acceptance, real-model quality,
 Windows/macOS interactive UI and Asset Store acceptance
 remain separate.

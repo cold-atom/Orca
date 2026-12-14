@@ -5,14 +5,12 @@ precede Asset Store moderation. Updating and native-helper installation are
 user-owned maintenance, never agent tools, and their public downloads require no
 Orca account or GitHub token.
 
-The latest published release is **1.11.0 — Scene Editing & Cloud Reliability** for Godot
-4.7.2. The [1.12.0 candidate](../CHANGELOG.md#1120) targets direct upgrades from
-1.11.0 and earlier supported versions, exact asset selection, same-version suppression
-and downgrade prevention. Published on **2026-12-05 UTC** at `8b8575c`, 1.11.0 passed
-[release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/47540566248) and
-[Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/47543306460).
-The version-matched ZIP, checksum and four helpers are published. Matching Cloud
-deployment/catalog refresh and live acceptance remain separate checks.
+The latest published release is **1.12.0 — Mistral, Z.ai & Workflow Reliability**
+for Godot 4.7.2. It shipped on **2026-12-14 UTC** with a version-matched ZIP,
+checksum and four platform helpers. Updater regression covers direct upgrades
+from 1.11.0 and earlier supported versions, exact asset selection, same-version
+suppression and downgrade prevention. See the [changelog and CI results](../CHANGELOG.md#1120) and the
+[official downloads](https://github.com/cold-atom/Orca/releases/tag/v1.12.0).
 
 The earlier **1.10.0 — Qwen, Claude & Blender Reliability** release for Godot
 4.7.2 adds dedicated Qwen/native Anthropic providers, supported official-profile
@@ -24,7 +22,8 @@ The version-matched ZIP, checksum and four helpers are published; live Qwen/Anth
 and clean-machine/downloaded-package acceptance remain separate checks.
 Updater checks cover direct upgrades from
 1.3.0/1.4.0/1.4.1/1.5.0/1.6.0/1.7.0/1.8.0/1.9.0, same-version suppression and
-downgrade prevention. See [1.11.0](../CHANGELOG.md#1110---2026-12-05) for the latest release,
+downgrade prevention. See [1.11.0](../CHANGELOG.md#1110---2026-12-05) for
+scene editing and Cloud reliability,
 [1.10.0](../CHANGELOG.md#1100---2026-11-26) for provider/Blender reliability
 and [1.9.0](../CHANGELOG.md#190---2026-11-17) for earlier Blender features.
 See [1.8.0](../CHANGELOG.md#180---2026-11-13) for earlier in-editor changes,
@@ -66,7 +65,7 @@ workaround](https://github.com/cold-atom/Orca/issues/13), then reopen the projec
 "$GODOT_BIN" --headless --editor --quit --path "/absolute/path/to/project"
 ```
 
-The **next release** waits for the editor to import Orca's textures before loading
+**1.11.0 and later** wait for the editor to import Orca's textures before loading
 chat. The toolbar still opens a status message while imports are in progress. If
 the dock names a missing or failed asset, restore it or reimport it in Godot's
 FileSystem dock. Orca retries when the editor detects the change.

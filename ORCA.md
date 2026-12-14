@@ -12,13 +12,13 @@ Instead of just answering questions, Orca uses **Function Calling** to actively 
 
 ## What We Have (Current State)
 
-**Unreleased optional analytics** adds explicit off-by-default System Settings
+**Optional analytics** adds explicit off-by-default System Settings
 consent, inspectable daily metadata summaries and cross-editor revocation. Cloud's
 admin-only Analytics page combines consenting installation activity, existing Cloud
 usage and download observations. Linked summaries expire after 30 days; global
 identifier-free trends remain for 12 months. See [analytics](docs/ANALYTICS.md).
 
-**Unreleased unified Auto apply** extends the existing editing choice to supported
+**Unified Auto apply** extends the existing editing choice to supported
 Godot scripts, text, scene/resource edits and project settings, including necessary
 non-tool scripted-asset preparation. One session/project choice enables autonomous
 application with compact Details and Undo/Revert results. Older script-only grants
@@ -26,8 +26,8 @@ need an explicit upgrade. Eligible initially clean editor scenes can save and re
 a startup check; earlier unsaved work stays intact with a Save pending qualification.
 Durable project checkpoints support explicit historical recovery without replay.
 
-**Unreleased development** adds startup checks after runtime edits, bounded filename
-discovery and richer search coverage, skill supporting-file reads, more native
+**Project workflow improvements** include startup checks after runtime edits,
+bounded filename discovery and richer search coverage, skill supporting-file reads, more native
 child nodes and reviewed Sprite2D image references. Verification is part of Work
 completion, with harmless comment-only edits avoiding automatic launches and failed
 startup tests returning to the approved-fix workflow. Adding a camera can follow
@@ -39,16 +39,18 @@ closed levels receive text-preserving insertion. Position is included in the rev
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 
-**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release
-for Godot 4.7.2, published on **2026-12-05 UTC**.
+**1.12.0 — Mistral, Z.ai & Workflow Reliability** is the latest release for Godot
+4.7.2, published on **2026-12-14 UTC**. It adds Mistral and Z.ai (GLM), puts
+Orca Cloud first in the provider picker, and improves Work completion, scene
+saving, Markdown tables, and context recovery after interruptions. See the
+[changelog](CHANGELOG.md#1120) and
+[published release](https://github.com/cold-atom/Orca/releases/tag/v1.12.0).
+
+**1.11.0 — Scene Editing & Cloud Reliability** shipped on **2026-12-05 UTC**.
 It includes expanded project Auto apply, linked 2D instance placement/removal,
 final startup checks, full-context Cloud support and optional usage sharing.
 See the [changelog](CHANGELOG.md#1110---2026-12-05) and
 [published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0).
-
-The [1.12.0 candidate](CHANGELOG.md#1120) adds Mistral and Z.ai (GLM), puts
-Orca Cloud first in the provider picker, and improves Work completion, scene
-saving, Markdown tables and context recovery after interruptions.
 
 The earlier **Orca 1.10.0 — Qwen, Claude & Blender Reliability** release
 includes dedicated Qwen and native Anthropic providers,

@@ -878,7 +878,12 @@ real user browser registration/verification, live hosted models, OS-vault unlock
 other platforms, session expiry and deployed HTTPS pairing/inference. Public HTTPS
 health responses establish reachability only, not authenticated or metered acceptance.
 
-## 1.12.0 candidate verification
+## 1.12.0 release regression verification
+
+[Release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/49313862287) and
+[Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/49404743427)
+passed at `0eed161`. The [stable release](https://github.com/cold-atom/Orca/releases/tag/v1.12.0)
+was published on 2026-12-14 UTC with the plugin ZIP, checksum and four helpers.
 
 Plugin/About/support-report metadata and MCP identity target 1.12.0. Updater
 regression retains historical release cases and adds direct upgrades through
@@ -893,7 +898,7 @@ streaming and supported Agent tool round trips; run live checks separately.
 
 [Release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/47540566248) and
 [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/47543306460)
-passed at `8b8575c`. **1.11.0 is the latest published release**, published on
+passed at `8b8575c`. **1.11.0** was published on
 2026-12-05 UTC with its ZIP, checksum and four credential helpers. Matching Cloud
 deployment/catalog refresh, live model acceptance, clean-machine/downloaded-package
 setup and Store acceptance remain separate from local and CI fixtures.

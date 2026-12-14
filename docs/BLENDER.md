@@ -8,8 +8,7 @@ Published **1.10.0 — Qwen, Claude & Blender Reliability** includes
 workspace selection, field-specific error feedback, Auto apply continuity/explicit
 pause/resume and validated punctual-light GLB handoff. See the
 [1.10.0 changelog](../CHANGELOG.md#1100---2026-11-26).
-The latest published release is **1.11.0 — Scene Editing & Cloud Reliability**;
-see its [changelog](../CHANGELOG.md#1110---2026-12-05).
+See the [Orca changelog](../CHANGELOG.md) for newer releases.
 
 ## Few-click setup
 

@@ -1,7 +1,6 @@
 # Optional usage sharing
 
-This feature ships in **Orca 1.11.0 — Scene Editing & Cloud Reliability**, the latest
-published release. See the [changelog](../CHANGELOG.md#1110---2026-12-05).
+This feature shipped in [Orca 1.11.0 — Scene Editing & Cloud Reliability](../CHANGELOG.md#1110---2026-12-05).
 Report ingestion requires the matching Cloud backend deployment.
 
 ## Your choice

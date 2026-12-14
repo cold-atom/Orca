@@ -6,6 +6,11 @@ All notable changes to Orca are documented in this file.
 
 **Mistral, Z.ai & Workflow Reliability** for Godot 4.7.2.
 
+[Published release](https://github.com/cold-atom/Orca/releases/tag/v1.12.0) ·
+[release-tag tests](https://github.com/cold-atom/Orca/actions/runs/49313862287) ·
+[release preparation](https://github.com/cold-atom/Orca/actions/runs/49404743427).
+Published on 2026-12-14 UTC at `0eed161`. Both workflows passed.
+
 ### Added
 
 - Dedicated **Mistral** and **Z.ai (GLM)** providers for users with their own API keys. Both offer authenticated model discovery, manual model entry, and reasoning, image input and Agent tools on supported configurations. See the [provider setup guide](addons/orca/README.md).
