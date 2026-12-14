@@ -6,9 +6,9 @@ user-owned maintenance, never agent tools, and their public downloads require no
 Orca account or GitHub token.
 
 The latest published release is **1.11.0 — Scene Editing & Cloud Reliability** for Godot
-4.7.2. Plugin identity and release checks target 1.11.0; updater regression covers
-upgrades from 1.10.0 and earlier, exact asset selection, same-version suppression
-and downgrade prevention. Published on **2026-12-05 UTC** at `8b8575c`, it passed
+4.7.2. The [1.12.0 candidate](../CHANGELOG.md#1120) targets direct upgrades from
+1.11.0 and earlier supported versions, exact asset selection, same-version suppression
+and downgrade prevention. Published on **2026-12-05 UTC** at `8b8575c`, 1.11.0 passed
 [release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/47540566248) and
 [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/47543306460).
 The version-matched ZIP, checksum and four helpers are published. Matching Cloud
@@ -151,18 +151,21 @@ visibly and are separate from a missing helper.
 
 1. Bump `addons/orca/plugin.cfg`, MCP `clientInfo.version` in
    `addons/orca/scripts/mcp_stdio_client.gd`, version-sensitive tests and current
-   docs to the intended stable `major.minor.patch`. Prepare that version's changelog
-   as a candidate; finalize its publication date and incoming heading links before
-   tagging. Distinguish the candidate from the latest published release and retain
-   historical versions. Use a new release tag; do not replace older published
-   assets with different bytes under an existing catalog hash.
+   docs to the intended stable `major.minor.patch`. Finalize that version's changelog
+   and incoming heading links before tagging. Use a version-only heading to keep
+   links stable, and record the actual UTC publication date once published. Write
+   and review `docs/releases/v<version>.md` before tagging. Include Highlights,
+   Improvements, Bug fixes, contributor `@mentions`, the official plugin ZIP link,
+   and a full changelog link pinned to the tag. Retain historical versions. Use a
+   new release tag; do not replace older published assets with different bytes
+   under an existing catalog hash.
 2. Build/test all four helpers from the selected source revision. Keep the native
    compilation, real isolated vault/protocol/locking and separate-Godot-process
    acceptance jobs. Initialize Godot so required script UIDs are present.
 3. Package the binary-free addon and separate helpers together:
 
    ```bash
-    python3 scripts/package_release.py --version 1.11.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.11.0.zip
+    python3 scripts/package_release.py --version 1.12.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.12.0.zip
    ```
 
    Substitute the actual new version. The script refuses version mismatches,
@@ -240,15 +243,20 @@ be published under the catalog's tag; use the isolated fixtures before publicati
 It imports assets with plugins disabled, restores exact project settings and
 checks normal initialization through the same bounded strict runner as Tests.
 It rebuilds/tests the helpers, checks the plugin/updater/helper flow, then produces
-**orca-release** with the ZIP, checksum and all raw helpers. Its Publish checkbox
-defaults off. The updater editor case runs through the isolated normal-editor
-runner, matching Tests rather than launching a tool Node with `--editor --script`.
+**orca-release** with the ZIP, checksum, all raw helpers and `release-notes.md`
+copied from `docs/releases/<tag>.md` in the selected tag. Missing or empty notes
+fail preparation. Its Publish checkbox defaults off. The updater editor case runs
+through the isolated normal-editor runner, matching Tests rather than launching a
+tool Node with `--editor --script`.
 Only explicit publication has repository write permission; jobs do
 not commit, tag, push or submit to Godot.
 
-Published release notes link **Full Changelog** directly to `CHANGELOG.md` at the
-selected release tag. Finalize that version's changelog before tagging so the link
-retains the correct release history as the default branch advances.
+When Publish is checked, Actions uses `release-notes.md` as the release description;
+only the ZIP, checksum and four helpers are attached as GitHub release assets.
+GitHub uses the `@mentions` in the description to display contributor avatars.
+With Publish off, the same Markdown is available for review or for a manual
+release draft using the tested assets. Finalize notes before tagging so the
+**Full changelog** link at the tag stays accurate as the default branch advances.
 
 For 1.11.0, the published tag still contains the preparation-era `Release candidate`
 heading. The 1.10.0 tag also retains its preparation-era wording. Post-release

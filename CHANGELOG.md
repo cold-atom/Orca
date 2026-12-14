@@ -2,13 +2,29 @@
 
 All notable changes to Orca are documented in this file.
 
-## Unreleased
+## 1.12.0
 
-- [#23](https://github.com/cold-atom/Orca/issues/23): Long conversations can compact past interrupted turns and keep a short reminder of the interrupted goal when it fits. If the request still exceeds Orca's separate message limit, the error names that limit instead of blaming tokens.
-- Model provider settings list **Orca Cloud · Recommended** first, with a direct account sign-in for hosted models that require no API key. Existing provider choices are preserved.
-- Work takes one bounded follow-up on eligible unfinished edits and reports linked-placement outcomes separately from startup verification. Fresh exact editor evidence can reopen a contradicted placement checklist item.
-- Eligible clean open levels can automatically save linked edits with ordinary imported TrueType fonts and bounded packed audio and tile data.
+**Mistral, Z.ai & Workflow Reliability** for Godot 4.7.2.
+
+### Added
+
+- Dedicated **Mistral** and **Z.ai (GLM)** providers for users with their own API keys. Both offer authenticated model discovery, manual model entry, and reasoning, image input and Agent tools on supported configurations. See the [provider setup guide](addons/orca/README.md).
 - Assistant Markdown tables render as columns or compact labeled rows in the dock and conversation History.
+
+### Changed
+
+- Model provider settings list **Orca Cloud · Recommended** first, with a direct account sign-in for hosted models that require no API key. Existing provider choices are preserved.
+- After applying an edit, Work can make one follow-up request when an eligible checklist still has unfinished work. Linked-placement results are reported separately from startup verification; a later check can reopen a checklist item if the placement is missing from the exact target scene.
+- Eligible open levels with no earlier unsaved edits can now auto-save linked edits when they contain ordinary imported TrueType fonts or supported packed audio and tile data.
+
+### Fixed
+
+- [#23](https://github.com/cold-atom/Orca/issues/23): Long conversations can compact past interrupted turns and keep a short reminder of the interrupted goal when it fits. If Orca's separate message limit still blocks the request, the error names that limit.
+- Line patch proposals reject missing or invalid line ranges and non-text replacements before preparing an edit.
+
+### Verification and known limits
+
+- Mistral and Z.ai transport and editor tests use synthetic replies. Live provider tool-call round trips and clean-machine distribution acceptance are separate checks.
 
 ## 1.11.0 - 2026-12-05
 

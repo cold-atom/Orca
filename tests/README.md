@@ -878,14 +878,19 @@ real user browser registration/verification, live hosted models, OS-vault unlock
 other platforms, session expiry and deployed HTTPS pairing/inference. Public HTTPS
 health responses establish reachability only, not authenticated or metered acceptance.
 
-## 1.11.0 release regression verification
+## 1.12.0 candidate verification
 
-Plugin/About/support-report metadata and MCP identity target 1.11.0. Updater
+Plugin/About/support-report metadata and MCP identity target 1.12.0. Updater
 regression retains historical release cases and adds direct upgrades through
-1.10.0 to 1.11.0, exact ZIP selection, same-version suppression and no downgrade.
+1.11.0 to 1.12.0, exact ZIP selection, same-version suppression and no downgrade.
 Run `settings_view_test.gd`, `update_service_test.gd`, `mcp_test.gd`, the isolated
 `update_editor_test.gd` and `plugin_lifecycle_test.gd --post-update` cases, Python
 package/helper tests and the Cloud scene parity editor case for release regression.
+The Mistral and Z.ai editor and transport fixtures exercise synthetic discovery,
+streaming and supported Agent tool round trips; run live checks separately.
+
+## 1.11.0 release regression verification
+
 [Release-tag Tests](https://github.com/cold-atom/Orca/actions/runs/47540566248) and
 [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/47543306460)
 passed at `8b8575c`. **1.11.0 is the latest published release**, published on

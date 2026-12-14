@@ -2,6 +2,10 @@
 
 Orca is a safety-first AI development assistant integrated into the Godot editor.
 
+This addon targets **1.12.0 — Mistral, Z.ai & Workflow Reliability** for Godot
+4.7.2. See the [1.12.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1120)
+for provider, Work and conversation improvements.
+
 **1.11.0 — Scene Editing & Cloud Reliability** is the latest published release
 for Godot 4.7.2. It adds expanded project Auto apply, linked scene placement and
 removal, final startup checks, full-context Cloud support and off-by-default usage

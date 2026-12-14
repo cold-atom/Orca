@@ -8,11 +8,37 @@ This document is the living technical source of truth for Orca. It records what 
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
 
+## Orca 1.12.0 preparation: Mistral, Z.ai & Workflow Reliability
+
+Source metadata, MCP client identity, About/support expectations and updater
+coverage target [1.12.0](CHANGELOG.md#1120) for Godot 4.7.2. The changes below
+marked Unreleased are included in this candidate. The updater fixture covers
+direct upgrades from 1.11.0 and earlier supported releases, exact official asset
+selection, same-version suppression and downgrade prevention.
+
+The [base revision's Tests run](https://github.com/cold-atom/Orca/actions/runs/49301662951)
+passed at `bf48d64`. Local Godot 4.7.2 checks passed for initialization, About,
+updater, MCP, context compaction, controller, Cloud scene parity and synthetic
+provider transport/editor tests. The Python updater/package suite passed 17
+cases and helper packaging passed 8. The binary-free test ZIP was packaged
+with the four helpers from base CI. In disposable headless projects, it passed
+fresh installation, replacement of the published 1.11.0 package, editor startup
+after replacement and rollback to 1.11.0. Run CI again on the exact release
+revision and prepare the archive with publication disabled before release
+approval. Mistral and Z.ai fixtures do not establish live provider acceptance.
+
+The [curated GitHub release notes](docs/releases/v1.12.0.md) are versioned
+with the source. Release preparation requires a nonempty `docs/releases/<tag>.md`
+from the selected tag and includes it in the Actions artifact for review. Opt-in
+publication uses the same Markdown as the release body, including contributor
+mentions; the Markdown is not attached as a public release asset. See the
+[release procedure](docs/UPDATES.md#builds-and-downloads-from-github-actions).
+
 ## Published Orca 1.11.0: Scene Editing & Cloud Reliability
 
 **1.11.0 — Scene Editing & Cloud Reliability** is the latest published release for
-Godot 4.7.2. Plugin metadata, MCP identity,
-About/support expectations and updater checks target 1.11.0. The release groups
+Godot 4.7.2. The published tag's plugin metadata and MCP identity target 1.11.0.
+The release groups
 expanded project Auto apply, linked scene placement/removal, startup verification,
 Cloud context/reliability improvements and optional usage sharing. GitHub published
 [v1.11.0](https://github.com/cold-atom/Orca/releases/tag/v1.11.0) on **2026-12-05 UTC**

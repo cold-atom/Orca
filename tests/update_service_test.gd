@@ -82,6 +82,12 @@ func _run() -> void:
 		check(scene_editing.get("release", {}).get("url") == Service.DOWNLOAD_ROOT + "v1.11.0/orca-v1.11.0.zip", "scene editing update selects its exact version-bound official ZIP")
 		check(Service.normalize_release(release(installed), "1.11.0").get("release", {"bad": true}).is_empty(), "older release " + installed + " must not downgrade installed 1.11.0")
 	check(Service.normalize_release(release("1.11.0"), "1.11.0").get("release", {"bad": true}).is_empty(), "installed scene editing release gives no same-version update")
+	for installed in ["1.3.0", "1.4.0", "1.4.1", "1.5.0", "1.6.0", "1.7.0", "1.8.0", "1.9.0", "1.10.0", "1.11.0"]:
+		var candidate := Service.normalize_release(release("1.12.0"), installed)
+		check(candidate.get("success", false) and candidate.get("release", {}).get("version") == "1.12.0", "1.12.0 is newer than installed " + installed)
+		check(candidate.get("release", {}).get("url") == Service.DOWNLOAD_ROOT + "v1.12.0/orca-v1.12.0.zip", "1.12.0 update selects its exact version-bound official ZIP")
+		check(Service.normalize_release(release(installed), "1.12.0").get("release", {"bad": true}).is_empty(), "older release " + installed + " must not downgrade installed 1.12.0")
+	check(Service.normalize_release(release("1.12.0"), "1.12.0").get("release", {"bad": true}).is_empty(), "installed 1.12.0 gives no same-version update")
 	check(Service.normalize_release(release("1.3.0"), "1.3.0").get("release", {"bad": true}).is_empty(), "same version gives no update")
 	check(Service.normalize_release(release("1.2.0"), "1.3.0").get("release", {"bad": true}).is_empty(), "older release never downgrades")
 	for field in ["draft", "prerelease"]:

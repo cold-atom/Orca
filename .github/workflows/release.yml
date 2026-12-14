@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable tag matching plugin.cfg (e.g. v1.11.0)
+        description: Existing stable tag matching plugin.cfg (e.g. v1.12.0)
         required: true
         type: string
       publish:
@@ -19,7 +19,7 @@ jobs:
   native-helpers:
     uses: ./.github/workflows/native_helpers.yml
     with:
-      ref: ${{ inputs.tag }}
+      ref: refs/tags/${{ inputs.tag }}
 
   package:
     needs: native-helpers
@@ -34,15 +34,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          ref: refs/tags/${{ inputs.tag }}
+      - name: Validate stable tag and prepare release notes
+        run: |
+          python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", os.environ["RELEASE_TAG"])'
+          notes="docs/releases/${RELEASE_TAG}.md"
+          if ! test -s "$notes"; then
+            echo "::error::Missing or empty release notes: $notes"
+            exit 1
+          fi
+          mkdir -p dist
+          cp "$notes" dist/release-notes.md
       - uses: actions/download-artifact@v4
         with:
           pattern: orca-helper-*
           merge-multiple: true
           path: addons/orca/native
-      - name: Validate stable tag
-        run: |
-          python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", os.environ["RELEASE_TAG"])'
       - name: Install Godot and restore helper permissions
         run: |
           mkdir -p .ci dist
@@ -96,4 +103,4 @@ jobs:
           path: dist
       - name: Publish selected tag
         run: |
-          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* --verify-tag --title "Orca ${RELEASE_TAG}" --notes "**Full Changelog:** [CHANGELOG.md](https://github.com/${GH_REPO}/blob/${RELEASE_TAG}/CHANGELOG.md)"
+          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md

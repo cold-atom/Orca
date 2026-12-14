@@ -46,6 +46,10 @@ final startup checks, full-context Cloud support and optional usage sharing.
 See the [changelog](CHANGELOG.md#1110---2026-12-05) and
 [published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0).
 
+The [1.12.0 candidate](CHANGELOG.md#1120) adds Mistral and Z.ai (GLM), puts
+Orca Cloud first in the provider picker, and improves Work completion, scene
+saving, Markdown tables and context recovery after interruptions.
+
 The earlier **Orca 1.10.0 — Qwen, Claude & Blender Reliability** release
 includes dedicated Qwen and native Anthropic providers,
 with automatic supported official-profile Agent readiness, exact-profile checks for

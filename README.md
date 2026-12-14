@@ -41,6 +41,10 @@ checks, full-context Cloud support and optional usage sharing. See the
 [changelog](CHANGELOG.md#1110---2026-12-05) and
 [published release](https://github.com/cold-atom/Orca/releases/tag/v1.11.0).
 
+**1.12.0** is in preparation with dedicated Mistral and Z.ai providers, easier
+Orca Cloud setup and improvements to Work, chat tables and long conversations.
+See the [1.12.0 changelog](CHANGELOG.md#1120).
+
 > Orca is not a general chatbot placed beside Godot. It is a Godot development tool designed around scenes, scripts, resources, project settings, editor state, and safe project changes.
 
 ## Why Orca?
