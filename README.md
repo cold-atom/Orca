@@ -89,6 +89,7 @@ For provider setup and detailed workflows, see the [add-on guide](addons/orca/RE
 - Google Gemini
 - xAI
 - DeepSeek
+- Zhipu AI (BigModel, unreleased)
 - Qwen / Alibaba Cloud Model Studio
 - Anthropic / Claude native Messages API
 - OpenRouter
