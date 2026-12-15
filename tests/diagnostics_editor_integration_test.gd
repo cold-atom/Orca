@@ -4,6 +4,7 @@ extends "res://tests/editor_test_case.gd"
 const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_service.gd")
 
 const WAIT_TIMEOUT_MS := 3000
+const STARTUP_TIMEOUT_MS := 10000
 
 var _failures := PackedStringArray()
 
@@ -14,6 +15,12 @@ func _init() -> void:
 
 func _run() -> void:
 	_expect(Engine.is_editor_hint(), "this test must run with --editor")
+	# Logger assertions are fast enough to quit before the editor joins its startup scan.
+	var filesystem := EditorInterface.get_resource_filesystem()
+	var deadline := Time.get_ticks_msec() + STARTUP_TIMEOUT_MS
+	while filesystem.is_scanning() and Time.get_ticks_msec() < deadline:
+		await process_frame
+	_expect(not filesystem.is_scanning(), "editor startup filesystem scan should finish")
 	var primary_service := DiagnosticsService.new()
 	get_root().add_child(primary_service)
 	await process_frame

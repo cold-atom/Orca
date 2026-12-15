@@ -32,10 +32,13 @@ with closed child stdin, and retains a combined 48 KiB stdout/stderr tail. Stop,
 timeout, revocation or owner-pipe loss trigger cleanup of the owned POSIX process
 group or Windows job, including remaining members after normal exit. This is
 process supervision, not a sandbox: a deliberately detached POSIX descendant may
-escape the group. Unconfirmed cleanup is reported as such. The dock keeps raw
-output in memory; model continuations and persisted history receive outcome and
-exit status only, not output, arguments or private paths. Game startup evidence
-and project edit receipts are unaffected.
+escape the group. macOS can return `EPERM` for a group containing only unreaped
+processes. Before reporting the exit status in that case, the helper verifies a
+bounded group snapshot contains the unreaped leader and only zombies. Unconfirmed
+cleanup is reported as such. The dock keeps raw output in memory; model
+continuations and persisted history receive outcome and exit status only, not
+output, arguments or private paths. Game startup evidence and project edit
+receipts are unaffected.
 
 Managed models require strict authenticated `orca.configured_commands` alongside
 the normal turn-fixed Agent gate. Older catalogs omit this command schema.
@@ -94,6 +97,12 @@ Managed models require strict turn-fixed `orca.local_asset_import` and/or
 `orca.asset_references` catalog flags in addition to existing Agent readiness,
 with the same checks at dispatch. Older catalogs omit unsupported tools. Matching
 Cloud API/catalog and helper distribution are release dependencies.
+
+Reference-folder headings and actions wrap in narrow System Settings. Saved
+reference paths and command IDs wrap without altering their exact text, and
+command actions flow beneath their record. The localization editor regression
+exercises empty and populated settings in a 300-unit dock across all five
+supported languages at 1×, 1.5× and 2× fonts.
 
 ## Published Orca 1.12.0: Mistral, Z.ai & Workflow Reliability
 
@@ -164,6 +173,9 @@ Cloud/model acceptance.
   limit is named when it blocks a request that fits the token budget.
   The context-budget and controller suites cover matched and unmatched tool
   groups, cancellation before the first reply, and compaction under message pressure.
+- The hosted budget regression requires the real root `AGENTS.md` to load.
+  Keep this guide within the 32 KiB and 400-line project-instruction limits so
+  the test measures the actual guidance.
 
 ## Work completion, native scene saves and chat tables (1.12.0)
 
@@ -2863,6 +2875,8 @@ assertions are retained; dirty-buffer fixtures now settle startup and final
 filesystem work before teardown. Runner orchestration regressions additionally
 check these cases' import ordering, existing-tree launch, private XDG roots and all
 three startup-suppression flags. Shutdown warnings/errors remain failures.
+The diagnostics fixture also waits for the public editor filesystem startup scan
+before testing the logger, so a short case cannot exit with that scan still active.
 
 ### Manual Smoke Matrix
 

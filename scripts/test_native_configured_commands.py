@@ -84,6 +84,12 @@ class ConfiguredCommandTest(unittest.TestCase):
         self.assertTrue((self.directory / "started.txt").exists())
         self.assertFalse((self.directory / "late.txt").exists())
 
+    def test_natural_exit_preserves_status_and_terminates_descendant(self) -> None:
+        state, code, _, _ = self.finish(self.start(["spawn_then_exit"]))
+        self.assertEqual((state, code), ("exited", 7))
+        time.sleep(1.05)
+        self.assertFalse((self.directory / "late.txt").exists())
+
     def test_stop_terminates_the_owned_tree(self) -> None:
         for disconnect in (False, True):
             marker = self.directory / "started.txt"

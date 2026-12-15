@@ -10,11 +10,15 @@ func _init() -> void:
 	call_deferred("_run")
 
 func _run() -> void:
+	var guidance := Instructions.load_project_instructions()
+	if not guidance.get("success", false) or not guidance.get("found", false):
+		push_error("Hosted budget fixture requires the root AGENTS.md: " + str(guidance.get("error", "file not found")))
+		quit(1)
+		return
 	var controller := Controller.new()
 	root.add_child(controller)
 	var primary := controller._get_system_prompt()
-	var guidance := Instructions.load_project_instructions()
-	var wrapped := str(guidance.get("wrapped_content", ""))
+	var wrapped: String = guidance["wrapped_content"]
 	var tools: Array = Tools.get_tool_definitions(true)
 	var messages := [{"role": "system", "content": primary}, {"role": "system", "content": wrapped}, {"role": "user", "content": "hi"}]
 	var result := Budget.prepare(messages, tools, 32768, false, 8192)

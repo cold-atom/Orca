@@ -4,9 +4,7 @@ This file applies to the entire repository. Read `DEVELOPMENT.md` before making 
 
 ## Mission
 
-Orca is an AI game-development assistant embedded in the Godot editor. It should combine a coding agent's project exploration and change workflow with Godot-specific scene, script, selection, validation, and debugging context.
-
-Orca should inspect projects safely, understand current editor context, propose precise changes, explain its work, validate results, and support a future run/fix/verify loop.
+Orca is an AI game-development assistant in Godot. It explores projects, uses editor scene/script/selection context, proposes and explains precise changes, and validates results toward a run/fix/verify loop.
 
 ## Documentation
 
@@ -48,9 +46,9 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/script_references.gd` | Explicit project-script path validation, bounded saved/active-unsaved source snapshots, canonical records, and outgoing user-context materialization. |
 | `addons/orca/scripts/script_reference_tray.gd` | Compact removable composer and navigable message script-reference chips. |
 | `addons/orca/scripts/image_attachment_window.gd` | Separate native image drop/Browse window that isolates desktop attachment intake from editor import. |
-| `addons/orca/scripts/local_asset_import.gd`, `addons/orca/native/asset_import.hpp` | Reviewed external asset intake, verified snapshots, no-overwrite copy and native Godot per-file import evidence. |
-| `addons/orca/scripts/asset_reference_folders.gd`, `addons/orca/scripts/asset_reference_panel.gd` | Project-bound user approvals, bounded native filename discovery and reference import identity. |
-| `addons/orca/scripts/configured_commands.gd`, `addons/orca/native/configured_command.hpp` | Project-scoped saved argv, Work-only review, owned process supervision and local command output. |
+| `addons/orca/scripts/local_asset_import.gd`, `addons/orca/native/asset_import.hpp` | Reviewed asset copy and import verification. |
+| `addons/orca/scripts/asset_reference_folders.gd`, `addons/orca/scripts/asset_reference_panel.gd` | Approved reference folders and filename discovery. |
+| `addons/orca/scripts/configured_commands.gd`, `addons/orca/native/configured_command.hpp` | Reviewed local commands and process supervision. |
 | `addons/orca/scripts/composer_input.gd` | Public TextEdit paste interception for explicit image clipboard intake and normal text fallback. |
 | `addons/orca/scripts/project_instructions.gd` | Bounded automatic loading of root `res://AGENTS.md` into private request-scoped context. |
 | `addons/orca/scripts/project_skills.gd` | Bounded project skill discovery, explicit body loading and supporting-file reads. |
@@ -70,11 +68,11 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/project_settings_proposal.gd` | Allowlisted low-risk ProjectSettings proposal validation, materialization, and synchronization. |
 | `addons/orca/scripts/scene_proposal.gd` | Structured saved-scene proposal construction, two-stage script execution trust, pack/save/load validation, application checks, and guarded creation semantics. |
 | `addons/orca/scripts/scene_instance_proposal.gd`, `editor_scene_instance_transaction.gd` | Bounded linked native 2D insertion; opaque saved-level text or live Undo with exact child execution trust, ownership and save/startup receipts. |
-| `addons/orca/scripts/editor_scene_transaction.gd` | Reviewed current-scene native properties and non-tool script attachment with native Undo, immutable semantic review, save-pending receipts and conflict-checked inverse actions; no automatic scene save/reload. |
+| `addons/orca/scripts/editor_scene_transaction.gd` | Live properties and non-tool script attachment, Undo and guarded inverse. |
 | `addons/orca/scripts/editor_transform_transaction.gd`, `saved_scene_transform.gd` | Bounded text-only provenance/native instance-root transforms; no pack/load. |
 | `addons/orca/scripts/editor_scene_save.gd` | Bounded native serialization/source eligibility and public save receipts for clean-baseline automatic saving. |
-| `addons/orca/scripts/card_header.gd` | Shared title-case outcome badges, font-measured compact/stacked layout and visible save/verification/recovery qualifications across languages/fonts. |
-| `addons/orca/scripts/card_footer.gd` | Shared responsive change-card navigation/actions; side-by-side groups when they fit and native flow in stacked narrow layouts. |
+| `addons/orca/scripts/card_header.gd` | Responsive localized outcome badges and visible save/verification/recovery status. |
+| `addons/orca/scripts/card_footer.gd` | Responsive change-card navigation and actions. |
 | `addons/orca/scripts/patch_utils.gd` | Strict one-based line edit materialization with LF/CRLF handling. |
 | `addons/orca/scripts/diff_utils.gd` | Old/new line diff generation for review. |
 | `addons/orca/scripts/diagnostics_service.gd` | GDScript validation, observed editor-process errors, and play-state reporting. |
@@ -89,17 +87,17 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/mcp_*.gd`, `blender_session_service.gd` | Reviewed stdio MCP inspection/live authoring; exact Work approvals, pinned helpers and private-copy handoff. |
 | `addons/orca/scripts/blender_*.gd`, `blender/` | Workspace/live checkpoints, reviewed GLB import/Undo placement and bounded native-only interactive previews. |
 | `addons/orca/scripts/localization.gd` | Orca-only TranslationDomain, bundled English-fallback catalogs, saved locale selection and non-rebuilding formatted UI refresh. |
-| `addons/orca/scripts/connection_setup_panel.gd` | Dismissible conversation-area connection overlay card with first-open/Send setup choices and draft-preserving navigation. |
-| `addons/orca/scripts/support_reminder.gd`, `support_card.gd` | Local editor-wide, usage-gated community invitation with idle-only below-header overlay, preserved empty-state geometry, bounded reminders and permanent dismissal. |
-| `addons/orca/scripts/account_service.gd` | Browser pairing, persistent account lifecycle, single-flight token refresh, sanitized account/catalog state and fixed-origin hosted authorization. |
-| `addons/orca/scripts/update_service.gd` | Public daily GitHub release checks, cached bounded metadata, verified staging, cancellation and explicit updater handoff. |
-| `addons/orca/scripts/update_package.gd` | Strict release ZIP/manifest checks, local-change detection, project-scoped update locks, transactional replacement and guarded rollback. |
-| `addons/orca/scripts/update_runner.gd` | Trusted independent Godot installer; waits for editor exit, installs/restores and reopens the same project. |
-| `addons/orca/scripts/update_panel.gd` | Dismissible dock notice and General Settings update/check/progress/rollback controls. |
-| `addons/orca/scripts/credential_store.gd` | Bounded private-pipe OS-vault bridge with cross-editor refresh locking. |
-| `addons/orca/scripts/native_helper_service.gd` | Quiet background platform-helper preparation, exact release/catalog verification, bounded retries, immutable per-user cache and installation coordination. |
-| `addons/orca/native/` | Independently implemented fixed credential helper; native Actions builds/tests cover Linux/Windows x86_64 and macOS arm64/x86_64. Linux is locally verified; other platforms require actual CI/distribution acceptance. |
-| `addons/orca/scripts/providers/orca_cloud_provider.gd` | Managed account provider, bounded catalog normalization and exact-profile private continuation. |
+| `addons/orca/scripts/connection_setup_panel.gd` | Connection overlay, setup choices and draft-preserving navigation. |
+| `addons/orca/scripts/support_reminder.gd`, `support_card.gd` | Bounded, dismissible, usage-gated community invitation. |
+| `addons/orca/scripts/account_service.gd` | Browser pairing, account lifecycle, token refresh and hosted authorization. |
+| `addons/orca/scripts/update_service.gd` | Public GitHub release checks and verified staging. |
+| `addons/orca/scripts/update_package.gd` | Package validation, update locks, transactional replacement and rollback. |
+| `addons/orca/scripts/update_runner.gd` | Independent installer waits for editor exit, installs/restores and reopens the project. |
+| `addons/orca/scripts/update_panel.gd` | Update notice and settings controls. |
+| `addons/orca/scripts/credential_store.gd` | Private-pipe OS vault and cross-editor refresh locks. |
+| `addons/orca/scripts/native_helper_service.gd` | Verified background helper installation and immutable per-user cache. |
+| `addons/orca/native/` | Native helper; CI covers Linux/Windows x86_64 and macOS arm64/x86_64. |
+| `addons/orca/scripts/providers/orca_cloud_provider.gd` | Managed catalog and exact-profile private continuation. |
 | `addons/orca/scripts/history_view.gd` | Project conversation browser, restoration, and deletion UI. |
 | `addons/orca/scripts/session_store.gd` | Versioned project-scoped session persistence, bounds, atomic replacement, retention, and recovery. |
 | `addons/orca/scripts/script_change_journal.gd`, `project_change_journal.gd` | Bounded automatic-edit checkpoints, immutable saved source, lazy historical review and explicit conflict-checked recovery; never persisted edit authority. |
@@ -189,9 +187,7 @@ Manual mode changes are disabled while a request or approval is active. During a
 
 ## External Project Research
 
-Other projects are research sources, not code donors. Study them to understand user problems, workflows, capabilities, and architectural tradeoffs. Reimplement useful concepts independently through Orca's visual language, bounded tool contracts, Plan/Work permissions, explicit approval flow, conflict protection, validation, cancellation, persistence, and testing standards.
-
-Do not copy another project's source structure, prompts, UI, naming, or unsafe assumptions. Never weaken Orca's invariants to match another product's feature count. If source code is intentionally reused under a compatible license, document its provenance, license obligations, and reason instead of presenting it as an independent implementation.
+Study other projects for workflows and tradeoffs. Implement concepts independently using Orca's UI and invariants; do not copy source structure, prompts, UI, naming or unsafe assumptions. Document the provenance, license obligations and rationale for any intentionally reused compatible code.
 
 ## Validation
 

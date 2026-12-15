@@ -109,13 +109,16 @@ func _refresh() -> void:
 	var ids := records.keys()
 	ids.sort()
 	for id in ids:
-		var row := HFlowContainer.new()
+		var row := VBoxContainer.new()
 		var name_label := Label.new()
 		name_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 		name_label.text = id
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		row.add_child(name_label)
-		_button(row, "Edit command", _edit.bind(id))
-		_button(row, "Remove command", _remove.bind(id, records[id]["revision"]))
+		var actions := HFlowContainer.new()
+		row.add_child(actions)
+		_button(actions, "Edit command", _edit.bind(id))
+		_button(actions, "Remove command", _remove.bind(id, records[id]["revision"]))
 		_rows.add_child(row)
 
 

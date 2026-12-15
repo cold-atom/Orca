@@ -22,8 +22,15 @@ def main() -> int:
         time.sleep(30)
         Path("late.txt").touch()
         return 0
-    if mode == "spawn":
+    if mode in ("spawn", "spawn_then_exit"):
         subprocess.Popen([sys.executable, "-u", __file__, "descendant"])
+        if mode == "spawn_then_exit":
+            deadline = time.monotonic() + 3
+            while not Path("started.txt").exists():
+                if time.monotonic() >= deadline:
+                    return 125
+                time.sleep(0.01)
+            return 7
         time.sleep(30)
         return 0
     if mode == "descendant":

@@ -7,6 +7,9 @@ const Localization = preload("res://addons/orca/scripts/localization.gd")
 const Metrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const ChangeCard = preload("res://addons/orca/scripts/change_card.gd")
 const SceneCard = preload("res://addons/orca/scripts/scene_change_card.gd")
+const References = preload("res://addons/orca/scripts/asset_reference_folders.gd")
+const Commands = preload("res://addons/orca/scripts/configured_commands.gd")
+const LONG_ALIAS := "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
 const OLD := "extends Node\nconst VALUE = 1\n"
 const NEW := "extends Node\nconst VALUE = 2\n"
 
@@ -185,6 +188,13 @@ func _presentation_surfaces() -> void:
 	view.settings_view._select_provider("azure")
 	view.settings_view.show()
 	view.main_content.hide()
+	var reference_panel = view.settings_view.find_child("AssetReferenceFolders", true, false)
+	var command_panel = view.settings_view.find_child("ConfiguredCommands", true, false)
+	var local_path := OS.get_data_dir().path_join("assets-" + "w".repeat(90))
+	check(DirAccess.make_dir_recursive_absolute(local_path) == OK, "create a long local path in isolated editor data")
+	check(References.add(LONG_ALIAS, local_path).is_empty(), "save a reference with a full-length alias and long path")
+	check(Commands.save(LONG_ALIAS, OS.get_executable_path(), local_path, PackedStringArray(["--version"]), Commands.DEFAULT_TIMEOUT).is_empty(), "save a command with a full-length ID and long working directory")
+	reference_panel._refresh()
 	for locale in ["es", "zh_CN", "ja", "ko", "en"]:
 		Localization.select_language(locale)
 		for section in ["provider", "about", "system"]:
@@ -195,6 +205,8 @@ func _presentation_surfaces() -> void:
 				check(view.settings_view.get_combined_minimum_size().x <= Metrics.scaled(300) + 1, "%s Settings fit at %s %.1fx fonts (%.1f units)" % [section, locale, multiplier, view.settings_view.get_combined_minimum_size().x / Metrics.editor_scale()])
 				if view.settings_view.get_combined_minimum_size().x > Metrics.scaled(300) + 1:
 					_report_wide_controls(view.settings_view)
+				if section == "system":
+					_check_local_settings_rows(reference_panel, command_panel, local_path)
 				if section == "about":
 					for name in ["AboutDocsLink", "AboutWebsiteLink", "AboutGitHubLink", "AboutIssuesLink", "AboutDiscussionsLink"]:
 						var link: Button = view.settings_view.find_child(name, true, false)
@@ -202,6 +214,9 @@ func _presentation_surfaces() -> void:
 							check(link.get_parent().get_global_rect().grow(1).encloses(label.get_global_rect()), "translated About text stays in its clickable background")
 				if multiplier == 1.0:
 					_capture_preview(locale + "-" + section)
+	check(References.remove(LONG_ALIAS).is_empty(), "remove the localization reference fixture")
+	var revision: String = Commands.records().get(LONG_ALIAS, {}).get("revision", "")
+	check(Commands.remove(LONG_ALIAS, revision).is_empty(), "remove the localization command fixture")
 	_fonts(view.settings_view, 1.0)
 	view.settings_view.hide()
 	view.main_content.show()
@@ -232,6 +247,23 @@ func _presentation_surfaces() -> void:
 		check(activity._header_button.text.contains(Localization.message("Inspect Godot API")), "tool activity heading refreshes")
 		check(subtree._header_button.text.ends_with("  Selected nodes"), "a subtree path equal to a scope caption is still an original path")
 	Localization.select_language("zh_CN")
+
+
+func _check_local_settings_rows(reference_panel, command_panel, local_path: String) -> void:
+	check(reference_panel._rows.get_child_count() == 1 and command_panel._rows.get_child_count() == 1, "both saved settings rows appear")
+	if reference_panel._rows.get_child_count() != 1 or command_panel._rows.get_child_count() != 1:
+		return
+	var reference_label: Label = reference_panel._rows.get_child(0).get_child(0)
+	var command_label: Label = command_panel._rows.get_child(0).get_child(0)
+	check(reference_label.text == "%s  ·  %s" % [LONG_ALIAS, local_path] and not reference_label.can_auto_translate(), "reference identity and full path stay exact")
+	check(command_label.text == LONG_ALIAS and not command_label.can_auto_translate(), "command ID stays exact")
+	check(reference_label.get_line_count() > 1 and command_label.get_line_count() > 1, "long saved identities wrap within the dock")
+	var scroll_rect: Rect2 = view.settings_view.system_scroll.get_global_rect().grow(1)
+	for panel in [reference_panel, command_panel]:
+		for button: Button in panel.find_children("*", "Button", true, false):
+			var bounds := button.get_global_rect()
+			check(bounds.position.x >= scroll_rect.position.x and bounds.end.x <= scroll_rect.end.x, "Settings action stays inside the scroll area: " + button.atr(button.text))
+			check(not button.clip_text and button.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING, "Settings action keeps its complete caption: " + button.atr(button.text))
 
 
 func _turn_and_permissions() -> void:

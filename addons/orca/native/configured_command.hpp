@@ -4,6 +4,9 @@
 #include <signal.h>
 #include <sys/wait.h>
 #endif
+#ifdef __APPLE__
+#include <sys/sysctl.h>
+#endif
 
 namespace configured_command {
 
@@ -190,6 +193,29 @@ static bool client_stopped() {
     return poll(&client, 1, 0) > 0 && client.revents != 0;
 }
 
+static bool terminate_group(pid_t leader) {
+    if (kill(-leader, SIGKILL) == 0 || errno == ESRCH) return true;
+#ifdef __APPLE__
+    if (errno == EPERM) {
+        // Darwin may reject a signal when the group contains only zombies.
+        // Require a complete, bounded process-group snapshot before accepting it.
+        int query[] = {CTL_KERN, KERN_PROC, KERN_PROC_PGRP, leader};
+        struct kinfo_proc members[64];
+        size_t size = sizeof(members);
+        if (sysctl(query, 4, members, &size, nullptr, 0) != 0 ||
+            size > sizeof(members) || size % sizeof(members[0]) != 0) return false;
+        bool found_leader = false;
+        for (size_t index = 0; index < size / sizeof(members[0]); ++index) {
+            const auto &process = members[index].kp_proc;
+            if (process.p_stat != SZOMB) return false;
+            if (process.p_pid == leader) found_leader = true;
+        }
+        return found_leader;
+    }
+#endif
+    return false;
+}
+
 static void execute(const std::vector<std::string> &argv, const std::string &directory, int seconds, Transcript &out) {
     asset_import::Paths work, executable;
     struct stat file{};
@@ -252,7 +278,7 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     }
     // Keep the leader unreaped until termination so its group identity cannot
     // be reused. A deliberately detached POSIX child is outside this group.
-    if (std::string(state) != "unconfirmed" && kill(-child, SIGKILL) && errno != ESRCH) state = "unconfirmed";
+    if (std::string(state) != "unconfirmed" && !terminate_group(child)) state = "unconfirmed";
     const auto settle_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
     int status = 0;
     pid_t reaped;

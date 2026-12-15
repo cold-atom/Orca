@@ -18,6 +18,7 @@ func _ready() -> void:
 	name = "AssetReferenceFolders"
 	var heading := Label.new()
 	heading.text = "Asset reference folders"
+	heading.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(heading)
 	var help := Label.new()
 	help.text = "Allow Orca to search supported asset names in a local folder for this project. Copying files into the project still needs approval."
@@ -31,8 +32,7 @@ func _ready() -> void:
 	add_child(_name_input)
 	var add := Button.new()
 	add.text = "Choose reference folder…"
-	add.clip_text = true
-	add.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	add.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add.pressed.connect(_choose_folder)
 	add_child(add)
 	_status = Label.new()
@@ -93,7 +93,7 @@ func _refresh() -> void:
 		row.add_child(label)
 		var remove := Button.new()
 		remove.text = "Remove reference"
-		remove.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		remove.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		remove.pressed.connect(_remove_folder.bind(alias))
 		row.add_child(remove)
 		_rows.add_child(row)
