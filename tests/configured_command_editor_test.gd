@@ -1,0 +1,168 @@
+@tool
+extends "res://tests/editor_test_case.gd"
+
+const Chat = preload("res://addons/orca/scenes/chat_window.tscn")
+const Config = preload("res://addons/orca/scripts/config.gd")
+const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
+const Commands = preload("res://addons/orca/scripts/configured_commands.gd")
+const Harness = preload("res://tests/startup_verification_editor_test.gd")
+
+var failures := PackedStringArray()
+var view
+var controller
+var api: Harness.TestApi
+var directory := OS.get_environment("ORCA_COMMAND_TEST_CWD")
+var executable := OS.get_environment("ORCA_COMMAND_TEST_EXE")
+var fixture := ProjectSettings.globalize_path("res://tests/fixtures/configured_command_fixture.py")
+
+
+func _ready() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	while EditorInterface.get_resource_filesystem().is_scanning(): await process_frame
+	var settings := EditorInterface.get_editor_settings()
+	settings.set_setting(Config.SETTING_PROVIDER, "openai")
+	settings.set_setting("orca/providers/openai/api_key", "synthetic-not-a-real-key")
+	settings.set_setting("orca/providers/openai/model", "gpt-4o-mini")
+	view = Chat.instantiate()
+	root.add_child(view)
+	controller = view.agent_controller
+	api = Harness.TestApi.new()
+	controller.set_api_client_for_testing(api)
+	view._on_new_session_pressed()
+	var panel = view.settings_view.find_child("ConfiguredCommands", true, false)
+	_expect(is_instance_valid(panel), "the System settings panel exists")
+	if not is_instance_valid(panel):
+		_finish()
+		return
+	panel._id.text = "build"
+	panel._executable.text = executable
+	panel._directory.text = directory
+	var literal := ["two words", "$(literal)", "x".repeat(1800), "y".repeat(1800), "z".repeat(1800)]
+	panel._arguments.text = "\n".join(_arguments("inspect", ["0", literal[0], literal[1], literal[2], literal[3], literal[4]]))
+	panel._timeout.value = 5
+	panel._save()
+	_expect(Commands.records().has("build") and panel._rows.get_child_count() == 1, "the user can save a fixed command in the dock")
+	_expect(Commands.save("shell", "/bin/bash", directory, PackedStringArray(), 5) != "", "shell executables are not a configured-command entry point")
+	_expect(Commands.save("test-failure", executable, directory, _arguments("inspect", ["7"]), 5).is_empty(), "configure a deterministic nonzero exit")
+	_expect(Commands.save("slow", executable, directory, _arguments("spawn"), 10).is_empty(), "configure a cancellable process tree")
+
+	controller.set_mode(Controller.AgentMode.PLAN)
+	_send("Plan the build.")
+	_expect(_schema().is_empty(), "Plan does not expose command execution")
+	_call("plan", {"command_id": "build"})
+	await _await_result("plan")
+	_expect(_result("plan").contains("only in Work mode") and not FileAccess.file_exists(directory.path_join("ran.txt")), "Plan denies direct calls without execution")
+	await _finish_turn()
+
+	controller.set_mode(Controller.AgentMode.BUILD)
+	_expect(controller.set_project_auto_apply_enabled(true), "enable project Auto apply for the independent command approval check")
+	_send("Run the saved build.")
+	var schema := _schema()
+	_expect(schema.get("properties", {}).get("command_id", {}).get("enum") == ["build", "slow", "test-failure"], "Work exposes only saved command IDs")
+	_expect(not JSON.stringify(api.requests[-1]).contains(directory) and not JSON.stringify(api.requests[-1]).contains(executable), "the provider cannot see saved paths or argument values")
+	_call("extra", {"command_id": "build", "arguments": ["untrusted override"]})
+	await _await_result("extra")
+	_expect(_result("extra").contains("exactly one saved command_id"), "model-supplied argument overrides fail closed")
+	_call("good", {"command_id": "build"})
+	var card = view._tool_cards.get("good")
+	_expect(is_instance_valid(card) and card.has_signal("stop_requested"), "saved Work command shows a review card")
+	if is_instance_valid(card) and card.has_signal("stop_requested"):
+		_expect(card._details.text.contains(directory) and card._details.text.contains(executable), "review includes the actual working directory and executable")
+		_expect(not FileAccess.file_exists(directory.path_join("ran.txt")), "Auto apply cannot authorize the command")
+		card._allow.pressed.emit()
+		await _await_result("good")
+		_expect(_result("good").contains("code 0"), "the model receives the observed zero exit status")
+		var evidence = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("ran.txt")))
+		_expect(evidence is Dictionary and evidence["cwd"] == directory and evidence["argv"] == literal, "the command ran in the selected directory with literal argv")
+		_expect(card._details.text.contains("private-fixture-stderr"), "combined stdout and stderr remain visible locally")
+		_expect(not JSON.stringify(api.requests[-1]["messages"]).contains("private-fixture-stderr"), "local output must not reach the model")
+	await _finish_turn()
+
+	_send("Run the failing test.")
+	_call("rejected", {"command_id": "test-failure"})
+	view._tool_cards["rejected"]._reject.pressed.emit()
+	await _await_result("rejected")
+	_expect(_result("rejected").contains("not run"), "rejecting a command returns a matching non-execution result")
+	_call("nonzero", {"command_id": "test-failure"})
+	view._tool_cards["nonzero"]._allow.pressed.emit()
+	await _await_result("nonzero")
+	_expect(_result("nonzero").contains("code 7"), "the actual nonzero exit code reaches the model")
+	await _finish_turn()
+
+	_send("Run the saved build again.")
+	_call("stale", {"command_id": "build"})
+	var record: Dictionary = Commands.records().get("build", {})
+	_expect(Commands.save("build", executable, directory, _arguments("inspect", ["8"]), 5, record.get("revision", "")).is_empty(), "an external settings edit updates the binding")
+	view._tool_cards["stale"]._allow.pressed.emit()
+	await _await_result("stale")
+	_expect(_result("stale").contains("changed or was removed before launch"), "changing the configured argv invalidates a pending approval")
+	await _finish_turn()
+	_expect(not JSON.stringify(view._session.get("events", [])).contains("private-fixture-stderr"), "history stores only the sanitized status")
+
+	_send("Run the slow configured command.")
+	_call("stop", {"command_id": "slow"})
+	card = view._tool_cards["stop"]
+	card._allow.pressed.emit()
+	var end := Time.get_ticks_msec() + 4000
+	while not FileAccess.file_exists(directory.path_join("started.txt")) and Time.get_ticks_msec() < end: await process_frame
+	_expect(FileAccess.file_exists(directory.path_join("started.txt")), "the configured process really launched its child")
+	card._stop.pressed.emit()
+	end = Time.get_ticks_msec() + 4000
+	while controller.is_busy() and Time.get_ticks_msec() < end: await process_frame
+	_expect(not controller.is_busy() and card._status.text.contains("was stopped"), "Stop resolves the running command rather than only hiding its card")
+	await create_timer(1.1).timeout
+	_expect(not FileAccess.file_exists(directory.path_join("late.txt")), "the owned child did not survive cancellation")
+	_finish()
+
+
+func _arguments(mode: String, extra: Array[String] = []) -> PackedStringArray:
+	var values := PackedStringArray(["-u", fixture, mode])
+	values.append_array(PackedStringArray(extra))
+	return values
+
+
+func _send(text: String) -> void:
+	view.prompt_input.text = text
+	view._on_send_button_pressed()
+
+
+func _call(id: String, arguments: Dictionary) -> void:
+	api.complete({"content": "", "tool_calls": [{"id": id, "type": "function",
+		"function": {"name": Commands.NAME, "arguments": JSON.stringify(arguments)}}]})
+
+
+func _schema() -> Dictionary:
+	for tool in api.requests[-1]["tools"]:
+		if tool["function"]["name"] == Commands.NAME: return tool["function"]["parameters"]
+	return {}
+
+
+func _result(id: String) -> String:
+	var matching: Array = api.requests[-1]["messages"].filter(func(message): return message.get("role") == "tool" and message.get("tool_call_id") == id)
+	return str(matching[0]["content"]) if matching.size() == 1 else ""
+
+
+func _await_result(id: String) -> void:
+	var end := Time.get_ticks_msec() + 7500
+	while _result(id).is_empty() and Time.get_ticks_msec() < end: await process_frame
+	_expect(not _result(id).is_empty(), "exactly one matching tool result: " + id)
+
+
+func _finish_turn() -> void:
+	if api.busy: api.complete({"content": "Fixture complete."})
+	for frame in 3: await process_frame
+
+
+func _expect(condition: bool, message: String) -> void:
+	if not condition: failures.append(message)
+
+
+func _finish() -> void:
+	view.queue_free()
+	for frame in 3: await process_frame
+	for failure in failures: print("FAIL: ", failure)
+	print("configured_command_editor_test: " + ("PASS" if failures.is_empty() else "FAIL"))
+	quit(0 if failures.is_empty() else 1)

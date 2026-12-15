@@ -29,6 +29,47 @@ pending. Godot Undo and explicit inverse actions preserve the editor workflow.
 History retains bounded source checkpoints for explicit conflict-checked recovery,
 never edit grants, native objects, script trust or automatic replay.
 
+## Find and import local assets (unreleased)
+
+In **Settings → System → Asset reference folders**, give your folder a
+name such as `art-library`, then choose the folder. Ask Orca to “Find icons in
+art-library,” then ask it to import the one you want. Orca searches asset names
+in Plan and Work. Search results show the alias and relative filename.
+**Remove reference** revokes the folder. Copying any file still needs its own
+Work-mode review.
+
+In Work mode, ask Orca to copy a file into an existing folder, for example:
+“Bring `/home/me/Downloads/test.jpg` into `res://assets/images/`.”
+Check the two paths on the card and select **Import**. With a folder as the
+destination, **Choose files…** lets you select up to four assets, and a review
+shows where each will go. A specific destination filename supports one source.
+Confirmation is required even with Auto apply. Each batch item reports its own
+result so a failed item does not hide earlier successes.
+
+Supported types include PNG, JPEG and WebP images, WAV, Ogg Vorbis and MP3
+audio, TTF/OTF fonts, and self-contained GLB models without embedded textures
+using Godot's default scene import settings.
+The source is copied unchanged; an existing destination or import settings are
+preserved. **Imported** means Godot observed the expected resource. **Copied**
+means the file is in the project but import was not confirmed. Use **Show in
+FileSystem** to locate it; use Godot's FileSystem dock if you need to remove it.
+The import requires the matching verified native helper. An image attached for
+visual context is separate and does not create a project asset.
+
+## Run a configured development command (unreleased)
+
+Under **Settings → System → Configured commands**, save a name such as
+`test-game`, the absolute path of the executable, and its working directory.
+Enter one argument per line as the executable should receive it; Orca does not
+interpret shell syntax. Set a time limit from 5 to 300 seconds.
+
+In Work mode ask, “Run `test-game`.” Check the command card and click
+**Run command**. **Stop command** ends the active run. The card shows the exit
+status and the end of the combined output. Orca shares the result status with the
+model while keeping command output in the editor. Each run requires approval
+even when Auto apply is enabled. Commands use your computer account's permissions
+and the files already on disk.
+
 ## Remove placed instances while the level is open
 
 To undo a placement task after doing other work, ask, for example, “Remove just

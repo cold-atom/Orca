@@ -2879,3 +2879,144 @@ msgstr "Orca가 %s을(를) 통해 검사, 생성, 편집, 미리보기 및 내�
 
 msgid "Validated the saved native transform and instance provenance without loading scenes or scripts."
 msgstr "씬이나 스크립트를 로드하지 않고 저장된 네이티브 변환과 인스턴스 출처를 검증했습니다."
+
+msgid "Import local asset"
+msgstr "로컬 에셋 가져오기"
+
+msgid "Choose a local file to copy."
+msgstr "복사할 로컬 파일을 선택하세요."
+
+msgid "From: %s"
+msgstr "원본: %s"
+
+msgid "To: %s"
+msgstr "대상: %s"
+
+msgid "Choose & Import…"
+msgstr "선택 및 가져오기…"
+
+msgid "Import"
+msgstr "가져오기"
+
+msgid "Show in FileSystem"
+msgstr "파일시스템에서 보기"
+
+msgid "The imported asset is no longer available at this path."
+msgstr "가져온 에셋을 이 경로에서 더 이상 찾을 수 없습니다."
+
+msgid "Choose a local asset to import"
+msgstr "가져올 로컬 에셋 선택"
+
+msgid "Images and audio"
+msgstr "이미지 및 오디오"
+
+msgid "Imported"
+msgstr "가져옴"
+
+msgid "Copied"
+msgstr "복사됨"
+
+msgid "Asset reference folders"
+msgstr "에셋 참조 폴더"
+
+msgid "Allow Orca to search supported asset names in a local folder for this project. Copying files into the project still needs approval."
+msgstr "이 프로젝트에 대해 Orca가 로컬 폴더에서 지원하는 에셋 이름을 검색하도록 허용합니다. 프로젝트로 복사하려면 여전히 승인이 필요합니다."
+
+msgid "Reference name"
+msgstr "참조 이름"
+
+msgid "Choose reference folder…"
+msgstr "참조 폴더 선택…"
+
+msgid "Approve a read-only reference folder"
+msgstr "읽기 전용 참조 폴더 승인"
+
+msgid "Remove reference"
+msgstr "참조 제거"
+
+msgid "Choose files…"
+msgstr "파일 선택…"
+
+msgid "Supported assets"
+msgstr "지원하는 에셋"
+
+msgid "Find reference assets"
+msgstr "참조 에셋 찾기"
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the reference name."
+msgstr "참조 이름에는 영문 소문자, 숫자, 하이픈 또는 밑줄을 1~32자 사용하세요."
+
+msgid "Choose an existing local folder outside this project, without symbolic links."
+msgstr "프로젝트 외부에 있고 심볼릭 링크가 없는 기존 로컬 폴더를 선택하세요."
+
+msgid "That reference name is already in use."
+msgstr "이미 사용 중인 참조 이름입니다."
+
+msgid "This project already has eight reference folders."
+msgstr "이 프로젝트에는 이미 참조 폴더가 8개 있습니다."
+
+msgid "That folder is already a reference."
+msgstr "이미 참조로 등록된 폴더입니다."
+
+msgid "Reference settings are unavailable or another editor is changing them."
+msgstr "참조 설정을 사용할 수 없거나 다른 에디터에서 변경 중입니다."
+
+msgid "Could not save the reference settings."
+msgstr "참조 설정을 저장할 수 없습니다."
+
+msgid "Configured commands"
+msgstr "설정된 명령"
+
+msgid "Save a command for this project. Each run needs your approval and runs with your computer account’s permissions. Output stays in the editor."
+msgstr "이 프로젝트에서 사용할 명령을 저장합니다. 실행할 때마다 승인이 필요하며 컴퓨터 계정의 권한으로 실행됩니다. 출력은 에디터에만 남습니다."
+
+msgid "Command name"
+msgstr "명령 이름"
+
+msgid "Working directory (absolute path)"
+msgstr "작업 디렉터리(절대 경로)"
+
+msgid "Arguments (one literal argument per line)"
+msgstr "인수(한 줄에 하나씩 그대로 전달)"
+
+msgid "Time limit (seconds)"
+msgstr "시간 제한(초)"
+
+msgid "Save command"
+msgstr "명령 저장"
+
+msgid "Clear fields"
+msgstr "입력란 지우기"
+
+msgid "Edit command"
+msgstr "명령 편집"
+
+msgid "Remove command"
+msgstr "명령 제거"
+
+msgid "Run configured command?"
+msgstr "설정된 명령을 실행할까요?"
+
+msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
+msgstr "컴퓨터 계정의 권한으로 실행됩니다. 모델에는 종료 상태만 공유됩니다."
+
+msgid "Run command"
+msgstr "명령 실행"
+
+msgid "Stop command"
+msgstr "명령 중지"
+
+msgid "Running command…"
+msgstr "명령 실행 중…"
+
+msgid "Stopping command…"
+msgstr "명령 중지 중…"
+
+msgid "Earlier output was truncated."
+msgstr "출력의 앞부분이 잘렸습니다."
+
+msgid "Run configured command"
+msgstr "설정된 명령 실행"
+
+msgid "The configured command is no longer available."
+msgstr "설정된 명령을 더 이상 사용할 수 없습니다."

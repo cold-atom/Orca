@@ -2879,3 +2879,144 @@ msgstr "允许 Orca 通过 %s 自动检查、创建、编辑、预览和导出�
 
 msgid "Validated the saved native transform and instance provenance without loading scenes or scripts."
 msgstr "已验证保存的原生变换及实例来源，未加载场景或脚本。"
+
+msgid "Import local asset"
+msgstr "导入本地资产"
+
+msgid "Choose a local file to copy."
+msgstr "选择要复制的本地文件。"
+
+msgid "From: %s"
+msgstr "来源：%s"
+
+msgid "To: %s"
+msgstr "目标：%s"
+
+msgid "Choose & Import…"
+msgstr "选择并导入…"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Show in FileSystem"
+msgstr "在文件系统中显示"
+
+msgid "The imported asset is no longer available at this path."
+msgstr "此路径下已找不到导入的资产。"
+
+msgid "Choose a local asset to import"
+msgstr "选择要导入的本地资产"
+
+msgid "Images and audio"
+msgstr "图像和音频"
+
+msgid "Imported"
+msgstr "已导入"
+
+msgid "Copied"
+msgstr "已复制"
+
+msgid "Asset reference folders"
+msgstr "资产参考文件夹"
+
+msgid "Allow Orca to search supported asset names in a local folder for this project. Copying files into the project still needs approval."
+msgstr "允许 Orca 为当前项目搜索本地文件夹中的受支持资产名称。将文件复制到项目仍需批准。"
+
+msgid "Reference name"
+msgstr "参考名称"
+
+msgid "Choose reference folder…"
+msgstr "选择参考文件夹…"
+
+msgid "Approve a read-only reference folder"
+msgstr "批准只读参考文件夹"
+
+msgid "Remove reference"
+msgstr "移除参考"
+
+msgid "Choose files…"
+msgstr "选择文件…"
+
+msgid "Supported assets"
+msgstr "支持的资产"
+
+msgid "Find reference assets"
+msgstr "搜索参考资产"
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the reference name."
+msgstr "参考名称须使用 1–32 个小写英文字母、数字、连字符或下划线。"
+
+msgid "Choose an existing local folder outside this project, without symbolic links."
+msgstr "请选择项目之外已存在且不含符号链接的本地文件夹。"
+
+msgid "That reference name is already in use."
+msgstr "该参考名称已被使用。"
+
+msgid "This project already has eight reference folders."
+msgstr "此项目已有八个参考文件夹。"
+
+msgid "That folder is already a reference."
+msgstr "该文件夹已添加为参考。"
+
+msgid "Reference settings are unavailable or another editor is changing them."
+msgstr "参考设置不可用，或另一个编辑器正在修改它。"
+
+msgid "Could not save the reference settings."
+msgstr "无法保存参考设置。"
+
+msgid "Configured commands"
+msgstr "已配置的命令"
+
+msgid "Save a command for this project. Each run needs your approval and runs with your computer account’s permissions. Output stays in the editor."
+msgstr "为此项目保存命令。每次运行都需要您批准，并使用您的计算机账户权限。输出仅保留在编辑器中。"
+
+msgid "Command name"
+msgstr "命令名称"
+
+msgid "Working directory (absolute path)"
+msgstr "工作目录（绝对路径）"
+
+msgid "Arguments (one literal argument per line)"
+msgstr "参数（每行一个，按原样传递）"
+
+msgid "Time limit (seconds)"
+msgstr "时间限制（秒）"
+
+msgid "Save command"
+msgstr "保存命令"
+
+msgid "Clear fields"
+msgstr "清空字段"
+
+msgid "Edit command"
+msgstr "编辑命令"
+
+msgid "Remove command"
+msgstr "移除命令"
+
+msgid "Run configured command?"
+msgstr "运行已配置的命令？"
+
+msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
+msgstr "命令使用您的计算机账户权限运行。仅退出状态会发送给模型。"
+
+msgid "Run command"
+msgstr "运行命令"
+
+msgid "Stop command"
+msgstr "停止命令"
+
+msgid "Running command…"
+msgstr "正在运行命令…"
+
+msgid "Stopping command…"
+msgstr "正在停止命令…"
+
+msgid "Earlier output was truncated."
+msgstr "输出的较早部分已截断。"
+
+msgid "Run configured command"
+msgstr "运行已配置的命令"
+
+msgid "The configured command is no longer available."
+msgstr "此已配置的命令不再可用。"

@@ -791,6 +791,10 @@ func _build_system_view() -> ScrollContainer:
 	content.add_child(blender_help)
 	sync_script_edit_default()
 	content.add_child(HSeparator.new())
+	content.add_child(preload("res://addons/orca/scripts/asset_reference_panel.gd").new())
+	content.add_child(HSeparator.new())
+	content.add_child(preload("res://addons/orca/scripts/configured_commands_panel.gd").new())
+	content.add_child(HSeparator.new())
 	update_panel = UpdatePanel.new()
 	update_panel.name = "PluginUpdates"
 	update_panel.service = update_service

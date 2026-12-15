@@ -10,6 +10,9 @@ const InputMapChangeCard = preload("res://addons/orca/scripts/input_map_change_c
 const MainSceneChangeCard = preload("res://addons/orca/scripts/main_scene_change_card.gd")
 const ProjectSettingsChangeCard = preload("res://addons/orca/scripts/project_settings_change_card.gd")
 const SceneChangeCard = preload("res://addons/orca/scripts/scene_change_card.gd")
+const LocalAssetImportCard = preload("res://addons/orca/scripts/local_asset_import_card.gd")
+const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
+const ConfiguredCommandCard = preload("res://addons/orca/scripts/configured_command_card.gd")
 const AgentController = preload("res://addons/orca/scripts/agent_controller.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_service.gd")
@@ -115,6 +118,8 @@ var startup_complete := false
 var settings_view
 var diagnostics_service
 var account_service
+var _asset_import_picker: FileDialog
+var _asset_picker_change_id := ""
 var mcp_service
 var blender_service
 var update_service
@@ -316,6 +321,7 @@ func _ready() -> void:
 	agent_controller.error_occurred.connect(_on_turn_error_occurred)
 	agent_controller.tool_execution_started.connect(_on_turn_tool_execution_started)
 	agent_controller.tool_execution_completed.connect(_on_turn_tool_execution_completed)
+	agent_controller.command_review_requested.connect(_on_command_review_requested)
 	agent_controller.edit_proposed.connect(_on_turn_edit_proposed)
 	agent_controller.edit_resolved.connect(_on_edit_resolved)
 	agent_controller.message_stream_started.connect(_on_turn_message_stream_started)
@@ -1428,6 +1434,20 @@ func _on_work_mode_decision_requested(call_id: String, origin_turn_id: int, appr
 	agent_controller.resolve_work_mode_request(call_id, origin_turn_id, approved)
 
 
+func _on_command_review_requested(turn_id: int, review: Dictionary) -> void:
+	if turn_id != _active_turn_id: return
+	var call_id: String = review["call_id"]
+	if _tool_cards.has(call_id) and is_instance_valid(_tool_cards[call_id]):
+		_tool_cards[call_id].queue_free()
+	var card := ConfiguredCommandCard.new()
+	chat_feed.add_child(card)
+	card.configure(review, turn_id)
+	card.decision_requested.connect(agent_controller.resolve_configured_command)
+	card.stop_requested.connect(agent_controller.cancel_configured_command)
+	_tool_cards[call_id] = card
+	_scroll_to_bottom()
+
+
 func _on_mcp_read_requested(turn_id: int, request: Dictionary) -> void:
 	if turn_id != _active_turn_id:
 		return
@@ -1512,12 +1532,15 @@ func _on_edit_proposed(proposal: Dictionary, origin_turn_id: int = -1) -> void:
 			card = ProjectSettingsChangeCard.new()
 		"scene":
 			card = SceneChangeCard.new()
+		"local_asset":
+			card = LocalAssetImportCard.new()
 		_:
 			card = ChangeCard.new()
 	chat_feed.add_child(card)
 	card.configure(proposal)
 	card.action_requested.connect(_on_change_action_requested.bind(origin_turn_id))
-	card.open_requested.connect(_on_open_file_requested)
+	if card.has_signal("open_requested"):
+		card.open_requested.connect(_on_open_file_requested)
 	_change_cards[change_id] = card
 	var diff: Dictionary = proposal.get("diff", {})
 	var validation: Dictionary = proposal.get("validation", {})
@@ -1543,6 +1566,8 @@ func _on_edit_proposed(proposal: Dictionary, origin_turn_id: int = -1) -> void:
 
 
 func _proposal_summary(proposal: Dictionary) -> String:
+	if proposal.get("kind") == "local_asset":
+		return ("Import local asset: " + str(proposal.get("filepath", ""))).left(512)
 	if proposal.get("kind", "file_patch") == "scene":
 		var root: Dictionary = proposal.get("scene_summary", {})
 		var target := str(proposal.get("filepath", ""))
@@ -1599,6 +1624,8 @@ func _proposal_summary(proposal: Dictionary) -> String:
 
 
 func _on_edit_resolved(change_id: String, status: String, message: String) -> void:
+	if _asset_import_picker != null and change_id == _asset_picker_change_id:
+		_close_asset_picker(_asset_import_picker)
 	if _change_cards.has(change_id) and is_instance_valid(_change_cards[change_id]):
 		_change_cards[change_id].set_status(status, message)
 		if _change_cards[change_id].has_method("set_revert_available"):
@@ -1620,10 +1647,61 @@ func _on_change_action_requested(change_id: String, action: String, origin_turn_
 			agent_controller.resolve_edit(change_id, origin_turn_id, false)
 		"revert":
 			agent_controller.revert_edit(change_id)
+		"choose_asset":
+			_choose_asset_source(change_id, origin_turn_id)
 		"inspect_recovery":
 			agent_controller.inspect_script_change(change_id)
 		"auto_apply":
 			if change_id == agent_controller._pending_change_id and origin_turn_id == agent_controller._active_turn_id and agent_controller.can_authorize_pending_project_edits(): _show_edit_permission_confirmation(false, false)
+
+
+func _choose_asset_source(change_id: String, turn_id: int) -> void:
+	if _asset_import_picker != null or not agent_controller.can_choose_asset_source(change_id, turn_id):
+		return
+	var picker := FileDialog.new()
+	Localization.bind(picker, &"title", "Choose a local asset to import")
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILES if agent_controller.asset_picker_allows_multiple(change_id, turn_id) else FileDialog.FILE_MODE_OPEN_FILE
+	picker.use_native_dialog = true
+	picker.add_filter(LocalAssetImport.PICKER_FILTER, Localization.message("Supported assets"))
+	picker.file_selected.connect(_on_asset_source_selected.bind(change_id, turn_id, picker))
+	picker.files_selected.connect(_on_asset_sources_selected.bind(change_id, turn_id, picker))
+	picker.canceled.connect(_close_asset_picker.bind(picker))
+	_asset_import_picker = picker
+	_asset_picker_change_id = change_id
+	add_child(picker)
+	picker.popup_centered_ratio(0.65)
+
+
+func _close_asset_picker(picker: FileDialog) -> void:
+	if picker != _asset_import_picker:
+		return
+	_asset_import_picker = null
+	_asset_picker_change_id = ""
+	picker.hide()
+	picker.queue_free()
+
+
+func _on_asset_source_selected(path: String, change_id: String, turn_id: int, picker: FileDialog) -> void:
+	_on_asset_sources_selected(PackedStringArray([path]), change_id, turn_id, picker)
+
+
+func _on_asset_sources_selected(paths: PackedStringArray, change_id: String, turn_id: int, picker: FileDialog) -> void:
+	if picker != _asset_import_picker or change_id != _asset_picker_change_id:
+		return
+	_close_asset_picker(picker)
+	if not agent_controller.can_choose_asset_source(change_id, turn_id):
+		return
+	var error: String = agent_controller.select_asset_sources(change_id, turn_id, paths)
+	var card = _change_cards.get(change_id)
+	if not is_instance_valid(card):
+		return
+	if not error.is_empty():
+		card.show_detail(error)
+		return
+	if paths.size() == 1:
+		card.begin_import()
+		agent_controller.resolve_edit(change_id, turn_id, true)
 
 
 func _on_open_file_requested(filepath: String, line: int, column: int) -> void:
@@ -2595,7 +2673,7 @@ func _message_event(sender: String, text: String, kind: String, completion: Stri
 
 func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dictionary:
 	var result := {}
-	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session"]:
+	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset"]:
 		return result # External identities/URIs are not historical navigation.
 	if tool_name == "inspect_animation":
 		return preload("res://addons/orca/scripts/animation_inspector.gd").history_arguments(arguments)
@@ -2702,6 +2780,10 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 		event["summary"] = "Historical saved-code search: %d match(es)%s. Search again for current source." % [clampi(int(data.get("returned_match_count", 0)), 0, 100), " (incomplete)" if data.get("truncation", {}).get("truncated", false) else ""]
 	elif str(event.get("name", "")) == "find_project_files" and outcome == "completed":
 		event["summary"] = "Historical filename search: %d match(es). Search again for current files." % clampi(int(data.get("returned_match_count", 0)), 0, 100)
+	elif str(event.get("name", "")) == "find_reference_assets":
+		event["summary"] = str(data.get("history_summary", "Reference folders checked." if outcome == "completed" else "Reference search did not complete."))
+	elif str(event.get("name", "")) == "run_configured_command":
+		event["summary"] = str(execution.get("content", "The configured command did not complete."))
 	elif str(event.get("name", "")) == "read_project_skill_file" and outcome == "completed":
 		event["summary"] = "Historical skill supporting-file read. Load the skill again for current reference text."
 	elif str(event.get("name", "")) == "verify_game_run" and outcome == "completed":
@@ -2748,7 +2830,7 @@ func _update_change_event(change_id: String, status: String, message: String = "
 		var event = events[index]
 		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and (str(event.get("id", "")) == change_id or str(event.get("checkpoint_id", "")) == change_id):
 			event["status"] = status
-			if status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
+			if event.get("kind") == "local_asset" or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
 				event["resolution_message"] = _persisted_recovery_message(message)
 			else:
 				event.erase("resolution_message")
@@ -2768,6 +2850,7 @@ func _update_staged_change_event(proposal: Dictionary) -> void:
 	for index in range(events.size() - 1, -1, -1):
 		var event = events[index]
 		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and str(event.get("id", "")) == str(proposal.get("id", "")):
+			event["filepath"] = str(proposal.get("filepath", ""))
 			event["summary"] = _proposal_summary(proposal)
 			event["status"] = "pending"
 			event["validation_message"] = str(proposal.get("validation", {}).get("message", ""))
@@ -2861,8 +2944,12 @@ func _render_session_event(event: Dictionary) -> void:
 			if _render_script_checkpoint(str(event.get("checkpoint_id", ""))):
 				return
 			var filepath := str(event.get("filepath", ""))
-			var summary := "%s\n+%d  -%d · %s" % [filepath, int(event.get("additions", 0)), int(event.get("deletions", 0)), str(event.get("status", "unknown")).replace("_", " ").capitalize()]
+			var status := str(event.get("status", "unknown"))
 			var resolution_message := str(event.get("resolution_message", ""))
+			if event.get("kind") == "local_asset":
+				_add_message("Import local asset", resolution_message if not resolution_message.is_empty() else filepath, Color(0.62, 0.78, 0.68), "status")
+				return
+			var summary := "%s\n+%d  -%d · %s" % [filepath, int(event.get("additions", 0)), int(event.get("deletions", 0)), status.replace("_", " ").capitalize()]
 			if not resolution_message.is_empty():
 				summary += "\n" + resolution_message
 			_add_message("Change", summary, Color(0.62, 0.78, 0.68), "status")

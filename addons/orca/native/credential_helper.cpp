@@ -40,12 +40,13 @@ static CFMutableDictionaryRef keychain_query(const std::string &key) {
 }
 #endif
 
-static bool read_line(std::string &line) {
+static bool read_line(std::string &line, bool allow_utf8 = false) {
     line.clear();
     char c;
     while (std::cin.get(c)) {
         if (c == '\n') return true;
-        if (c < 32 || line.size() >= 16384) return false;
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte < 32 || (!allow_utf8 && byte >= 128) || line.size() >= 16384) return false;
         line += c;
     }
     return false;
@@ -140,6 +141,9 @@ static bool remove(const std::string &key) {
 #endif
 }
 
+#include "asset_import.hpp"
+#include "configured_command.hpp"
+
 int main(int argc, char **argv) {
 #ifdef _WIN32
     // Godot's private pipe protocol is LF-only; CRT text mode would emit CRLF.
@@ -147,6 +151,9 @@ int main(int argc, char **argv) {
 #endif
     if (argc != 2) return 1;
     std::string key(argv[1]);
+    if (key == "--asset-import-v1") return asset_import::run();
+    if (key == "--asset-reference-v1") return asset_import::search_references();
+    if (key == "--configured-command-v1") return configured_command::run();
     if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != std::string::npos) return 1;
     // Also bound an unlock/IPC wait if the editor crashes before it can reap us.
     std::thread([] {

@@ -39,7 +39,7 @@ jobs:
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsecret-1-dev
+          sudo apt-get install -y libsecret-1-dev ffmpeg fonts-dejavu-core fonts-urw-base35
           python3 scripts/build_native_helper.py
 
       - name: Import project assets
@@ -131,6 +131,8 @@ jobs:
           python3 tests/run_editor_test.py card_status_editor_test.gd
           python3 tests/run_editor_test.py startup_verification_editor_test.gd
           python3 tests/run_editor_test.py practical_authoring_editor_test.gd
+          python3 tests/run_editor_test.py local_asset_import_editor_test.gd
+          python3 tests/run_editor_test.py configured_command_editor_test.gd
           python3 tests/run_editor_test.py scene_instance_editor_test.gd
           python3 tests/run_editor_test.py project_auto_apply_editor_test.gd
           python3 tests/run_editor_test.py cloud_context_editor_test.gd

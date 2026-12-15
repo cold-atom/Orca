@@ -353,7 +353,7 @@ func _sanitize_event(raw) -> Dictionary:
 
 
 func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
-	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session"]:
+	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset"]:
 		return {}
 	if typeof(raw) != TYPE_DICTIONARY:
 		return {}

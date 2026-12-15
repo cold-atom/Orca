@@ -1,12 +1,99 @@
 # Orca Development Guide
 
-Last updated: 2026-12-15
+Last updated: 2026-12-16
 
 ## Purpose
 
 This document is the living technical source of truth for Orca. It records what the plugin currently does, how its systems fit together, which safety contracts must be preserved, how work is verified, and what remains to be built.
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
+
+## Reviewed configured commands (unreleased)
+
+System Settings holds up to eight user-authored command definitions for the exact
+project in the editor user's Orca data directory. A definition contains an alias,
+an absolute local executable, an absolute existing working directory, up to 32
+literal arguments (8 KiB total), and a 5–300 second limit. Shell entry points and
+shell-script formats are rejected; Orca does not expand expressions, look up a
+program on `PATH`, or accept model-supplied argv, working directory, environment or
+PIDs. Commands run under the computer user's privileges with the inherited OS
+environment, and may change files or use the network. They run against disk.
+
+`run_configured_command(command_id)` is a standalone Work-only call. The ID must
+be in the bounded, turn-fixed alias vocabulary. A fresh explicit review shows the
+exact settings for every run, including under project Auto apply. Editing or
+removing a definition invalidates older reviews. A turn can launch up to four
+commands, one at a time. History, project instructions and model output cannot
+grant or restore command authority.
+
+The verified native helper has a separate fixed command entry point. It sets the
+child working directory without changing the editor process, launches directly
+with closed child stdin, and retains a combined 48 KiB stdout/stderr tail. Stop,
+timeout, revocation or owner-pipe loss trigger cleanup of the owned POSIX process
+group or Windows job, including remaining members after normal exit. This is
+process supervision, not a sandbox: a deliberately detached POSIX descendant may
+escape the group. Unconfirmed cleanup is reported as such. The dock keeps raw
+output in memory; model continuations and persisted history receive outcome and
+exit status only, not output, arguments or private paths. Game startup evidence
+and project edit receipts are unaffected.
+
+Managed models require strict authenticated `orca.configured_commands` alongside
+the normal turn-fixed Agent gate. Older catalogs omit this command schema.
+General-purpose shell access remains a separate feature.
+
+## Asset reference folders and reviewed imports (unreleased)
+
+In General Settings, the user can register up to eight named, read-only local asset
+folders for the exact project. These live in the editor user's Orca data directory,
+outside `res://`, with atomic updates and a per-project writer lock. Each approval
+has a fresh identity; a removed-and-readded alias does not revive an old approval.
+Active turns snapshot approved aliases and recheck current preferences before use.
+
+`find_reference_assets` lists approved aliases or finds supported relative
+filenames with a literal substring query in Plan or Work. The fixed native helper
+does not read file contents and bounds traversal to 2,048 entries, depth eight,
+four seconds of scan time and 40 hits. Hidden entries, symbolic links/reparse
+points and unsupported formats are skipped. Partial results disclose incomplete
+coverage. Model output uses `reference://alias/relative-path`; absolute roots and
+grant identities stay local. History keeps counts, not external result paths.
+
+`import_local_asset` is a standalone Work tool for copying local PNG, JPEG, WebP,
+WAV, Ogg Vorbis, MP3, TTF, OTF or supported GLB to an existing project folder. It takes `destination`
+(canonical `res://` filename or a directory ending in `/`) and optional
+`source_path`. An exact absolute path or explicit directory-plus-filename in the
+current user message, or an approved `reference://` identity from the active turn,
+can prefill the review. Other model paths never trigger a filesystem probe and
+require a native picker. A folder destination allows selection of up to four files;
+the card lists their exact destinations before confirmation. Batch destinations
+are preflighted together, then each copy and import settles independently, with
+per-file status. Stop leaves already committed items in place. The picker is bound
+to the pending card and turn; project Auto apply cannot authorize an import.
+
+Only after approval, the verified packaged native helper opens a bounded regular
+file without link traversal and returns a byte snapshot over private pipes.
+GDScript checks format and size (10 MiB and 16 megapixels for images, 32 MiB for
+audio, 8 MiB for fonts and 16 MiB for GLB). GLB uses the bounded Blender handoff
+validator and rejects embedded textures and customized scene import defaults:
+the standard GLB importer can otherwise extract extra project files. The helper publishes those same bytes using exclusive
+creation semantics: POSIX hard-link publication or Windows no-replace move. On
+filesystems that cannot provide the required operation, it fails closed. Existing
+files, import sidecars, hidden paths and Orca's addon remain protected. The asset
+operation shares the release artifact with the credential bridge but does not
+enter the credential protocol, use a vault, or launch a shell.
+
+Godot's normal editor import pipeline runs after the copy. The controller waits
+for the exact resource reimport signal and checks matching source bytes, native
+importer/type and cache evidence. **Copied** means import is unverified; Stop
+after final commit can leave the copy in place. The resolved card offers project
+FileSystem navigation; removal stays user-owned in Godot. Tool results and
+actionless historical receipts carry only project path and status, not the
+picker path or bytes. Separately, paths entered into chat are ordinary prompt
+text. No startup run is necessary for a standalone import.
+
+Managed models require strict turn-fixed `orca.local_asset_import` and/or
+`orca.asset_references` catalog flags in addition to existing Agent readiness,
+with the same checks at dispatch. Older catalogs omit unsupported tools. Matching
+Cloud API/catalog and helper distribution are release dependencies.
 
 ## Published Orca 1.12.0: Mistral, Z.ai & Workflow Reliability
 
@@ -1934,6 +2021,9 @@ Plain Tab toggles Plan/Work only in the focused, visible prompt box and uses the
 | `propose_main_scene_change` | Work only | Proposes a validated saved scene as the project launch scene through structured review. |
 | `propose_project_settings_changes` | Work only | Proposes an atomic batch of six allowlisted display settings through typed review. |
 | `propose_scene_changes` | Work only | Proposes bounded typed scene creation, node, property, script, child-instance, and bindless signal operations. Current Node2D transforms review live values including unsaved edits; script changes use preliminary execution trust followed by candidate approval. |
+| `find_reference_assets` | Plan, Work | Lists approved aliases or finds supported filenames in one approved folder. |
+| `import_local_asset` | Work only | Copies approved local assets and reports Godot import evidence per file. |
+| `run_configured_command` | Work only | Requests one saved command by alias, waits for exact review, and reports the observed outcome and exit status. |
 | `run_current_scene` | Work only | Starts the saved current scene in one bounded nonblocking Orca-owned process. |
 | `run_main_scene` | Work only | Starts the configured saved main scene in one bounded nonblocking Orca-owned process. |
 | `stop_game` | Work only | Stops only the currently retained direct process started by Orca. |
@@ -1942,7 +2032,7 @@ Plain Tab toggles Plan/Work only in the focused, visible prompt box and uses the
 
 ### File Safety
 
-- Only `res://` paths are accepted.
+- Project filesystem tools accept only `res://` paths. Asset reference search stays confined to explicitly approved folders; copying into the project uses a separate review.
 - Simplified paths must remain under the project root.
 - Paths containing symbolic links are rejected.
 - Agent tools cannot access Orca's own `res://addons/orca/` directory.
@@ -3006,6 +3096,43 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-16 — Reviewed configured commands (unreleased)
+
+- Added project-owned command definitions, exact Work review and a fixed native
+  supervisor with a bounded local output tail and independent exit evidence.
+- Godot 4.7.2 Linux headless and X11 exercised literal arguments, an external
+  working directory, Plan/Auto apply boundaries, rejection, stale definitions,
+  observed exits, local output and Stop. Four native command cases exercised
+  quoting, output limits, timeout and process cleanup on Stop or owner-pipe loss.
+- 44 Cloud contract/catalog cases passed against disposable PostgreSQL.
+  Windows/macOS native acceptance and production release/catalog rollout remain
+  pending. No general-purpose shell was added.
+
+### 2026-12-16 — Approved asset references and batch import (unreleased)
+
+- Added per-project, revocable filename search for named reference folders in
+  Plan and Work, and reviewed import by reference identity.
+- Added up to four picker-selected assets with per-file import results, bounded
+  TTF/OTF, and self-contained GLB without embedded textures.
+- Godot 4.7.2 Linux headless and X11 verified discovery, approval revocation,
+  font/GLB import, partial batches and Phase 1 regressions. Cloud/Foundry parity,
+  nine native protocol cases, packaging and localization checks passed. Cloud
+  contract and catalog tests passed 37 cases with disposable PostgreSQL.
+- Windows/macOS verification, OS-picker mouse acceptance and production Cloud
+  rollout remain open. No release or deployment was made.
+
+### 2026-12-15 — Reviewed local image and audio imports (unreleased)
+
+- Implemented the typed-source and picker approval paths, fixed native no-replace
+  copy, observed Godot import receipt, and managed catalog vocabulary.
+- Local Godot 4.7.2 Linux headless and X11 editor cases verified all six formats
+  and a same-turn Sprite2D follow-up, review/cancellation, original bytes and
+  narrow layouts. Seven Linux native transfer cases and existing credential and
+  package suites passed. The Cloud contract and model defaults passed 31 cases
+  against disposable PostgreSQL; Cloud/Foundry vocabulary parity passed in Godot.
+- Windows/macOS native jobs, interactive OS-picker acceptance and production
+  Cloud/release delivery remain unverified. No release or deployment was made.
 
 ### 2026-12-08 — Dedicated Mistral BYOK provider (unreleased)
 

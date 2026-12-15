@@ -2879,3 +2879,144 @@ msgstr "¿Activar la creación y edición de recursos mediante %s en la escena a
 
 msgid "Allow Orca to inspect, create, edit, preview and export automatically through %s?\n\nDocument: %s\nScene: %s\n\nThis permission is only for this live session. Edits still validate the current scene and create recovery copies. Conflicts, failures or Stop pause automation. New Session, Plan, reconnect and reload clear it.\n\nGodot import and placement always require review. This does not authorize script edits, other Blender sessions or arbitrary Python. Click the green edit icon beside ORCA to revoke Auto apply."
 msgstr "¿Permitir que Orca inspeccione, cree, edite, previsualice y exporte automáticamente mediante %s?\n\nDocumento: %s\nEscena: %s\n\nEste permiso solo cubre esta sesión abierta. Las ediciones siguen validando la escena actual y creando copias de recuperación. Los conflictos, los fallos o Detener pausan la automatización. Nueva sesión, Plan, reconectar y recargar eliminan el permiso.\n\nLa importación a Godot y la colocación siempre requieren revisión. Esto no autoriza editar scripts, otras sesiones de Blender ni Python arbitrario. Haz clic en el icono verde de edición junto a ORCA para revocar la aplicación automática."
+
+msgid "Import local asset"
+msgstr "Importar recurso local"
+
+msgid "Choose a local file to copy."
+msgstr "Elige un archivo local para copiar."
+
+msgid "From: %s"
+msgstr "Origen: %s"
+
+msgid "To: %s"
+msgstr "Destino: %s"
+
+msgid "Choose & Import…"
+msgstr "Elegir e importar…"
+
+msgid "Import"
+msgstr "Importar"
+
+msgid "Show in FileSystem"
+msgstr "Mostrar en Archivos"
+
+msgid "The imported asset is no longer available at this path."
+msgstr "El recurso importado ya no está disponible en esta ruta."
+
+msgid "Choose a local asset to import"
+msgstr "Elige un recurso local para importar"
+
+msgid "Images and audio"
+msgstr "Imágenes y audio"
+
+msgid "Imported"
+msgstr "Importado"
+
+msgid "Copied"
+msgstr "Copiado"
+
+msgid "Asset reference folders"
+msgstr "Carpetas de recursos de referencia"
+
+msgid "Allow Orca to search supported asset names in a local folder for this project. Copying files into the project still needs approval."
+msgstr "Permite que Orca busque nombres de recursos compatibles en una carpeta local para este proyecto. Copiar archivos al proyecto sigue requiriendo aprobación."
+
+msgid "Reference name"
+msgstr "Nombre de la referencia"
+
+msgid "Choose reference folder…"
+msgstr "Elegir carpeta de referencia…"
+
+msgid "Approve a read-only reference folder"
+msgstr "Aprobar una carpeta de referencia de solo lectura"
+
+msgid "Remove reference"
+msgstr "Quitar referencia"
+
+msgid "Choose files…"
+msgstr "Elegir archivos…"
+
+msgid "Supported assets"
+msgstr "Recursos compatibles"
+
+msgid "Find reference assets"
+msgstr "Buscar recursos de referencia"
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the reference name."
+msgstr "Usa entre 1 y 32 letras minúsculas, dígitos, guiones o guiones bajos para el nombre de la referencia."
+
+msgid "Choose an existing local folder outside this project, without symbolic links."
+msgstr "Elige una carpeta local existente fuera del proyecto y sin enlaces simbólicos."
+
+msgid "That reference name is already in use."
+msgstr "Ese nombre de referencia ya está en uso."
+
+msgid "This project already has eight reference folders."
+msgstr "Este proyecto ya tiene ocho carpetas de referencia."
+
+msgid "That folder is already a reference."
+msgstr "Esa carpeta ya es una referencia."
+
+msgid "Reference settings are unavailable or another editor is changing them."
+msgstr "Los ajustes de referencias no están disponibles o se están cambiando en otro editor."
+
+msgid "Could not save the reference settings."
+msgstr "No se pudieron guardar los ajustes de referencias."
+
+msgid "Configured commands"
+msgstr "Comandos configurados"
+
+msgid "Save a command for this project. Each run needs your approval and runs with your computer account’s permissions. Output stays in the editor."
+msgstr "Guarda un comando para este proyecto. Cada ejecución requiere tu aprobación y usa los permisos de tu cuenta del equipo. La salida se queda en el editor."
+
+msgid "Command name"
+msgstr "Nombre del comando"
+
+msgid "Working directory (absolute path)"
+msgstr "Directorio de trabajo (ruta absoluta)"
+
+msgid "Arguments (one literal argument per line)"
+msgstr "Argumentos (un argumento literal por línea)"
+
+msgid "Time limit (seconds)"
+msgstr "Límite de tiempo (segundos)"
+
+msgid "Save command"
+msgstr "Guardar comando"
+
+msgid "Clear fields"
+msgstr "Limpiar campos"
+
+msgid "Edit command"
+msgstr "Editar comando"
+
+msgid "Remove command"
+msgstr "Quitar comando"
+
+msgid "Run configured command?"
+msgstr "¿Ejecutar el comando configurado?"
+
+msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
+msgstr "Se ejecuta con los permisos de tu cuenta del equipo. Solo se comparte el estado de salida con el modelo."
+
+msgid "Run command"
+msgstr "Ejecutar comando"
+
+msgid "Stop command"
+msgstr "Detener comando"
+
+msgid "Running command…"
+msgstr "Ejecutando comando…"
+
+msgid "Stopping command…"
+msgstr "Deteniendo comando…"
+
+msgid "Earlier output was truncated."
+msgstr "Se truncó el inicio de la salida."
+
+msgid "Run configured command"
+msgstr "Ejecutar comando configurado"
+
+msgid "The configured command is no longer available."
+msgstr "El comando configurado ya no está disponible."

@@ -154,6 +154,27 @@ func _run() -> void:
 	var old_names: Array = controller._get_tool_definitions().map(func(tool): return tool["function"]["name"])
 	check(old_names.has("read_file") and not old_names.has("find_project_symbols") and not old_names.has("find_symbol_references"), "legacy Cloud catalogs must retain existing tools without sending unsupported new schemas")
 	check(not old_names.has("inspect_animation"), "legacy Cloud catalogs omit animation inspection")
+	check(not old_names.has("import_local_asset"), "legacy Cloud catalogs omit local asset import")
+	controller._turn_asset_references = {"fixture": {"path": "private fixture"}}
+	controller._turn_commands = {"test-project": {"executable": "private fixture"}}
+	check(not controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "legacy Cloud catalogs omit new reference vocabulary even with local approvals")
+	check(not controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "run_configured_command"), "legacy Cloud catalogs omit configured commands even with local definitions")
+	service.models[0]["local_asset_import"] = true
+	service.models[0]["asset_references"] = true
+	service.models[0]["configured_commands"] = true
+	controller._turn_provider_config = service.profile_config("model-fixture")
+	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "import_local_asset"), "authenticated asset vocabulary enables the Work schema")
+	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "strict authenticated reference vocabulary enables approved-folder search")
+	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "run_configured_command" and not JSON.stringify(tool).contains("private fixture")), "strict Cloud command flag exposes the alias schema only")
+	service.models[0]["local_asset_import"] = "true"
+	service.models[0]["asset_references"] = "true"
+	service.models[0]["configured_commands"] = "true"
+	check(controller._turn_allows_local_asset_import() and not service.profile_config("model-fixture")["hosted_local_asset_import"], "asset capability stays fixed for the turn and only a literal boolean can enable it")
+	check(controller._turn_allows_asset_references() and not service.profile_config("model-fixture")["hosted_asset_references"], "reference vocabulary stays fixed and rejects truthy non-booleans")
+	check(controller._turn_allows_configured_commands() and not service.profile_config("model-fixture")["hosted_configured_commands"], "command vocabulary stays fixed and rejects truthy non-booleans")
+	controller._turn_asset_references.clear()
+	controller._turn_commands.clear()
+	controller._turn_provider_config = profile.duplicate(true)
 	check(not controller._turn_allows_scene_instances(), "legacy Cloud catalogs retain the original instance contract")
 	for definition in controller._get_tool_definitions():
 		if definition["function"]["name"] == "propose_scene_changes": check(not definition["function"]["parameters"]["properties"]["operations"]["items"]["properties"].has("position"), "legacy Cloud must omit new instance-placement parameters")

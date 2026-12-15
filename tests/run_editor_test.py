@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import argparse
+import configparser
+import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import re
@@ -13,11 +16,14 @@ import struct
 import subprocess
 import sys
 import tempfile
+import wave
 import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
+    "configured_command_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/configured_command_fixture.py"],
+    "local_asset_import_editor_test.gd": ["startup_verification_editor_test.gd"],
     "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "analytics_editor_test.gd": ["auto_apply_test.gd"],
@@ -153,6 +159,51 @@ def enable_plugins(project: Path) -> None:
     settings.write_text(settings.read_text(encoding="utf-8") + plugin_settings(), encoding="utf-8")
 
 
+def prepare_cached_helper(project: Path, state: Path) -> bool:
+    addon = project / "addons" / "orca"
+    helper = addon / "native" / "credential_helper_linux.x86_64"
+    if not helper.is_file():
+        print("Build the Linux native helper before running this editor case.", file=sys.stderr)
+        return False
+    version = configparser.ConfigParser(interpolation=None)
+    version.read(addon / "plugin.cfg", encoding="utf-8")
+    digest = hashlib.sha256(helper.read_bytes()).hexdigest()
+    cache = state / "data" / "Orca" / "native" / digest / helper.name
+    cache.parent.mkdir(parents=True)
+    shutil.copy2(helper, cache)
+    manifest = {"format": "orca-native-helpers-v1", "version": version["plugin"]["version"].strip('"'),
+                "helpers": [{"asset": helper.name, "platform": "linux", "architecture": "x86_64",
+                             "size": cache.stat().st_size, "sha256": digest}]}
+    (addon / "native_helpers.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return True
+
+
+def prepare_asset_import(project: Path, state: Path) -> bool:
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None or not prepare_cached_helper(project, state):
+        print("Build the Linux native helper and install ffmpeg before running the asset editor case.", file=sys.stderr)
+        return False
+    sources = state / "Downloads with spaces"
+    sources.mkdir()
+    fonts = (
+        ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "library.ttf"),
+        ("/usr/share/fonts/opentype/urw-base35/NimbusSans-Regular.otf", "library.otf"),
+    )
+    for font, name in fonts:
+        if not Path(font).is_file():
+            print("Install fonts-dejavu-core and fonts-urw-base35 for the asset editor case.", file=sys.stderr)
+            return False
+        shutil.copyfile(font, sources / name)
+    wav_path = sources / "fixture.wav"
+    with wave.open(str(wav_path), "wb") as audio:
+        audio.setparams((1, 2, 44100, 0, "NONE", "not compressed"))
+        audio.writeframes(b"\x01\x00\xff\xff" * 524288)  # Multiple pipe reads in the editor.
+    for extension, codec in (("ogg", "libvorbis"), ("mp3", "libmp3lame")):
+        subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-i", str(wav_path),
+                        "-c:a", codec, str(sources / ("fixture." + extension))], check=True, timeout=20)
+    return True
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
@@ -210,6 +261,10 @@ def main() -> int:
             addon_archive = state / "orca-test.zip"
             packaging.build(ROOT / "addons/orca", addon_archive)
         prepare_project(project, args.case, addon_archive)
+        if args.case == "local_asset_import_editor_test.gd" and not prepare_asset_import(project, state):
+            return 1
+        if args.case == "configured_command_editor_test.gd" and not prepare_cached_helper(project, state):
+            return 1
         if args.platformer_source is not None:
             for directory in ("assets", "scripts", "scenes"):
                 shutil.copytree(args.platformer_source / directory, project / directory,
@@ -236,6 +291,11 @@ def main() -> int:
             XDG_CACHE_HOME=str(state / "cache"),
         )
         env.pop("ORCA_EDITOR_TEST_CASE", None)
+        if args.case == "configured_command_editor_test.gd":
+            working_directory = state / "Build workspace"
+            working_directory.mkdir()
+            env["ORCA_COMMAND_TEST_CWD"] = str(working_directory)
+            env["ORCA_COMMAND_TEST_EXE"] = str(Path(sys.executable).resolve())
         env.pop("ORCA_BLENDER_LAB_LIVE_EXECUTABLE", None)
         env.pop("ORCA_BLENDER_WORKSPACE_LIVE_EXECUTABLE", None)
         env.pop("ORCA_BLENDER_SESSION_LIVE_EXECUTABLE", None)
@@ -366,6 +426,8 @@ def main() -> int:
         if args.ui_only:
             command += ["--", "--ui-only"]
         marker = {
+            "configured_command_editor_test.gd": "configured_command_editor_test: PASS",
+            "local_asset_import_editor_test.gd": "local_asset_import_editor_test: PASS",
             "platformer_exit_editor_test.gd": "platformer_exit_editor_test: PASS",
             "cloud_context_editor_test.gd": "cloud_context_editor_test: 0 failures",
             "project_auto_apply_editor_test.gd": "project_auto_apply_editor_test: 0 failures",

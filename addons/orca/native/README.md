@@ -13,6 +13,19 @@ contain no credentials. The helper's output must never be logged.
 The wrapper reaps its direct helper on close/timeout. A native 180-second watchdog
 also bounds helper lifetime if the editor crashes while the vault is blocked.
 
+The same release executable has a separate fixed `--asset-import-v1` entry point
+for reviewed local image/audio copies. It receives one source and destination
+through private pipes, returns a bounded regular-file snapshot, and writes that
+snapshot only after the editor validates it and sends `commit`. Final publication
+cannot replace an existing target. The asset entry point does not access the vault.
+The separate `--asset-reference-v1` entry point receives one approved directory
+and a literal query. It returns bounded relative asset filenames, skips links and
+hidden entries, and never opens asset contents.
+`--configured-command-v1` launches one approved executable with literal
+arguments and a child working directory. The helper monitors the owner pipe,
+timeout and its process group/job, then returns a bounded local output tail and
+exit state. This entry point does not access the vault or invoke a shell.
+
 ## Native builds
 
 From the repository root, on a supported native machine:
@@ -61,6 +74,8 @@ Local isolated acceptance:
 
 ```bash
 GODOT_BIN=/path/to/Godot python3 scripts/test_native_credentials.py
+python3 scripts/test_native_asset_import.py
+python3 scripts/test_native_configured_commands.py
 ```
 
 Linux additionally needs `dbus-run-session`, `gnome-keyring-daemon` and `gdbus`.

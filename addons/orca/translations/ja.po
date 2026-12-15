@@ -2879,3 +2879,144 @@ msgstr "%s を通じて Orca が確認、作成、編集、プレビュー、エ
 
 msgid "Validated the saved native transform and instance provenance without loading scenes or scripts."
 msgstr "シーンやスクリプトを読み込まずに、保存済みのネイティブ変換とインスタンスの出所を検証しました。"
+
+msgid "Import local asset"
+msgstr "ローカルアセットのインポート"
+
+msgid "Choose a local file to copy."
+msgstr "コピーするローカルファイルを選択してください。"
+
+msgid "From: %s"
+msgstr "コピー元：%s"
+
+msgid "To: %s"
+msgstr "コピー先：%s"
+
+msgid "Choose & Import…"
+msgstr "選択してインポート…"
+
+msgid "Import"
+msgstr "インポート"
+
+msgid "Show in FileSystem"
+msgstr "ファイルシステムで表示"
+
+msgid "The imported asset is no longer available at this path."
+msgstr "インポートしたアセットはこのパスにありません。"
+
+msgid "Choose a local asset to import"
+msgstr "インポートするローカルアセットを選択"
+
+msgid "Images and audio"
+msgstr "画像と音声"
+
+msgid "Imported"
+msgstr "インポート済み"
+
+msgid "Copied"
+msgstr "コピー済み"
+
+msgid "Asset reference folders"
+msgstr "アセット参照フォルダー"
+
+msgid "Allow Orca to search supported asset names in a local folder for this project. Copying files into the project still needs approval."
+msgstr "このプロジェクトで Orca にローカルフォルダー内の対応アセット名の検索を許可します。プロジェクトへのコピーには引き続き承認が必要です。"
+
+msgid "Reference name"
+msgstr "参照名"
+
+msgid "Choose reference folder…"
+msgstr "参照フォルダーを選択…"
+
+msgid "Approve a read-only reference folder"
+msgstr "読み取り専用の参照フォルダーを承認"
+
+msgid "Remove reference"
+msgstr "参照を削除"
+
+msgid "Choose files…"
+msgstr "ファイルを選択…"
+
+msgid "Supported assets"
+msgstr "対応アセット"
+
+msgid "Find reference assets"
+msgstr "参照アセットを検索"
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the reference name."
+msgstr "参照名には英小文字、数字、ハイフン、アンダースコアを 1～32 文字使用してください。"
+
+msgid "Choose an existing local folder outside this project, without symbolic links."
+msgstr "プロジェクト外にある、シンボリックリンクを含まない既存のローカルフォルダーを選択してください。"
+
+msgid "That reference name is already in use."
+msgstr "その参照名はすでに使われています。"
+
+msgid "This project already has eight reference folders."
+msgstr "このプロジェクトにはすでに 8 個の参照フォルダーがあります。"
+
+msgid "That folder is already a reference."
+msgstr "そのフォルダーはすでに参照先です。"
+
+msgid "Reference settings are unavailable or another editor is changing them."
+msgstr "参照設定を利用できないか、別のエディターで変更中です。"
+
+msgid "Could not save the reference settings."
+msgstr "参照設定を保存できませんでした。"
+
+msgid "Configured commands"
+msgstr "設定済みコマンド"
+
+msgid "Save a command for this project. Each run needs your approval and runs with your computer account’s permissions. Output stays in the editor."
+msgstr "このプロジェクト用のコマンドを保存します。実行には毎回承認が必要で、OS アカウントの権限で実行されます。出力はエディター内に留まります。"
+
+msgid "Command name"
+msgstr "コマンド名"
+
+msgid "Working directory (absolute path)"
+msgstr "作業ディレクトリ（絶対パス）"
+
+msgid "Arguments (one literal argument per line)"
+msgstr "引数（1 行に 1 つ、そのまま渡されます）"
+
+msgid "Time limit (seconds)"
+msgstr "制限時間（秒）"
+
+msgid "Save command"
+msgstr "コマンドを保存"
+
+msgid "Clear fields"
+msgstr "入力欄をクリア"
+
+msgid "Edit command"
+msgstr "コマンドを編集"
+
+msgid "Remove command"
+msgstr "コマンドを削除"
+
+msgid "Run configured command?"
+msgstr "設定済みコマンドを実行しますか？"
+
+msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
+msgstr "OS アカウントの権限で実行されます。モデルには終了ステータスのみ送信されます。"
+
+msgid "Run command"
+msgstr "コマンドを実行"
+
+msgid "Stop command"
+msgstr "コマンドを停止"
+
+msgid "Running command…"
+msgstr "コマンドを実行中…"
+
+msgid "Stopping command…"
+msgstr "コマンドを停止中…"
+
+msgid "Earlier output was truncated."
+msgstr "出力の先頭部分は省略されました。"
+
+msgid "Run configured command"
+msgstr "設定済みコマンドを実行"
+
+msgid "The configured command is no longer available."
+msgstr "設定済みコマンドは利用できなくなりました。"

@@ -264,6 +264,12 @@ func _display_name(tool_name: String) -> String:
 			return "Work mode decision"
 		"apply_patch":
 			return "Prepare file patch"
+		"import_local_asset":
+			return "Import local asset"
+		"find_reference_assets":
+			return "Find reference assets"
+		"run_configured_command":
+			return "Run configured command"
 		"propose_input_map_changes":
 			return "Prepare Input Map changes"
 		"propose_main_scene_change":
@@ -280,6 +286,9 @@ func _display_name(tool_name: String) -> String:
 
 func _target_from_arguments(arguments: Dictionary) -> String:
 	if _tool_name == "blender_workspace": return str(arguments.get("operation", ""))
+	if _tool_name == "import_local_asset": return str(arguments.get("destination", ""))
+	if _tool_name == "find_reference_assets": return str(arguments.get("reference", ""))
+	if _tool_name == "run_configured_command": return str(arguments.get("command_id", ""))
 	if _tool_name in ["inspect_mcp", "blender_session"]:
 		return str(arguments.get("server_id", "")) + " · " + str(arguments.get("operation", ""))
 	if _tool_name == "find_symbol_references":

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Exercise the fixed asset-copy protocol with real OS files on each helper target."""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+import uuid
+
+from build_native_helper import ROOT, helper_name
+
+
+class NativeAssetImportTest(unittest.TestCase):
+    def setUp(self) -> None:
+        helper = ROOT / "addons" / "orca" / "native" / helper_name()
+        self.assertTrue(helper.is_file(), "Build the platform helper before testing")
+        self.helper = helper
+        temporary = tempfile.TemporaryDirectory(prefix="orca-asset-native-")
+        self.addCleanup(temporary.cleanup)
+        path = Path(temporary.name).resolve()
+        sources = path / "外部 assets"
+        sources.mkdir()
+        self.source = sources / "test.wav"
+        self.parent = path / "project"
+        self.parent.mkdir()
+        self.target = self.parent / "asset.wav"
+        self.data = bytes(range(256)) * 4096
+        self.source.write_bytes(self.data)
+
+    def start(self, source: Path, target: Path) -> subprocess.Popen[bytes]:
+        process = subprocess.Popen(
+            [str(self.helper), "--asset-import-v1"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.addCleanup(self.finish_process, process)
+        assert process.stdin is not None
+        process.stdin.write(f"{source.as_posix()}\n{target.as_posix()}\n{uuid.uuid4().hex}\n".encode())
+        process.stdin.flush()
+        return process
+
+    @staticmethod
+    def finish_process(process: subprocess.Popen[bytes]) -> None:
+        if process.poll() is None:
+            process.kill()
+        process.communicate(timeout=5)
+
+    def read_snapshot(self, process: subprocess.Popen[bytes]) -> None:
+        assert process.stdout is not None
+        self.assertEqual(process.stdout.readline(), f"DATA {len(self.data)}\n".encode())
+        self.assertEqual(process.stdout.read(len(self.data)), self.data)
+        self.assertEqual(list(self.parent.glob(".orca_tmp_*")), [])
+
+    def commit(self, process: subprocess.Popen[bytes], expected: bytes) -> None:
+        output, errors = process.communicate(b"commit\n", timeout=20)
+        self.assertEqual(errors, b"")
+        self.assertEqual(process.returncode, 0)
+        self.assertEqual(output, expected)
+        self.assertEqual(list(self.parent.glob(".orca_tmp_*")), [])
+
+    def test_copy_after_commit_uses_the_reviewed_snapshot(self) -> None:
+        process = self.start(self.source, self.target)
+        self.read_snapshot(process)
+        # Later changes to the source path cannot swap the validated bytes.
+        self.source.write_bytes(b"new source")
+        self.assertFalse(self.target.exists())
+        self.commit(process, b"OK\n")
+        self.assertEqual(self.target.read_bytes(), self.data)
+        self.assertEqual(self.source.read_bytes(), b"new source")
+
+    def test_concurrent_creation_is_never_overwritten(self) -> None:
+        process = self.start(self.source, self.target)
+        self.read_snapshot(process)
+        self.target.write_bytes(b"other process")
+        self.commit(process, b"COLLISION\n")
+        self.assertEqual(self.target.read_bytes(), b"other process")
+
+    def test_concurrent_sidecar_blocks_copy(self) -> None:
+        process = self.start(self.source, self.target)
+        self.read_snapshot(process)
+        sidecar = self.parent / "asset.wav.import"
+        sidecar.write_bytes(b"existing settings")
+        self.commit(process, b"COLLISION\n")
+        self.assertFalse(self.target.exists())
+        self.assertEqual(sidecar.read_bytes(), b"existing settings")
+
+    def test_no_commit_on_cancel(self) -> None:
+        process = self.start(self.source, self.target)
+        self.read_snapshot(process)
+        self.assertEqual(process.communicate(timeout=20), (b"", b""))
+        self.assertFalse(self.target.exists())
+        self.assertEqual(list(self.parent.iterdir()), [])
+
+    def test_distinct_transfers_to_the_same_target(self) -> None:
+        first = self.start(self.source, self.target)
+        second = self.start(self.source, self.target)
+        self.read_snapshot(first)
+        self.read_snapshot(second)
+        self.commit(first, b"OK\n")
+        self.commit(second, b"COLLISION\n")
+        self.assertEqual(self.target.read_bytes(), self.data)
+
+    def test_files_over_the_bound_and_directories_are_refused(self) -> None:
+        with self.source.open("wb") as file:
+            file.truncate(32 * 1024 * 1024 + 1)
+        for invalid in (self.source, self.source.parent):
+            process = self.start(invalid, self.target)
+            self.assertEqual(process.communicate(timeout=5), (b"SOURCE\n", b""))
+        self.assertFalse(self.target.exists())
+
+    def references(self, query: str) -> list[str]:
+        result = subprocess.run(
+            [str(self.helper), "--asset-reference-v1"],
+            input=f"{self.source.parent.as_posix()}\n{query}\n".encode(),
+            capture_output=True,
+            check=True,
+            timeout=10,
+        )
+        self.assertEqual(result.stderr, b"")
+        return result.stdout.decode().splitlines()
+
+    def test_reference_search_returns_relative_supported_names_only(self) -> None:
+        directory = self.source.parent / "models"
+        directory.mkdir()
+        (directory / "木.glb").touch()
+        (directory / "notes.txt").touch()
+        (directory / ".hidden.glb").touch()
+        self.assertEqual(self.references(".GLB"), ["FILE models/木.glb", "OK"])
+        self.assertEqual(self.references("test.wav"), ["FILE test.wav", "OK"])
+        self.assertEqual(self.references("../"), ["OK"])
+
+    def test_reference_search_reports_incomplete_coverage_at_result_limit(self) -> None:
+        for index in range(50):
+            (self.source.parent / f"{index}.png").touch()
+        lines = self.references(".png")
+        self.assertEqual(len(lines), 41)
+        self.assertEqual(lines[-1], "PARTIAL")
+
+    @unittest.skipIf(os.name == "nt", "POSIX FIFO and unprivileged symlink fixtures")
+    def test_symlinks_fifos_and_renamed_destination_parents(self) -> None:
+        linked_source = self.source.parent / "link.wav"
+        linked_source.symlink_to(self.source)
+        fifo = self.source.parent / "pipe.wav"
+        os.mkfifo(fifo)
+        linked_parent = self.parent.parent / "linked"
+        linked_parent.symlink_to(self.source.parent, target_is_directory=True)
+        (self.source.parent / "other").symlink_to(self.parent, target_is_directory=True)
+        (self.parent / "outside.png").touch()
+        self.assertEqual(self.references(".png"), ["OK"])
+        self.assertEqual(self.references("link.wav"), ["OK"])
+        for source, target, result in (
+            (linked_source, self.target, b"SOURCE\n"),
+            (fifo, self.target, b"SOURCE\n"),
+            (linked_parent / self.source.name, self.target, b"SOURCE\n"),
+            (self.source, linked_parent / self.target.name, b"DESTINATION\n"),
+        ):
+            process = self.start(source, target)
+            self.assertEqual(process.communicate(timeout=5), (result, b""))
+        process = self.start(self.source, self.target)
+        self.read_snapshot(process)
+        other_directory = self.parent.with_name("moved")
+        self.parent.rename(other_directory)
+        self.parent.mkdir()
+        self.commit(process, b"DESTINATION\n")
+        self.assertEqual(list(other_directory.iterdir()), [other_directory / "outside.png"])
+        self.assertFalse(self.target.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

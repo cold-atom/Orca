@@ -7,6 +7,42 @@ fixtures. The permanent runner supplies this isolation and startup suppression.
 
 ## Normal-editor fixture runner
 
+### Configured commands (unreleased)
+
+```bash
+python3 scripts/build_native_helper.py
+python3 scripts/test_native_configured_commands.py
+python3 tests/run_editor_test.py configured_command_editor_test.gd
+python3 tests/run_editor_test.py configured_command_editor_test.gd --graphical
+```
+
+The editor case uses a real dock and native helper with synthetic model replies
+and a disposable external working directory. It checks exact argv and cwd,
+Plan denial, approval with Auto apply on, rejection, stale settings, zero and
+nonzero exits, local-only output/history and Stop of an actual process tree.
+Native cases test quoting, bounded output, timeout and owned-tree cleanup on
+Stop and editor-pipe loss.
+
+### Local image and audio import (unreleased)
+
+```bash
+python3 scripts/build_native_helper.py
+python3 scripts/test_native_asset_import.py
+python3 tests/run_editor_test.py local_asset_import_editor_test.gd
+python3 tests/run_editor_test.py local_asset_import_editor_test.gd --graphical
+```
+
+The Linux editor fixture needs FFmpeg for disposable WAV/Ogg/MP3 samples and
+`fonts-dejavu-core`/`fonts-urw-base35` for TTF/OTF fixtures. It runs the actual dock, controller and native helper with a synthetic
+transport. It checks typed Downloads paths, picker signal routing (including
+late selections), all six formats, actual Godot resource loading and a
+same-turn scene follow-up, Plan denial, explicit review with Auto apply on,
+conflict/reject/Stop, named reference search and revocation, mixed picker
+selection of real fonts and a GLB, partial batch results, history and narrow locale layouts. A graphical fixture
+does not itself prove OS picker mouse interaction. Native protocol cases also run
+on the helper build matrix and cover concurrent creation, source snapshots,
+sidecars, cancellation and POSIX special-file/link checks.
+
 ### Cloud/BYOK context parity (unreleased)
 
 ```bash
