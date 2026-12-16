@@ -28,7 +28,7 @@ const SYSTEM_ICON = preload("res://addons/orca/assets/systems.svg")
 const ABOUT_ICON = preload("res://addons/orca/assets/about.svg")
 const ACCOUNT_ICON = preload("res://addons/orca/assets/profile.svg")
 const EXTENSIONS_ICON = preload("res://addons/orca/assets/extension.svg")
-const SUPPORTED_GODOT_VERSION := "4.7.2"
+const SUPPORTED_GODOT_VERSION := "4.7.2 / 4.8"
 
 var provider_selector: OptionButton
 var _cloud_setup_help: Label

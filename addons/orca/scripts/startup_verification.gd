@@ -41,6 +41,21 @@ func reset(user_text: String = "", enabled: bool = true) -> void:
 
 
 func record_change(proposal: Dictionary, outcome: String) -> bool:
+	if proposal.get("kind") == "project_files":
+		if outcome not in ["applied", "apply_recovery_required"]: return false
+		var files: Dictionary = proposal.get("file_evidence", {})
+		if outcome == "applied" and not files.keys().any(func(file): return file.get_extension().to_lower() in RUNTIME_EXTENSIONS or changed_paths.has(file)): return false
+		revision += 1
+		_evidence.clear()
+		scene_path = ""
+		set_disposition("pending" if _enabled else "skipped", "" if _enabled else "Execution was disabled for this turn.")
+		if outcome == "apply_recovery_required": _blocked_change = "Check file recovery before running a startup test."
+		for file in files:
+			if changed_paths.size() >= MAX_FILES and not changed_paths.has(file):
+				_blocked_change = "The changed-source binding exceeds its 32-file limit."
+				break
+			changed_paths[file] = {"absent": true} if files[file] == "" else {"binary_hash": files[file]}
+		return true
 	var path := str(proposal.get("filepath", ""))
 	if path.get_extension().to_lower() not in RUNTIME_EXTENSIONS or outcome not in ["applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required"] or proposal.get("no_changes", false):
 		return false
@@ -163,6 +178,11 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 			return {"success": false, "error": "The saved-source binding exceeds its file/time limit."}
 		var source: String = pending[cursor]
 		cursor += 1
+		if changed_paths.get(source, {}).get("absent", false):
+			if source == path or not validate_path.is_valid() or not str(validate_path.call(source, false)).is_empty() or FileAccess.file_exists(source) or DirAccess.dir_exists_absolute(source):
+				return {"success": false, "error": "A removed project path cannot be confirmed absent: " + source}
+			hashes[source] = "absent"
+			continue
 		var read := _read_source(source, validate_path, MAX_TOTAL_BYTES - total_bytes)
 		if not read.get("success", false): return read
 		total_bytes += int(read["byte_count"])
@@ -205,6 +225,7 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 				queue.append(dependency)
 	if Time.get_ticks_msec() >= deadline: return {"success": false, "error": "The saved-source binding exceeds its time limit."}
 	for changed in changed_paths:
+		if changed_paths[changed].has("absent"): continue
 		if str(changed).get_extension().to_lower() in ["tscn", "gd"] and not reachable.has(changed):
 			return {"success": false, "uncovered": true, "revision": revision, "scene_path": path, "error": "Startup of %s does not establish coverage of %s. Open the saved level that instances the scene or attaches the script." % [path, changed]}
 	return {"success": true, "revision": revision, "scene_path": path, "hashes": hashes, "byte_count": total_bytes}

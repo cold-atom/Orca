@@ -10,6 +10,7 @@ const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_tra
 const EditorSceneTransaction = preload("res://addons/orca/scripts/editor_scene_transaction.gd")
 const StartupVerification = preload("res://addons/orca/scripts/startup_verification.gd")
 const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
+const FileOperation = preload("res://addons/orca/scripts/project_file_operation.gd")
 const AssetReferences = preload("res://addons/orca/scripts/asset_reference_folders.gd")
 const ConfiguredCommands = preload("res://addons/orca/scripts/configured_commands.gd")
 
@@ -55,7 +56,8 @@ const REVIEWED_MUTATION_TOOLS := {
 	"propose_project_settings_changes": true,
 	"propose_scene_changes": true,
 	"propose_sprite_texture_change": true,
-	LocalAssetImport.NAME: true
+	LocalAssetImport.NAME: true,
+	FileOperation.NAME: true
 }
 const WORK_OPERATION_TOOLS := {
 	ConfiguredCommands.NAME: true,
@@ -1357,6 +1359,15 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 		if _mode != AgentMode.BUILD:
 			result = "Error: File changes cannot be applied while Orca is in Plan mode."
 			status = "failed"
+		elif proposal.get("kind") == "project_files":
+			_committing_edit = true
+			var transaction: FileOperation = proposal["_file_transaction"]
+			result = transaction.apply(func(): return _editor_apply_authorized(change_id, origin_turn_id) and _turn_allows_project_files() and _proposals[change_id].get("_file_transaction") == transaction)
+			_committing_edit = false
+			status = _apply_status(result)
+			success = status == "applied"
+			proposal["exact_applied_state"] = success
+			proposal["file_evidence"] = transaction.evidence()
 		elif proposal.get("kind") == "local_asset":
 			if not proposal.has("asset_selection") and str(proposal.get("source_path", "")).is_empty():
 				return
@@ -1495,7 +1506,7 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 	proposal["status"] = status
 	var live: bool = proposal.get("application_strategy") == "editor_current"
 	var confirmed: bool = (live and status in ["applied_editor", "saved_editor"]) or (proposal.get("exact_applied_state", false) and status in ["applied", "applied_recovery"])
-	if confirmed and not proposal.get("no_changes", false):
+	if confirmed and proposal.get("kind") != "project_files" and not proposal.get("no_changes", false):
 		var category := "settings" if proposal.get("kind") in ["input_map", "main_scene", "project_settings"] else "scene" if proposal.get("kind") == "scene" or str(proposal.get("filepath", "")).get_extension() in ["tscn", "tres"] else "script"
 		usage_operation.emit(int(proposal.get("_origin_turn_id", _usage_turn_id)), ("auto_" if proposal.get("_auto_apply", false) else "review_") + category + "_edits")
 	if proposal.get("kind") != "local_asset" and _startup_check.record_change(proposal, status):
@@ -1507,6 +1518,9 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 		_proposals.erase(change_id)
 	_pending_change_id = ""
 	_pending_edit_resolution = {"change_id": change_id, "result": result, "success": success, "outcome": status}
+	if proposal.get("kind") == "project_files":
+		var recovery: String = proposal["_file_transaction"].recovery_location()
+		if not recovery.is_empty(): result += "\nRecovery copy (user data): " + recovery
 	edit_resolved.emit(change_id, status, result)
 	edit_decision_received.emit(_pending_edit_resolution.duplicate(true))
 
@@ -1710,7 +1724,7 @@ func record_editor_scene_save(path: String) -> void:
 
 
 func queue_editor_scene_refresh() -> void:
-	if not Engine.is_editor_hint() or _editor_refresh_queued or _committing_edit or _is_running:
+	if not Engine.is_editor_hint() or not is_inside_tree() or _editor_refresh_queued or _committing_edit or _is_running:
 		return
 	_editor_refresh_ids = _proposals.keys()
 	_editor_refresh_queued = true
@@ -1783,7 +1797,12 @@ func revert_edit(change_id: String) -> void:
 	_committing_edit = true
 	if proposal.get("_editor_transaction") is EditorSceneTransaction:
 		proposal["_editor_transaction"].record_saved_state(_editor_save_receipts.get(proposal.get("filepath", ""), {}))
-	var result: String = tools_script.revert_project_checkpoint(checkpoint, proposal["_editor_authorization"]) if proposal.get("_project_checkpoint", false) else tools_script.revert_reviewed_change(proposal)
+	var result: String
+	if proposal.get("kind") == "project_files":
+		var transaction: FileOperation = proposal["_file_transaction"]
+		result = transaction.revert(func(): return not _is_running and _mode == AgentMode.BUILD and _proposals.get(change_id, {}).get("_file_transaction") == transaction)
+	else:
+		result = tools_script.revert_project_checkpoint(checkpoint, proposal["_editor_authorization"]) if proposal.get("_project_checkpoint", false) else tools_script.revert_reviewed_change(proposal)
 	_committing_edit = false
 	proposal.erase("_editor_authorization")
 	proposal.erase("_write_authorization")
@@ -1803,6 +1822,9 @@ func revert_edit(change_id: String) -> void:
 	else:
 		proposal["status"] = status
 		_proposals[change_id] = proposal
+	if proposal.get("kind") == "project_files" and status != "reverted":
+		var recovery: String = proposal["_file_transaction"].recovery_location()
+		if not recovery.is_empty(): result += "\nRecovery copy (user data): " + recovery
 	edit_resolved.emit(change_id, status, result)
 
 func _cancel_pending_edit() -> void:
@@ -2171,6 +2193,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	elif result.is_empty() and REVIEWED_MUTATION_TOOLS.has(function_name) and batch_mode != AgentMode.BUILD:
 		result = "Error: %s is unavailable in Plan mode. Switch to Work mode to propose changes." % function_name
 		outcome = "failed"
+	elif result.is_empty() and function_name == FileOperation.NAME and (_mode != AgentMode.BUILD or not _turn_allows_project_files() or not _owns_turn(signal_turn_id) or not Engine.is_editor_hint() or _proposals.has(call_id) or call_id.is_empty()):
+		result = "Error: Project file operations require an active, supported Work turn and a fresh call ID."
+		outcome = "failed"
 	elif result.is_empty() and function_name == LocalAssetImport.NAME and (not _turn_allows_local_asset_import() or not _owns_turn(signal_turn_id) or not Engine.is_editor_hint()):
 		result = "Error: Local asset import is unavailable for this editor or request profile."
 		outcome = "failed"
@@ -2185,7 +2210,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 			_executing_tool_call = false
 			return _cancelled_tool_result(call_id, function_name, arguments)
 		var proposal: Dictionary
-		if function_name == LocalAssetImport.NAME:
+		if function_name == FileOperation.NAME:
+			proposal = FileOperation.new().prepare(call_id, arguments)
+		elif function_name == LocalAssetImport.NAME:
 			var user_index := ImageAttachments.latest_user_index(message_history)
 			var user_text := str(message_history[user_index].get("content", "")) if user_index >= 0 else ""
 			var source: String = arguments.get("source_path", "") if typeof(arguments.get("source_path", "")) == TYPE_STRING else ""
@@ -2208,7 +2235,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		else:
 			proposal["_origin_turn_id"] = signal_turn_id
 			var permission_revision := _edit_permission_revision
-			var auto_apply := function_name != LocalAssetImport.NAME and _edit_permission(proposal, batch_mode) == "allow"
+			var auto_apply := function_name not in [LocalAssetImport.NAME, FileOperation.NAME] and _edit_permission(proposal, batch_mode) == "allow"
 			var automatic_script: bool = auto_apply and ScriptChangeJournal.eligible(proposal)
 			var checkpoint := ScriptChangeJournal.prepare(proposal) if automatic_script else {}
 			proposal["_auto_apply"] = auto_apply
@@ -2654,6 +2681,7 @@ func _recommended_run_action(snapshot: Dictionary, changed_since: bool) -> Strin
 
 func _proposal_for_review(proposal: Dictionary) -> Dictionary:
 	var review_copy := proposal.duplicate(true)
+	review_copy.erase("_file_transaction")
 	if not str(proposal.get("reference_identity", "")).is_empty():
 		review_copy["source_path"] = proposal["reference_identity"]
 	review_copy["_can_auto_apply"] = ScriptChangeJournal.eligible(proposal) or ProjectChangeJournal.can_auto_apply(proposal)
@@ -3232,6 +3260,8 @@ func _get_tool_definitions() -> Array:
 	var definitions: Array = tools_script.get_tool_definitions(_mode == AgentMode.BUILD, _mode == AgentMode.PLAN and not _work_mode_requested_this_turn)
 	if _mode == AgentMode.BUILD and _turn_allows_local_asset_import():
 		definitions.append(LocalAssetImport.definition())
+	if _mode == AgentMode.BUILD and _turn_allows_project_files():
+		definitions.append(FileOperation.definition())
 	if _turn_allows_asset_references() and not _turn_asset_references.is_empty():
 		definitions.append(AssetReferences.definition())
 	if _mode == AgentMode.BUILD and _turn_allows_configured_commands() and not _turn_commands.is_empty():
@@ -3321,6 +3351,11 @@ func _turn_allows_scene_authoring() -> bool:
 	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_scene_authoring")) == TYPE_BOOL and _turn_provider_config.get("hosted_scene_authoring") == true)
 
 
+func _turn_allows_project_files() -> bool:
+	return _turn_allows_tools() and (_turn_provider_config.get("provider") != "orca_cloud" or (
+		typeof(_turn_provider_config.get("hosted_project_files")) == TYPE_BOOL and _turn_provider_config.get("hosted_project_files") == true))
+
+
 func _turn_allows_local_asset_import() -> bool:
 	return _turn_allows_tools() and (_turn_provider_config.get("provider") != "orca_cloud" or (
 		typeof(_turn_provider_config.get("hosted_local_asset_import")) == TYPE_BOOL and _turn_provider_config.get("hosted_local_asset_import") == true))
@@ -3394,6 +3429,8 @@ func _get_system_prompt() -> String:
 	if _mode == AgentMode.PLAN:
 		return shared + " You are in Plan mode. Explore and analyze the project using read-only tools, identify relevant files, ask focused questions when needed, and produce a concrete implementation plan. You may update Orca's session checklist, but you must not create, edit, delete, apply changes, or start/stop game processes. If and only if the user asked you to implement, modify, run, or otherwise perform work that requires Work mode, use request_work_mode once with a concise reason. Wait for the user's decision. If they decline, remain in Plan mode and finish with a useful plan; do not ask again in that turn. Do not request Work mode for analysis-only or planning requests."
 	shared += " You are in Work mode."
+	if _turn_allows_project_files():
+		shared += " Use propose_file_operation alone for project folders, moves, renames, duplicates and deletion. Inspect first. Every operation needs explicit review. Never simulate moves or deletion with patches. Report blocked references and dynamic path limits."
 	if _turn_allows_configured_commands() and not _turn_commands.is_empty():
 		shared += " Use run_configured_command alone for a relevant user-configured build, test or conversion. Only the exact saved ID is accepted. Wait for user review and report the actual exit status; output is local."
 	if _turn_allows_local_asset_import():

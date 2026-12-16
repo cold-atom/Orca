@@ -62,8 +62,11 @@ func _run() -> void:
 	view.fixture_storage = storage
 	root.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	view.grow_horizontal = Control.GROW_DIRECTION_END
+	view.grow_vertical = Control.GROW_DIRECTION_END
 	view.size = Metrics.scaled_vector(Vector2(300, 850))
 	view.size.y = minf(view.size.y, root.size.y - Metrics.scaled(10))
+	view.position = Vector2.ZERO
 	await _settle()
 	var client := Component.Client.new()
 	view.agent_controller.set_api_client_for_testing(client)
@@ -485,6 +488,7 @@ func _mouse_button(point: Vector2, pressed: bool, double_click: bool = false) ->
 
 func _click_chip() -> void:
 	var point := _permission_control().get_global_rect().get_center()
+	check(root.get_visible_rect().has_point(point), "permission control inside viewport: " + str(point))
 	await _mouse_motion(point)
 	_mouse_button(point, true)
 	_mouse_button(point, false)

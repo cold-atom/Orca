@@ -11,6 +11,7 @@ const MainSceneChangeCard = preload("res://addons/orca/scripts/main_scene_change
 const ProjectSettingsChangeCard = preload("res://addons/orca/scripts/project_settings_change_card.gd")
 const SceneChangeCard = preload("res://addons/orca/scripts/scene_change_card.gd")
 const LocalAssetImportCard = preload("res://addons/orca/scripts/local_asset_import_card.gd")
+const ProjectFileCard = preload("res://addons/orca/scripts/project_file_card.gd")
 const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
 const ConfiguredCommandCard = preload("res://addons/orca/scripts/configured_command_card.gd")
 const AgentController = preload("res://addons/orca/scripts/agent_controller.gd")
@@ -1534,6 +1535,8 @@ func _on_edit_proposed(proposal: Dictionary, origin_turn_id: int = -1) -> void:
 			card = SceneChangeCard.new()
 		"local_asset":
 			card = LocalAssetImportCard.new()
+		"project_files":
+			card = ProjectFileCard.new()
 		_:
 			card = ChangeCard.new()
 	chat_feed.add_child(card)
@@ -1566,6 +1569,7 @@ func _on_edit_proposed(proposal: Dictionary, origin_turn_id: int = -1) -> void:
 
 
 func _proposal_summary(proposal: Dictionary) -> String:
+	if proposal.get("kind") == "project_files": return str(proposal.summary).left(512)
 	if proposal.get("kind") == "local_asset":
 		return ("Import local asset: " + str(proposal.get("filepath", ""))).left(512)
 	if proposal.get("kind", "file_patch") == "scene":
@@ -2830,8 +2834,8 @@ func _update_change_event(change_id: String, status: String, message: String = "
 		var event = events[index]
 		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and (str(event.get("id", "")) == change_id or str(event.get("checkpoint_id", "")) == change_id):
 			event["status"] = status
-			if event.get("kind") == "local_asset" or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
-				event["resolution_message"] = _persisted_recovery_message(message)
+			if event.get("kind") in ["local_asset", "project_files"] or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
+				event["resolution_message"] = _persisted_recovery_message(message, 1536 if event.get("kind") == "project_files" else 512)
 			else:
 				event.erase("resolution_message")
 			events[index] = event
@@ -2839,10 +2843,10 @@ func _update_change_event(change_id: String, status: String, message: String = "
 	_session["events"] = events
 
 
-func _persisted_recovery_message(message: String) -> String:
+func _persisted_recovery_message(message: String, limit: int = 512) -> String:
 	var project_root := ProjectSettings.globalize_path("res://")
 	var sanitized := message.replace(project_root, "res://") if not project_root.is_empty() else message
-	return sanitized.replace("\r", " ").replace("\n", " ").replace("\t", " ").left(512)
+	return sanitized.replace("\r", " ").replace("\n", " ").replace("\t", " ").left(limit)
 
 
 func _update_staged_change_event(proposal: Dictionary) -> void:
@@ -2946,6 +2950,9 @@ func _render_session_event(event: Dictionary) -> void:
 			var filepath := str(event.get("filepath", ""))
 			var status := str(event.get("status", "unknown"))
 			var resolution_message := str(event.get("resolution_message", ""))
+			if event.get("kind") == "project_files":
+				_add_message("Project files", str(event.get("summary", filepath)) + "\n" + (resolution_message if not resolution_message.is_empty() else status), Color(0.62, 0.78, 0.68), "status")
+				return
 			if event.get("kind") == "local_asset":
 				_add_message("Import local asset", resolution_message if not resolution_message.is_empty() else filepath, Color(0.62, 0.78, 0.68), "status")
 				return

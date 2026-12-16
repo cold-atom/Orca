@@ -3015,6 +3015,24 @@ msgstr "正在停止命令…"
 msgid "Earlier output was truncated."
 msgstr "输出的较早部分已截断。"
 
+msgid "Project files"
+msgstr "项目文件"
+
+msgid "Create folder"
+msgstr "新建文件夹"
+
+msgid "Move or rename"
+msgstr "移动或重命名"
+
+msgid "Duplicate file"
+msgstr "创建文件副本"
+
+msgid "Delete with recovery"
+msgstr "备份后删除"
+
+msgid "Check dynamic paths manually. Revert is available in this session."
+msgstr "请手动检查动态路径。可在当前会话中还原更改。"
+
 msgid "Run configured command"
 msgstr "运行已配置的命令"
 

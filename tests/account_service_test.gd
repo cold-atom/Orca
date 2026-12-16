@@ -155,6 +155,7 @@ func _run() -> void:
 	check(old_names.has("read_file") and not old_names.has("find_project_symbols") and not old_names.has("find_symbol_references"), "legacy Cloud catalogs must retain existing tools without sending unsupported new schemas")
 	check(not old_names.has("inspect_animation"), "legacy Cloud catalogs omit animation inspection")
 	check(not old_names.has("import_local_asset"), "legacy Cloud catalogs omit local asset import")
+	check(not old_names.has("propose_file_operation"), "legacy Cloud catalogs omit project file operations")
 	controller._turn_asset_references = {"fixture": {"path": "private fixture"}}
 	controller._turn_commands = {"test-project": {"executable": "private fixture"}}
 	check(not controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "legacy Cloud catalogs omit new reference vocabulary even with local approvals")
@@ -162,10 +163,14 @@ func _run() -> void:
 	service.models[0]["local_asset_import"] = true
 	service.models[0]["asset_references"] = true
 	service.models[0]["configured_commands"] = true
+	service.models[0]["project_files"] = true
 	controller._turn_provider_config = service.profile_config("model-fixture")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "import_local_asset"), "authenticated asset vocabulary enables the Work schema")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "strict authenticated reference vocabulary enables approved-folder search")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "run_configured_command" and not JSON.stringify(tool).contains("private fixture")), "strict Cloud command flag exposes the alias schema only")
+	check(controller._get_tool_definitions().any(func(tool): return tool.function.name == "propose_file_operation"), "authenticated project file capability enables Work proposals")
+	service.models[0]["project_files"] = "true"
+	check(controller._turn_allows_project_files() and not service.profile_config("model-fixture")["hosted_project_files"], "file operations require a strict turn-fixed flag")
 	service.models[0]["local_asset_import"] = "true"
 	service.models[0]["asset_references"] = "true"
 	service.models[0]["configured_commands"] = "true"

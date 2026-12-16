@@ -1,12 +1,64 @@
 # Orca Development Guide
 
-Last updated: 2026-12-16
+Last updated: 2026-12-17
 
 ## Purpose
 
 This document is the living technical source of truth for Orca. It records what the plugin currently does, how its systems fit together, which safety contracts must be preserved, how work is verified, and what remains to be built.
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
+
+## Godot 4.8 compatibility and reviewed project files (unreleased)
+
+Use **4.7.2** for development, the host project and packaging. One addon also
+targets **4.8**. The Linux CI matrix imports, initializes and tests both in
+independent checkouts. Keep the host in 4.7 format. The expanded Blender viewer
+uses `show()` on a headless display with no valid screen rectangle; graphical
+editors retain their centered window.
+
+`propose_file_operation(operation, path, destination?)` is a singleton Work
+tool. `create_folder` builds missing parents. `move` and same-parent `rename`
+accept files or trees; `duplicate` accepts one file; `delete` lists every
+affected entry and requires an explicit Delete decision. Use canonical `res://`
+paths and an existing destination parent. There is no merge or overwrite.
+Project Auto apply never covers these calls. Cloud requires the authenticated,
+turn-fixed boolean `project_files` plus managed tool readiness, including for
+direct calls. Deploy the companion API/catalog before expecting Cloud exposure.
+
+`project_file_operation.gd` owns exact before/after bytes, missing-path and
+folder assertions, companion `.uid`/`.import` data and approved reference
+changes. `project_file_card.gd` receives a display copy only. The controller
+retains live authority and checks turn/project and Work state during commit.
+Guard open/cached resources, dirty scenes/scripts, editor scan/import activity,
+links, protected paths and collisions. Only byte-identical closed GDScripts
+cached by the graphical editor may follow a move. No addon, hidden tree, case-only rename,
+extension change or direct sidecar operation. Supported source files include
+non-tool GDScript, text scenes/resources, shaders and common text/data files;
+imported assets include up to four standard Godot textures, audio files or fonts. Moves preserve
+identity; duplicates mint distinct UIDs. Bind path-derived import cache names,
+update reviewed UID mappings and request an editor scan. A disk receipt is not
+proof of successful reimport or runtime behavior.
+
+`project_file_references.gd` scans saved text without loading resource owners.
+Only exact absolute `ext_resource` path fields in `.tscn`/`.tres` are rewritten.
+Detected unsupported literal references, conflicting UIDs, binary `.scn`/`.res`
+owners, referenced deletions or incomplete scans block the operation. This is
+lexical coverage; hidden content, arbitrary formats and dynamic paths are not
+covered. Bounds: 512 characters/path, 20 components, 64 affected paths including
+both ends and companions, 16 MiB per state; reference scan 2,048 entries, 2 MiB
+per text, 16 MiB total and 64 edits. The synchronous planning/commit work has a
+1.2 s cooperative deadline per phase, excluding recovery and individual engine IO.
+
+Before removal or replacement, verify project-relative originals under
+`OS.get_data_dir()/Orca/file-recovery/<project digest>/<random id>/`. These
+manual recovery copies remain until removed by the user. Publish verified
+temporary files, remove original files then empty directories, and roll back
+completed steps in reverse only while outputs match. Multi-path writes are not
+crash-atomic. Revert checks current bytes, recovery hashes, folder contents and
+new dependents. History stores bounded display receipts, never bytes, callable
+authority or replay. Startup verification for runtime changes binds both new
+hashes and expected absences. Test both versions with `project_files_editor_test`,
+`editor_unsaved_state_test`, `startup_verification_test` and `account_service_test`.
 
 ## Reviewed configured commands (unreleased)
 
@@ -3110,6 +3162,17 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-17 — Dual-engine support and project file review (unreleased)
+
+- Added Linux 4.7.2/4.8 coverage for one addon, preserving the 4.7 host and
+  package minimum. Kept mouse tests inside the viewport on both versions.
+- Exercised nested creation, duplicate identities, folder moves with reference
+  rewrites, imported texture relocation, deletion and guarded Revert in both
+  Linux editors, including X11. Covered stale state, Plan, rejection, Stop,
+  rollback, dirty buffers and startup source/absence binding.
+- 50 companion Cloud catalog/contract tests passed with disposable PostgreSQL.
+  Production rollout and Windows/macOS editor acceptance remain pending.
 
 ### 2026-12-16 — Reviewed configured commands (unreleased)
 

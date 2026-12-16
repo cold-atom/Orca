@@ -95,6 +95,7 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_local_asset_import": typeof(record.get("local_asset_import")) == TYPE_BOOL and record.get("local_asset_import") == true,
 		"hosted_asset_references": typeof(record.get("asset_references")) == TYPE_BOOL and record.get("asset_references") == true,
 		"hosted_configured_commands": typeof(record.get("configured_commands")) == TYPE_BOOL and record.get("configured_commands") == true,
+		"hosted_project_files": typeof(record.get("project_files")) == TYPE_BOOL and record.get("project_files") == true,
 		"hosted_mcp_inspection": typeof(record.get("mcp_inspection")) == TYPE_BOOL and record.get("mcp_inspection") == true,
 		"hosted_blender_workspaces": typeof(record.get("blender_workspaces")) == TYPE_BOOL and record.get("blender_workspaces") == true,
 		"hosted_blender_sessions": typeof(record.get("blender_sessions")) == TYPE_BOOL and record.get("blender_sessions") == true,

@@ -11,7 +11,7 @@ Inspect your project, understand editor context, propose Godot-aware changes, an
 <p>
   <a href="https://github.com/cold-atom/Orca/releases/latest"><img src="https://img.shields.io/github/v/release/cold-atom/Orca?style=for-the-badge&label=Latest&color=111111&labelColor=000000" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/Open%20Source-MIT-111111?style=for-the-badge&labelColor=000000" alt="Open source under the MIT License"></a>
-  <img src="https://img.shields.io/badge/Godot-4.7.2-111111?style=for-the-badge&labelColor=000000" alt="Godot 4.7.2">
+  <img src="https://img.shields.io/badge/Godot-4.7.2%20%2F%204.8-111111?style=for-the-badge&labelColor=000000" alt="Godot 4.7.2 / 4.8">
 </p>
 
 <a href="https://github.com/cold-atom/Orca/releases"><b>Download</b></a> &nbsp;|&nbsp;
@@ -53,6 +53,7 @@ Orca runs as a Godot `EditorPlugin` inside the editor. It can inspect the active
 
 - **Plan mode** is read-only. **Work mode** defaults to reviewed changes with Apply and Reject decisions.
 - Proposals are validated and checked for stale or unsaved files before application. Applied changes can be reverted when the current project state still matches.
+- In the development build, ask Work to create folders, move or rename files and folders, duplicate files, or delete with a recovery copy. [Project file operations](addons/orca/README.md#project-files-development-build) always require review.
 - Optional project Auto apply covers supported Godot script, scene and configuration edits under an explicit exact-project grant, with durable checkpoints and guarded Undo/Revert.
 - Run a saved scene in a bounded Orca-owned process and inspect captured diagnostics without handing Orca arbitrary commands or process IDs.
 
@@ -77,7 +78,7 @@ Watch Orca explore a Godot project, propose changes, and help validate the resul
 
 1. Download the latest Orca archive from [GitHub Releases](https://github.com/cold-atom/Orca/releases/latest).
 2. Extract its `addons/orca/` directory into your Godot project's `addons/` directory.
-3. Open the project in **Godot 4.7.2** and enable **Orca** in **Project > Project Settings > Plugins**.
+3. Open the project in **Godot 4.7.2 or 4.8** and enable **Orca** in **Project > Project Settings > Plugins**.
 4. Open the Orca dock, connect an Orca Cloud account or configure a provider, then send a prompt.
 
 For provider setup and detailed workflows, see the [add-on guide](addons/orca/README.md).
@@ -145,7 +146,7 @@ remain for 12 months. See [exact fields, controls and retention](docs/ANALYTICS.
 
 ## Compatibility And Scope
 
-Orca currently targets **Godot 4.7.2**. Provider support and model quality vary; synthetic compatibility checks confirm a narrow protocol exchange, not general task quality. Runtime verification is bounded and cannot prove visual or gameplay correctness.
+Orca targets **Godot 4.7.2 and 4.8** with a single addon. Provider support and model quality vary; synthetic compatibility checks confirm a narrow protocol exchange, not general task quality. Runtime verification is bounded and cannot prove visual or gameplay correctness.
 
 ## Contributing
 

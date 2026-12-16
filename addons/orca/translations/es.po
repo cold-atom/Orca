@@ -3015,6 +3015,24 @@ msgstr "Deteniendo comando…"
 msgid "Earlier output was truncated."
 msgstr "Se truncó el inicio de la salida."
 
+msgid "Project files"
+msgstr "Archivos del proyecto"
+
+msgid "Create folder"
+msgstr "Crear carpeta"
+
+msgid "Move or rename"
+msgstr "Mover o renombrar"
+
+msgid "Duplicate file"
+msgstr "Duplicar archivo"
+
+msgid "Delete with recovery"
+msgstr "Eliminar con copia de recuperación"
+
+msgid "Check dynamic paths manually. Revert is available in this session."
+msgstr "Comprueba las rutas dinámicas manualmente. Puedes revertir el cambio en esta sesión."
+
 msgid "Run configured command"
 msgstr "Ejecutar comando configurado"
 

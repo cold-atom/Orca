@@ -116,6 +116,15 @@ func _test_comment_only_changes() -> void:
 
 func _test_binding() -> void:
 	var state := Verification.new()
+	var removed := directory.path_join("old.gd")
+	var files := {removed: "", script_path: SOURCE.sha256_text(), scene_path: FileAccess.get_sha256(scene_path)}
+	_expect(state.record_change({"kind": "project_files", "file_evidence": files}, "applied"), "file moves trigger a startup check")
+	var moved := state.capture(scene_path, Tools._validate_path)
+	_expect(moved.get("success", false) and moved.hashes.get(removed) == "absent", "bind both the absent source and moved file")
+	_write(removed, SOURCE)
+	_expect(not state.is_fresh(moved, Tools._validate_path), "recreating a removed source invalidates startup evidence")
+	DirAccess.remove_absolute(removed)
+	state.reset()
 	_expect(not state.record_change({"filepath": "res://README.md", "new_content": "docs"}, "applied"), "documentation must not require execution")
 	_expect(not state.record_change(_proposal(), "rejected"), "rejection must not require execution")
 	state.record_change(_proposal(), "applied")

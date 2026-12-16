@@ -2,11 +2,11 @@
 
 Orca is a safety-first AI development assistant integrated into the Godot editor.
 
-This addon targets **1.12.0 — Mistral, Z.ai & Workflow Reliability** for Godot
+This addon targets **Godot 4.7.2 and 4.8**. Orca **1.12.0 — Mistral, Z.ai & Workflow Reliability** shipped for Godot
 4.7.2. See the [1.12.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1120)
 for provider, Work and conversation improvements.
 
-**1.11.0 — Scene Editing & Cloud Reliability** is the latest published release
+**1.11.0 — Scene Editing & Cloud Reliability** was released
 for Godot 4.7.2. It adds expanded project Auto apply, linked scene placement and
 removal, final startup checks, full-context Cloud support and off-by-default usage
 sharing. Matching hosted capabilities require the Cloud deployment and a catalog
@@ -53,7 +53,7 @@ for the earlier full feature list.
 ## Install
 
 1. Copy `addons/orca/` into your Godot project's `addons/` directory.
-2. Open the project in Godot 4.7.2.
+2. Open the project in Godot 4.7.2 or 4.8.
 3. Enable **Orca** in **Project > Project Settings > Plugins**.
 4. Open the Orca dock and connect an account or provider.
 
@@ -144,6 +144,26 @@ reminder counters are never uploaded or backfilled. See
 - Provider failures after complete tool rounds are collapsed into sanitized recovery checkpoints, allowing the conversation to continue without replaying prior actions.
 
 Review recorded changes and use source control. Orca does not replace code review, backups, or project testing.
+
+## Project files (development build)
+
+In Work, try “Create `res://actors/enemies`” or “Move `res://slime.tscn` to
+`res://actors/enemies/slime.tscn`.” You can also rename files and folders,
+duplicate a single file, or delete a file or folder. Save your work and close
+affected tabs first. Each operation has its own review, even with Auto apply.
+Check the paths and reference changes before choosing **Apply** or **Delete**.
+
+Moves keep Godot UIDs and update supported `ext_resource` paths in saved
+`.tscn` and `.tres` files. Copies get separate identities. Orca blocks known
+unsupported links and referenced deletions. Check paths built at runtime
+yourself. Large trees, binary scenes/resources, plugins and hidden files are
+outside this workflow. Cloud requires an updated model catalog.
+
+Use **Revert** in the same Work session while the affected files still match.
+For manual recovery, the change receipt gives the subfolder under your OS user
+data directory (`~/.local/share` by default on Linux, `%APPDATA%` on Windows,
+`~/Library/Application Support` on macOS). Copies retain project-relative
+paths. After checking your project, you can remove unneeded copies yourself.
 
 ## Project Auto Apply & Recovery (unreleased)
 

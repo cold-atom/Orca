@@ -242,7 +242,9 @@ func _open_expanded() -> void:
 	_expanded.close_requested.connect(_expanded.queue_free)
 	_expanded.window_input.connect(func(event: InputEvent):
 		if event is InputEventKey and event.pressed and event.keycode == KEY_ESCAPE: _expanded.queue_free())
-	_expanded.popup_centered()
+	# A headless display has no screen rectangle for native popup placement.
+	if DisplayServer.get_name() == "headless": _expanded.show()
+	else: _expanded.popup_centered()
 
 func _exit_tree() -> void:
 	if is_instance_valid(_expanded): _expanded.queue_free()

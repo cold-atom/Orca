@@ -23,6 +23,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
     "configured_command_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/configured_command_fixture.py"],
+    "project_files_editor_test.gd": ["startup_verification_editor_test.gd"],
     "local_asset_import_editor_test.gd": ["startup_verification_editor_test.gd"],
     "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -427,6 +428,7 @@ def main() -> int:
             command += ["--", "--ui-only"]
         marker = {
             "configured_command_editor_test.gd": "configured_command_editor_test: PASS",
+            "project_files_editor_test.gd": "project_files_editor_test: PASS",
             "local_asset_import_editor_test.gd": "local_asset_import_editor_test: PASS",
             "platformer_exit_editor_test.gd": "platformer_exit_editor_test: PASS",
             "cloud_context_editor_test.gd": "cloud_context_editor_test: 0 failures",

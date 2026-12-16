@@ -3015,6 +3015,24 @@ msgstr "コマンドを停止中…"
 msgid "Earlier output was truncated."
 msgstr "出力の先頭部分は省略されました。"
 
+msgid "Project files"
+msgstr "プロジェクトファイル"
+
+msgid "Create folder"
+msgstr "フォルダーを作成"
+
+msgid "Move or rename"
+msgstr "移動または名前変更"
+
+msgid "Duplicate file"
+msgstr "ファイルを複製"
+
+msgid "Delete with recovery"
+msgstr "復元用コピーを保存して削除"
+
+msgid "Check dynamic paths manually. Revert is available in this session."
+msgstr "動的パスは手動で確認してください。このセッション内で元に戻せます。"
+
 msgid "Run configured command"
 msgstr "設定済みコマンドを実行"
 

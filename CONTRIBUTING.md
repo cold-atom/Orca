@@ -12,7 +12,7 @@ Do not weaken them to simplify a feature.
 
 ## Development Setup
 
-- Use Godot 4.7.2.
+- Develop against Godot 4.7.2. Test the same addon with 4.8 in a separate copy; keep the development host in the 4.7 format.
 - Open this directory as a Godot project.
 - Enable the local Orca plugin through **Project Settings > Plugins** when testing in the editor.
 - Set `GODOT_BIN` to the Godot 4.7.2 executable for headless tests.

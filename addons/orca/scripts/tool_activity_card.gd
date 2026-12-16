@@ -266,6 +266,8 @@ func _display_name(tool_name: String) -> String:
 			return "Prepare file patch"
 		"import_local_asset":
 			return "Import local asset"
+		"propose_file_operation":
+			return "Project files"
 		"find_reference_assets":
 			return "Find reference assets"
 		"run_configured_command":
@@ -285,6 +287,7 @@ func _display_name(tool_name: String) -> String:
 
 
 func _target_from_arguments(arguments: Dictionary) -> String:
+	if _tool_name == "propose_file_operation": return str(arguments.get("path", "")).left(512)
 	if _tool_name == "blender_workspace": return str(arguments.get("operation", ""))
 	if _tool_name == "import_local_asset": return str(arguments.get("destination", ""))
 	if _tool_name == "find_reference_assets": return str(arguments.get("reference", ""))

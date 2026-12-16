@@ -134,6 +134,7 @@ func click_action(button: Button) -> void:
 	var caption: Label = button.get_parent().get_node("CaptionMargin/Caption")
 	var point := caption.get_global_rect().get_center()
 	check(view._support_overlay_scroll.get_global_rect().has_point(point), "action caption is in the visible viewport before clicking")
+	check(root.get_visible_rect().has_point(point), "support control inside viewport: " + str(point))
 	root.warp_mouse(point)
 	await process_frame
 	var motion := InputEventMouseMotion.new()
@@ -170,7 +171,10 @@ func run() -> void:
 	view.set_script(FixtureChat)
 	root.add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	view.grow_horizontal = Control.GROW_DIRECTION_END
+	view.grow_vertical = Control.GROW_DIRECTION_END
 	view.size = Metrics.scaled_vector(Vector2(300, 850))
+	view.position = Vector2.ZERO
 	await settle()
 	view.get_node("SupportIdleTimer").stop()
 	client = Client.new()

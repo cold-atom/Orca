@@ -49,7 +49,7 @@ func _run() -> void:
 	var logo := view.find_child("AboutLogo", true, false) as TextureRect
 	var support_description := view.find_child("SupportReportDescription", true, false) as Label
 	var copy_report := view.find_child("CopySupportReport", true, false) as Button
-	_expect(compatibility != null and compatibility.text == "Godot 4.7.2", "the About page should state supported Godot compatibility")
+	_expect(compatibility != null and compatibility.text == "Godot 4.7.2 / 4.8", "the About page should state supported Godot compatibility")
 	_expect(license != null and license.text.contains("MIT License"), "the About page should state the plugin license")
 	_expect(logo != null and logo.texture != null, "the About page should display the Orca mark")
 	_expect(support_description != null and support_description.text.contains("strict-allowlist") and support_description.text.contains("excludes credentials"), "the About page should disclose the diagnostic report's privacy boundary")

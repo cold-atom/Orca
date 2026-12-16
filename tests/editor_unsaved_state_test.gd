@@ -5,6 +5,7 @@ const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const GameProcessService = preload("res://addons/orca/scripts/game_process_service.gd")
 const SceneProposal = preload("res://addons/orca/scripts/scene_proposal.gd")
 const Tools = preload("res://addons/orca/scripts/tools.gd")
+const FileOperation = preload("res://addons/orca/scripts/project_file_operation.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 
 const WAIT_TIMEOUT_MS := 5000
@@ -47,6 +48,9 @@ func _run() -> void:
 
 
 func _test_dirty_script() -> void:
+	var operation := FileOperation.new()
+	var target := "res://new_folder_" + str(Time.get_ticks_usec())
+	_expect(operation.prepare("test", {"operation": "create_folder", "path": target}).get("success", false), "clean file operation ready for review")
 	var original := _read(_script_path)
 	var proposal := Tools.prepare_file_patch("dirty-script", _script_path, original.sha256_text(), [{"start_line": 4, "end_line": 4, "replacement": "\tprint(\"applied\")"}])
 	_expect(proposal.get("success", false), "a clean script proposal should be prepared before the editor buffer becomes dirty")
@@ -67,6 +71,7 @@ func _test_dirty_script() -> void:
 	code_edit.text = unsaved_source
 	var dirty := await _wait_until(func(): return _script_path in EditorInterface.get_script_editor().get_unsaved_files())
 	_expect(dirty, "editing the CodeEdit should mark the script as unsaved")
+	_expect(operation.apply(func(): return true).contains("unsaved") and not DirAccess.dir_exists_absolute(target), "pending file operation stops when a buffer becomes dirty")
 	_expect(EditorContext.has_unsaved_file(_script_path), "EditorContext should detect the dirty script")
 	var captured := EditorContext.capture()
 	_expect(_script_path in captured.get("unsaved_scripts", []), "captured editor context should include the dirty script")

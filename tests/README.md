@@ -7,6 +7,15 @@ fixtures. The permanent runner supplies this isolation and startup suppression.
 
 ## Normal-editor fixture runner
 
+### Project files and engine compatibility
+
+Run `python3 tests/run_editor_test.py project_files_editor_test.gd` once per
+`GODOT_BIN` (4.7.2 and 4.8). The fixture uses a disposable project and user
+data for real import/UID resolution, review, rollback, deletion and recovery.
+`editor_unsaved_state_test.gd` exercises a dirty editor at Apply. Run the
+broader workflow in a separate clean checkout per version: opening the
+development host itself in 4.8 can migrate its project and import settings.
+
 ### Configured commands (unreleased)
 
 ```bash
@@ -1006,7 +1015,7 @@ is used. Production availability requires backend API rollout and catalog refres
 Real model usefulness, light themes, native clicks in other platform editors and
 broader project-size evidence remain manual acceptance.
 
-GitHub Actions runs all commands below on Godot 4.7.2 through `.github/workflows/tests.yml`.
+GitHub Actions runs the Linux plugin suite on Godot 4.7.2 and 4.8 in independent checkouts through `.github/workflows/tests.yml`. Keep separate project copies and editor profiles when testing both locally. Native helper and release packaging jobs use the 4.7.2 baseline.
 
 Run parser, response-contract, terminal-ownership, and lifecycle-ID checks:
 
