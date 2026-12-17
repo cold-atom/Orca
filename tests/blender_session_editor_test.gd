@@ -151,13 +151,14 @@ func _run() -> void:
 		return
 	await _exercise_live_auto_apply(session, host)
 	var active: Dictionary = service.snapshot()
-	controller.send_user_message("Cancel a reviewed live edit")
+	var dispatch_serial: int = service._clients[config["id"]]._serial
+	controller.send_user_message("Cancel a live inspection before dispatch")
 	var cancel_call := _tool({"operation": "inspect"})
+	controller.mcp_read_requested.connect(func(_turn_id, _review): controller.cancel_current_request(), CONNECT_ONE_SHOT)
 	client.complete({"role": "assistant", "content": "", "tool_calls": [cancel_call]})
-	for frame in 3: await process_frame
-	controller.cancel_current_request()
 	_check(await _wait(func(): return not controller.is_busy()), "Stop settles pending review")
-	_check(_receipts(cancel_call["id"]).size() == 1, "Stop retains exactly one matching tool result")
+	_check(service._clients[config["id"]]._serial == dispatch_serial, "Stop before dispatch sends no live operation")
+	_check(str(controller.message_history.back().get("content", "")).count("- blender_session: cancelled") == 1, "Stop checkpoints the cancelled live review once")
 	_check(not controller.live_auto_apply_enabled(config["id"]), "Stop revokes live automation")
 	_check(service.prepare_live_operation(active, {"server_id": config["id"], "operation": "inspect", "code": "evil"}).get("success", false) == false, "direct runtime rejects Python fields")
 	controller._turn_provider_config = {"provider": "orca_cloud", "hosted_blender_workspaces": true, "hosted_mcp_inspection": true}

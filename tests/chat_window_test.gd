@@ -343,14 +343,14 @@ func _test_response_footer(view) -> void:
 	view._on_turn_workflow_state_changed(93, "thinking", {"attribution": {"model": "model-C", "mode": 1}})
 	view._on_turn_message_stream_started(93)
 	view._on_turn_message_stream_delta(93, "Stopped portion")
-	view._on_turn_request_cancelled(93)
+	view._on_turn_request_cancelled(93, AgentController.CancellationRecovery.NOT_NEEDED)
 	_expect(view._session["events"][-2].get("completion") == "cancelled" and view._session["events"][-2].get("attribution") == {"model": "model-C", "mode": 1}, "Stop must preserve attribution on visible partial text only")
 	view._on_turn_request_state_changed(94, true)
 	view._on_turn_workflow_state_changed(94, "thinking", {"attribution": {"model": "model-D", "mode": 0}})
 	view._on_turn_message_received(93, "assistant", "Stale", {"model": "wrong-model", "mode": 1})
 	_expect(view._response_attribution == {"model": "model-D", "mode": 0}, "stale terminal metadata must not overwrite a newer turn")
 	view._on_turn_message_stream_started(94)
-	view._on_turn_request_cancelled(94)
+	view._on_turn_request_cancelled(94, AgentController.CancellationRecovery.NOT_NEEDED)
 	view._clear_chat_feed()
 	await process_frame
 	for event in events.slice(0, 2):
@@ -432,7 +432,7 @@ func _test_active_composer_lifecycle(view) -> void:
 	view._session = {"events": [], "clean": false, "resumable": true}
 	view._active_turn_id = 33
 	view._set_request_active(true)
-	view._on_turn_request_cancelled(33)
+	view._on_turn_request_cancelled(33, AgentController.CancellationRecovery.NOT_NEEDED)
 	_expect(view.prompt_input.text == "Draft while Orca works" and not view._request_active and not view.send_button.disabled, "matching cancellation should preserve the active-turn draft and restore Send")
 	view.agent_controller = real_agent
 
@@ -455,7 +455,7 @@ func _test_turn_event_ownership(view) -> void:
 	view._on_turn_request_state_changed(21, false)
 	view._on_turn_message_received(21, "assistant", "stale completion")
 	view._on_turn_error_occurred(21, "stale error")
-	view._on_turn_request_cancelled(21)
+	view._on_turn_request_cancelled(21, AgentController.CancellationRecovery.UNSAFE)
 	_expect(view._active_turn_id == 22 and view._request_active, "stale terminal and state events must not release the active newer turn")
 	_expect(view._stream_content.is_empty() and view.chat_feed.get_child_count() == child_count, "stale stream, tool, edit, and terminal events must not mutate cards")
 	_expect(view._session.get("events", []).is_empty() and not view._session.get("clean", false), "stale events must not mutate persisted session state")
@@ -464,9 +464,9 @@ func _test_turn_event_ownership(view) -> void:
 	view._on_turn_request_state_changed(22, false)
 	view._on_turn_request_state_changed(23, true)
 	view._on_turn_message_received(22, "assistant", "old terminal after reentry")
-	view._on_turn_request_cancelled(22)
+	view._on_turn_request_cancelled(22, AgentController.CancellationRecovery.UNSAFE)
 	_expect(view._active_turn_id == 23 and view._request_active, "old terminal UI events must not clear reentrant new-turn ownership")
-	view._on_turn_request_cancelled(23)
+	view._on_turn_request_cancelled(23, AgentController.CancellationRecovery.NOT_NEEDED)
 	_expect(view._active_turn_id == 0 and not view._request_active, "the matching cancellation should release the active UI turn")
 
 
@@ -501,7 +501,7 @@ func _test_work_mode_request_ui(view) -> void:
 	view._on_tool_execution_started("mode_cancel_ui", AgentController.WORK_MODE_REQUEST_TOOL, {"reason": "private"})
 	view._on_turn_work_mode_requested(45, {"call_id": "mode_cancel_ui", "reason": "Work is needed."})
 	view._on_turn_tool_execution_completed(45, "mode_cancel_ui", AgentController.WORK_MODE_REQUEST_TOOL, {"success": false, "content": "The Work mode request was cancelled.", "outcome": "cancelled", "data": {}}, 3)
-	view._on_turn_request_cancelled(45)
+	view._on_turn_request_cancelled(45, AgentController.CancellationRecovery.NOT_NEEDED)
 	_expect(view._session_resumable and view.prompt_input.editable, "stopping a side-effect-free mode decision should leave the Plan conversation usable")
 	view._active_turn_id = 0
 	view._set_request_active(false)
@@ -584,12 +584,14 @@ func _test_restoration_completion_rules(view) -> void:
 
 func _test_interrupted_turn_resumability(view) -> void:
 	view._session = {"resumable": false}
-	view._set_interrupted_turn_resumability(true)
+	view._active_turn_id = 51
+	view._on_turn_request_cancelled(51, AgentController.CancellationRecovery.CHECKPOINTED)
 	_expect(view._session_resumable and not view._session_resume_tainted, "a validated recovery checkpoint should keep the conversation resumable")
 	_expect(view.prompt_input.editable and view.prompt_input.placeholder_text.contains("recovery checkpoint"), "recoverable interruption should keep the composer available with recovery guidance")
-	view._set_interrupted_turn_resumability(false)
+	view._active_turn_id = 52
+	view._on_turn_request_cancelled(52, AgentController.CancellationRecovery.UNSAFE)
 	_expect(not view._session_resumable and view._session_resume_tainted, "an unsafe interrupted tool turn should remain tainted")
-	_expect(not view.prompt_input.editable and view.prompt_input.placeholder_text.contains("Start a new chat"), "unsafe interruption should keep the composer locked")
+	_expect(not view.prompt_input.editable and view.send_button.disabled and view.mode_button.disabled and view.prompt_input.placeholder_text.contains("Start a new chat"), "unsafe interruption should keep the composer and mode locked")
 
 
 func _test_live_tool_grouping(view) -> void:

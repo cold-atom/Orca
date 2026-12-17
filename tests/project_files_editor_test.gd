@@ -57,7 +57,7 @@ func _run() -> void:
 	controller.cancel_current_request()
 	await _settle()
 	_expect(not DirAccess.dir_exists_absolute(folder) and not controller._proposals.has("stop"), "Stop clears pending authority")
-	_expect(controller.message_history.filter(func(m): return m.get("tool_call_id") == "stop").size() == 1, "Stop settles one tool result")
+	_expect(str(controller.message_history.back().get("content", "")).count("- propose_file_operation: cancelled") == 1, "Stop checkpoints the cancelled file operation once")
 	view._start_new_session()
 	_send()
 	_expect(api.busy, "new turn started after Stop")

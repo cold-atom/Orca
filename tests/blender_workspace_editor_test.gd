@@ -339,7 +339,7 @@ func _run() -> void:
 	for frame in 4: await process_frame
 	controller.cancel_current_request()
 	for frame in 4: await process_frame
-	_check(_receipts(controller, "studio_stop").size() == 1 and not controller.is_busy(), "Stop settles matching workspace receipt")
+	_check(not controller.is_busy() and str(controller.message_history.back().get("content", "")).count("- blender_workspace: cancelled") == 1, "Stop checkpoints the cancelled workspace review once")
 	var events: Array = view._session.get("events", []).filter(func(event): return event.get("name") == "blender_workspace")
 	_check(events.all(func(event): return event.get("arguments", {}).is_empty() and not JSON.stringify(event).contains("GameProp")), "history keeps coarse receipts, never command/review authority")
 	view._start_new_session()

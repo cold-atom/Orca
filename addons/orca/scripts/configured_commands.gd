@@ -197,7 +197,7 @@ static func run(record: Dictionary, helper: String, tree: SceneTree, authorized:
 	# Closing the private control pipe asks a still-running helper to terminate
 	# its group. Do not kill the supervisor before it can clean up.
 	Assets._close(process, false)
-	return result("failed", "Orca could not confirm the command outcome or process cleanup.")
+	return _unconfirmed_result()
 
 
 static func _valid_header(header: PackedStringArray) -> bool:
@@ -217,10 +217,16 @@ static func _from_native(header: PackedStringArray, output: PackedByteArray) -> 
 		"stopped": receipt = result("cancelled", "The configured command was stopped.")
 		"timeout": receipt = result("failed", "The configured command reached its time limit and was stopped.")
 		"signalled": receipt = result("failed", "The configured command terminated without an exit code.")
-		"unconfirmed": receipt = result("failed", "Orca could not confirm the command outcome or process cleanup.")
+		"unconfirmed": receipt = _unconfirmed_result()
 		_: receipt = result("failed", "The configured command could not be started.")
 	receipt["local_output"] = _display_output(output)
 	receipt["output_dropped"] = int(header[4])
+	return receipt
+
+
+static func _unconfirmed_result() -> Dictionary:
+	var receipt := result("failed", "Orca could not confirm the command outcome or process cleanup.")
+	receipt["data"]["uncertain"] = true
 	return receipt
 
 

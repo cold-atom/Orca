@@ -23,7 +23,7 @@ signal edit_resolved(change_id: String, status: String, message: String)
 signal message_stream_started(turn_id: int)
 signal message_stream_delta(turn_id: int, content: String)
 signal request_state_changed(turn_id: int, is_busy: bool)
-signal request_cancelled(turn_id: int)
+signal request_cancelled(turn_id: int, recovery: CancellationRecovery)
 signal edit_decision_received(resolution: Dictionary)
 signal mode_changed(mode: int)
 signal edit_permission_changed(enabled: bool)
@@ -117,6 +117,12 @@ enum AgentMode {
 	BUILD
 }
 
+enum CancellationRecovery {
+	NOT_NEEDED,
+	CHECKPOINTED,
+	UNSAFE
+}
+
 var api_client
 var account_service
 var mcp_service
@@ -201,6 +207,7 @@ var _tool_progress_fingerprints: Dictionary = {}
 var _loop_final_request := false
 var _loop_final_trigger_reason := ""
 var _loop_notice_message_index := -1
+var _turn_has_tool_history := false
 var _turn_tool_receipts: Array[Dictionary] = []
 var _last_failure_checkpointed := false
 var _turn_id_serial := 0
@@ -1887,6 +1894,7 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 					return
 				assistant_message["tool_calls"] = message.tool_calls
 				message_history.append(assistant_message)
+				_turn_has_tool_history = true
 				for call in message.tool_calls:
 					message_history.append({"role": "tool", "tool_call_id": str(call.get("id", "")), "content": "The entire batch was denied because it exceeds the remaining per-turn tool-call budget. No call in this batch executed."})
 				_begin_loop_finalization(LOOP_TRIGGER_CALL_CAP)
@@ -1904,6 +1912,7 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 				return
 			assistant_message["tool_calls"] = message.tool_calls
 			message_history.append(assistant_message)
+			_turn_has_tool_history = true
 			var round_results: Array = []
 			var task_context_refresh_needed := false
 
@@ -1930,6 +1939,7 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 							"tool_call_id": str(remaining_call.get("id", "")),
 							"content": "The tool call was cancelled before execution."
 						})
+						_record_recovery_receipt({"name": remaining_call["function"]["name"], "outcome": "cancelled"})
 					_finish_cancelled()
 					return
 			if task_context_refresh_needed:
@@ -2340,10 +2350,11 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		execution["outcome"] = outcome
 	if expected_turn_id >= 0 and _owns_turn(expected_turn_id):
 		_track_work_outcome(function_name, call_id, outcome, execution, arguments)
-	_executing_tool_call = false
 	if expected_turn_id < 0 or _owns_turn(expected_turn_id):
 		if function_name in REVIEWED_MUTATION_TOOLS and outcome == "failed": usage_operation.emit(signal_turn_id, "failed_edit_operations")
 		tool_execution_completed.emit(signal_turn_id, call_id, function_name, execution, Time.get_ticks_msec() - started_at)
+	# A Stop from a completion listener must wait for the batch to store its result.
+	_executing_tool_call = false
 	return {"call_id": call_id, "name": function_name, "arguments": arguments, "result": result, "outcome": outcome, "execution": execution}
 
 
@@ -2734,6 +2745,7 @@ func _clear_turn_loop_state() -> void:
 
 
 func _reset_turn_recovery_state() -> void:
+	_turn_has_tool_history = false
 	_turn_tool_receipts.clear()
 	_work_placements.clear()
 	_work_tasks_updated = false
@@ -2754,13 +2766,16 @@ func last_failure_was_checkpointed() -> bool:
 func _record_recovery_receipt(tool_result: Dictionary) -> void:
 	if _turn_tool_receipts.size() >= MAX_RECOVERY_RECEIPTS:
 		return
+	var outcome := str(tool_result.get("outcome", "completed")).left(32)
 	_turn_tool_receipts.append({
 		"name": str(tool_result.get("name", "unknown")).left(80),
-		"outcome": str(tool_result.get("outcome", "completed")).left(32),
+		"outcome": outcome,
+		"uncertain": outcome in ["uncertain", "apply_recovery_required"] \
+			or tool_result.get("execution", {}).get("data", {}).get("uncertain") == true,
 	})
 
 
-func _checkpoint_failed_tool_turn(checkpoint_content: String = "") -> bool:
+func _checkpoint_interrupted_tool_turn(checkpoint_content: String) -> bool:
 	if _turn_tool_receipts.is_empty() or not _pending_change_id.is_empty():
 		return false
 	var user_index := -1
@@ -2772,7 +2787,7 @@ func _checkpoint_failed_tool_turn(checkpoint_content: String = "") -> bool:
 		return false
 	for index in range(message_history.size() - 1, user_index, -1):
 		message_history.remove_at(index)
-	message_history.append({"role": "assistant", "content": checkpoint_content if not checkpoint_content.is_empty() else _format_recovery_checkpoint()})
+	message_history.append({"role": "assistant", "content": checkpoint_content})
 	return true
 
 
@@ -3064,13 +3079,7 @@ func _on_api_request_cancelled(request_id: int) -> void:
 		_usage_complete = false
 		_cost_complete = false
 		_emit_session_usage()
-	if not _current_stream_content.is_empty():
-		message_history.append({
-			"role": "assistant",
-			"content": _current_stream_content
-		})
-	_current_stream_content = ""
-	_finish_cancelled(turn_id)
+	_finish_cancelled(turn_id, _current_stream_content)
 
 func _on_stream_started(request_id: int) -> void:
 	if not _owns_provider_request(request_id):
@@ -3469,7 +3478,7 @@ func _get_mode_transition_prompt() -> String:
 		return "MODE CHANGED: Orca is now in Plan mode. From this point forward, use only read-only project tools and update_tasks; do not propose or apply file changes or start/stop game processes."
 	return "MODE CHANGED: Orca is now in Work mode. This supersedes any earlier statement that Orca is in Plan mode. Continue the user's task now, use authorized mutation tools when implementation is requested, and run only Orca-owned game processes when execution advances the task. The current primary edit-permission instructions determine whether proposals wait for review or use a session grant."
 
-func _finish_cancelled(ending_turn_id: int = -1) -> void:
+func _finish_cancelled(ending_turn_id: int = -1, partial_reply: String = "") -> void:
 	_finish_usage("cancelled")
 	if str(_last_support_request_metadata.get("outcome", "")) == "in_progress":
 		_set_support_request_outcome("cancelled")
@@ -3477,15 +3486,24 @@ func _finish_cancelled(ending_turn_id: int = -1) -> void:
 		_startup_check.set_disposition("cancelled", "The task ended before startup testing completed.")
 		_publish_startup_check()
 	var turn_id := _invalidate_turn_ownership() if ending_turn_id < 0 else ending_turn_id
+	var recovery := CancellationRecovery.NOT_NEEDED
+	var checkpoint := _format_recovery_checkpoint() if _turn_has_tool_history else ""
+	_clear_turn_context()
+	if _turn_has_tool_history:
+		recovery = CancellationRecovery.UNSAFE
+		if not _awaiting_edit_resolution and not _awaiting_work_mode_resolution \
+				and not _turn_tool_receipts.any(func(receipt): return receipt.get("uncertain", false)) \
+				and _checkpoint_interrupted_tool_turn(checkpoint):
+			recovery = CancellationRecovery.CHECKPOINTED
+	elif not partial_reply.is_empty():
+		message_history.append({"role": "assistant", "content": partial_reply})
 	_pending_change_id = ""
 	_clear_work_mode_request_state()
-	_pending_run_observation.clear()
 	_current_stream_content = ""
-	_clear_turn_context()
 	_reset_turn_recovery_state()
 	_set_running(false, turn_id)
 	workflow_state_changed.emit(turn_id, "cancelled", {})
-	request_cancelled.emit(turn_id)
+	request_cancelled.emit(turn_id, recovery)
 
 
 func _finish_request_error(message: String, ending_turn_id: int = -1) -> void:
@@ -3500,7 +3518,7 @@ func _finish_request_error(message: String, ending_turn_id: int = -1) -> void:
 	var checkpoint_content := _format_recovery_checkpoint()
 	_clear_work_mode_request_state()
 	_clear_turn_context()
-	_last_failure_checkpointed = _checkpoint_failed_tool_turn(checkpoint_content)
+	_last_failure_checkpointed = _checkpoint_interrupted_tool_turn(checkpoint_content)
 	var rendered := message
 	if _startup_check.has_changes(): rendered += "\n\n" + _startup_check.summary()
 	if _last_failure_checkpointed:

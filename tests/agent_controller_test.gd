@@ -400,6 +400,8 @@ func _run() -> void:
 	await _test_mutation_recovery_classification()
 	await _test_work_rejection_protocol()
 	await _test_cancellation_protocol()
+	await _test_stop_after_tool_completion()
+	await _test_unsafe_stop_refuses_recovery()
 	await _test_task_state()
 	await _test_task_context_refresh()
 	await _test_work_completion_and_reconciliation()
@@ -542,14 +544,14 @@ func _test_work_mode_escalation() -> void:
 	api = fixture["api"]
 	controller.set_mode(AgentController.AgentMode.PLAN)
 	var cancelled_turns: Array[int] = []
-	controller.request_cancelled.connect(func(turn_id: int): cancelled_turns.append(turn_id))
+	controller.request_cancelled.connect(func(turn_id: int, _recovery): cancelled_turns.append(turn_id))
 	controller.work_mode_requested.connect(func(_turn_id: int, _request: Dictionary): controller.call_deferred("cancel_current_request"))
 	controller.send_user_message("Cancel the choice")
 	api.complete(_tool_response([_work_mode_call("mode_cancel", "Work is needed.")]))
 	await process_frame
 	await process_frame
 	_expect(controller.get_mode() == AgentController.AgentMode.PLAN and not controller.is_busy() and cancelled_turns.size() == 1, "Stop during escalation should finish once and remain in Plan")
-	_expect(_tool_result_count(controller.message_history, "mode_cancel") == 1, "cancelled escalation should retain exactly one matching tool result")
+	_expect(str(controller.message_history.back().get("content", "")).contains("- request_work_mode: cancelled"), "cancelled escalation should leave a non-replayable checkpoint")
 	await _free_controller(controller)
 
 	fixture = await _new_controller()
@@ -627,7 +629,7 @@ func _test_request_ownership() -> void:
 	var stream_text := [""]
 	controller.message_received.connect(func(turn_id: int, _role: String, content: String, _attribution: Dictionary): messages.append({"turn_id": turn_id, "content": content}))
 	controller.error_occurred.connect(func(turn_id: int, message: String): errors.append({"turn_id": turn_id, "message": message}))
-	controller.request_cancelled.connect(func(turn_id: int): cancellations.append(turn_id))
+	controller.request_cancelled.connect(func(turn_id: int, _recovery): cancellations.append(turn_id))
 	controller.message_stream_delta.connect(func(_turn_id: int, content: String): stream_text[0] += content)
 
 	controller.send_user_message("first")
@@ -887,7 +889,7 @@ func _test_synchronous_tool_and_approval_boundaries() -> void:
 	api.complete(_tool_response([{"id": "cancel_before_execute", "type": "function", "function": {"name": "read_file", "arguments": "{\"filepath\":\"res://fixture.txt\"}"}}]))
 	await process_frame
 	_expect(tools.execute_calls == 0 and not controller.is_busy(), "synchronous cancellation from tool-start must prevent tool side effects and finish the turn")
-	_expect(_tool_result_count(controller.message_history, "cancel_before_execute") == 1 and _protocol_is_valid(controller.message_history), "tool-start cancellation must retain one protocol-valid cancellation result")
+	_expect(str(controller.message_history.back().get("content", "")).contains("- read_file: cancelled") and _protocol_is_valid(controller.message_history), "tool-start cancellation should checkpoint its matching cancellation result")
 	await _free_controller(controller)
 
 	fixture = await _new_controller()
@@ -1005,21 +1007,66 @@ func _test_cancellation_protocol() -> void:
 	var tools: FakeTools = fixture["tools"]
 	var api: FakeApiClient = fixture["api"]
 	var cancelled_count := [0]
-	controller.request_cancelled.connect(func(_turn_id: int): cancelled_count[0] += 1)
+	controller.request_cancelled.connect(func(_turn_id: int, recovery):
+		cancelled_count[0] += 1
+		_expect(recovery == AgentController.CancellationRecovery.CHECKPOINTED, "a settled cancelled approval should let the user continue")
+	)
 	controller.edit_proposed.connect(func(_turn_id: int, _proposal: Dictionary):
 		controller.call_deferred("cancel_current_request")
 	)
-	controller._is_running = true
-	await _deliver_completion(controller, _tool_response([_patch_call("cancel_patch")]))
+	controller.send_user_message("Edit with approval")
+	api.complete(_tool_response([_patch_call("cancel_patch")]))
+	await process_frame
+	await process_frame
 	_expect(cancelled_count[0] == 1, "cancelling a pending approval should emit request_cancelled once")
 	_expect(not controller.is_busy(), "cancelling a pending approval should finish the request")
 	_expect(tools.apply_calls == 0, "cancelled approval must not apply")
 	_expect(tools.execute_calls == 0, "cancelling approval must not execute another tool")
 	_expect(controller._proposals.is_empty(), "cancelled proposals should release private retained content")
-	_expect(api.requests.is_empty(), "cancelled tool rounds must not send a follow-up request")
-	_expect(_tool_result_count(controller.message_history, "cancel_patch") == 1, "cancelled proposal should receive one tool result")
+	_expect(api.requests.size() == 1, "cancelled tool rounds must not send a follow-up request")
+	_expect(str(controller.message_history.back().get("content", "")).contains("- apply_patch: cancelled"), "cancelled proposal should leave only a settled receipt in model context")
 	_expect(_protocol_is_valid(controller.message_history), "cancellation history should remain protocol-valid")
 	await _free_controller(controller)
+
+
+func _test_stop_after_tool_completion() -> void:
+	var fixture := await _new_controller()
+	var controller = fixture["controller"]
+	var api: FakeApiClient = fixture["api"]
+	var tools: FakeTools = fixture["tools"]
+	controller.tool_execution_completed.connect(func(_turn_id, _call_id, _name, _execution, _duration_ms):
+		controller.cancel_current_request()
+	, CONNECT_ONE_SHOT)
+	controller.send_user_message("Read two files")
+	api.complete(_tool_response([_simple_tool_call("first_read", "read_file"), _simple_tool_call("second_read", "read_file")]))
+	await process_frame
+	var continuation := JSON.stringify(controller.snapshot_session_state()["continuation"])
+	_expect(not controller.is_busy() and tools.execute_calls == 1 and api.requests.size() == 1, "Stop during tool completion should settle the result and skip later calls and provider requests")
+	_expect(continuation.contains("- read_file: completed") and continuation.contains("- read_file: cancelled") and not continuation.contains("first_read") and not continuation.contains("second_read"), "a stopped partial batch should retain both outcomes without carrying old call IDs")
+	await _free_controller(controller)
+
+
+func _test_unsafe_stop_refuses_recovery() -> void:
+	for interruption in ["missing_result", "recovery_required", "uncertain_execution"]:
+		var fixture := await _new_controller()
+		var controller = fixture["controller"]
+		var api: FakeApiClient = fixture["api"]
+		var recoveries: Array[int] = []
+		controller.request_cancelled.connect(func(_turn_id: int, recovery): recoveries.append(recovery))
+		controller.send_user_message("Stop with unconfirmed work")
+		controller._turn_has_tool_history = true
+		controller.message_history.append({"role": "assistant", "content": "", "tool_calls": [_patch_call("unconfirmed_edit")]})
+		controller._record_recovery_receipt({
+			"name": "apply_patch",
+			"outcome": "apply_recovery_required" if interruption == "recovery_required" else "applied",
+			"execution": {"data": {"uncertain": interruption == "uncertain_execution"}},
+		})
+		if interruption != "missing_result":
+			controller.message_history.append({"role": "tool", "tool_call_id": "unconfirmed_edit", "content": "Uncertain disk state"})
+		controller.cancel_current_request()
+		_expect(recoveries == [AgentController.CancellationRecovery.UNSAFE] and api.requests.size() == 1, "Stop recovery should refuse " + interruption)
+		_expect(not JSON.stringify(controller.snapshot_session_state()["continuation"]).contains(AgentController.RECOVERY_CHECKPOINT_HEADING), "unsafe tool history must not be presented as a recovery checkpoint")
+		await _free_controller(controller)
 
 
 func _test_task_state() -> void:

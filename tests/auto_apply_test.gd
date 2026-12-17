@@ -239,7 +239,10 @@ func _failure_and_cancellation() -> void:
 		write_behavior = behavior
 		controller.send_user_message("Work")
 		_tool(_patch())
-		check(_results("patch").size() == 1, "%s retains exactly one protocol result" % behavior)
+		if behavior == "cancel":
+			check(str(controller.message_history.back().get("content", "")).count("- apply_patch: cancelled") == 1, "pre-write Stop checkpoints the cancelled edit once")
+		else:
+			check(_results("patch").size() == 1, "%s retains exactly one protocol result" % behavior)
 		if behavior == "fail_after":
 			check(_read() == NEW and session["script_changes"][0]["status"] == "prepared" and not controller.auto_apply_enabled(), "failed post-write status preserves the pre-write checkpoint and pauses auto apply")
 		elif behavior == "independent":
@@ -258,7 +261,7 @@ func _failure_and_cancellation() -> void:
 	controller.send_user_message("Work")
 	_tool(_patch())
 	check(_read() == NEW and not controller.is_busy() and client.requests.size() == 1, "Stop immediately after replacement preserves completed work without follow-up")
-	check(_results("patch").size() == 1 and session["script_changes"][0]["status"] == "applied", "Stop during commit retains the true applied result and durable recovery")
+	check(str(controller.message_history.back().get("content", "")).count("- apply_patch: applied") == 1 and session["script_changes"][0]["status"] == "applied", "Stop during commit checkpoints the applied outcome once and retains durable recovery")
 
 func _boundaries() -> void:
 	await _reset(true)

@@ -4,6 +4,7 @@ extends "res://tests/editor_test_case.gd"
 const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Component = preload("res://tests/auto_apply_test.gd")
+const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 var failures: Array[String] = []
 
 
@@ -56,12 +57,44 @@ func _run() -> void:
 	view.agent_controller._tasks.assign([{"content": "Done", "status": "completed"}])
 	view._on_tasks_changed(view.agent_controller._tasks)
 	view._on_resume_remaining_work()
-	_check(client.requests.size() == 2, "finished or cancelled checklists cannot generate a resume request")
+	_check(client.requests.size() == 2, "finished checklists cannot generate a resume request")
+	await _stop_tool_turn(view, client, session_id, tasks)
 	view.queue_free()
 	for frame in 8: await process_frame
 	for failure in failures: print("FAIL: ", failure)
 	print("task_resume_editor_test: PASS" if failures.is_empty() else "task_resume_editor_test: FAIL")
 	quit(0 if failures.is_empty() else 1)
+
+
+func _stop_tool_turn(view, client: Component.Client, session_id: String, tasks: Array) -> void:
+	view.agent_controller._tasks.assign(tasks)
+	view._on_tasks_changed(tasks)
+	view.prompt_input.text = "Read the project settings file"
+	view.send_button.pressed.emit()
+	client.complete({"role": "assistant", "tool_calls": [{
+		"id": "stopped_read",
+		"type": "function",
+		"function": {"name": "read_file", "arguments": JSON.stringify({"filepath": "res://project.godot"})},
+	}]})
+	_check(client.requests.size() == 4 and client.is_requesting(), "the read should start one active provider follow-up")
+	var request_id := int(client.requests.back()["options"]["lifecycle_request_id"])
+	client.stream_started.emit(request_id)
+	client.stream_delta.emit(request_id, "Partial follow-up before Stop")
+	view.prompt_input.text = "My next question"
+	view.send_button.pressed.emit()
+	_check(client.requests.size() == 4 and not client.is_requesting(), "Stop must not send another request")
+	_check(view._session["id"] == session_id and view.prompt_input.editable and not view.send_button.disabled and view.prompt_input.text == "My next question", "the actual Stop button should keep the original chat and draft usable after a read")
+	var saved: Dictionary = view.session_store.load_session(session_id)
+	var continuation := JSON.stringify(saved.get("continuation", []))
+	_check(saved.get("clean", false) and saved.get("resumable", false) and saved.get("tasks", []) == tasks, "Stop should persist a resumable session and preserve its checklist")
+	_check(continuation.contains(Controller.RECOVERY_CHECKPOINT_HEADING) and continuation.contains("- read_file: completed"), "history should store the normalized tool outcome")
+	_check(not continuation.contains("stopped_read") and not continuation.contains("Partial follow-up before Stop") and JSON.stringify(saved.get("events", [])).contains("Partial follow-up before Stop"), "cancelled text stays visible without entering model continuation")
+	view.send_button.pressed.emit()
+	var follow_up := JSON.stringify(client.requests.back()["messages"])
+	_check(client.requests.size() == 5 and follow_up.contains("My next question") and follow_up.contains(Controller.RECOVERY_CHECKPOINT_HEADING) and not follow_up.contains("stopped_read"), "Send after Stop should start a fresh request using the checkpoint without replay")
+	client.complete({"role": "assistant", "content": "Follow-up complete."})
+	for frame in 4: await process_frame
+	_check(view._restore_session(saved) and view.prompt_input.editable and view._session["id"] == session_id, "restoring the stopped session should keep the composer available")
 
 
 func _check(condition: bool, message: String) -> void:

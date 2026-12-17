@@ -310,7 +310,7 @@ func _test_cancel_and_reject(scene: Node) -> void:
 	if cards.has("cancel_instance"): cards["cancel_instance"]._apply_button.pressed.emit()
 	controller.cancel_current_request()
 	await _settle()
-	_expect(not controller.is_busy() and not scene.has_node("Platforms/Moving/CancelledCoin") and _tool_results("cancel_instance") == 1, "Stop after Trust must release the off-tree candidate and settle its matching tool result exactly once")
+	_expect(not controller.is_busy() and not scene.has_node("Platforms/Moving/CancelledCoin") and str(controller.message_history.back().get("content", "")).count("- propose_scene_changes: cancelled") == 1, "Stop after Trust must release the off-tree candidate and checkpoint the cancellation once")
 
 
 func _run_runtime_check() -> void:

@@ -195,7 +195,7 @@ func _test_controller() -> void:
 			await _settle()
 			card._apply_button.pressed.emit()
 			_check(scene.get_node("Actor").position == Vector2.ZERO, "a stale cancelled Apply must not mutate")
-			_check(_receipt_count(action) == 1, "Stop must close the exact tool call once")
+			_check(str(view.agent_controller.message_history.back().get("content", "")).count("- propose_scene_changes: cancelled") == 1, "Stop must checkpoint the cancelled property proposal once")
 			continue
 		if action == "reject":
 			card._reject_button.pressed.emit()
@@ -329,7 +329,7 @@ func _test_stop_after_application() -> void:
 	card._apply_button.pressed.emit()
 	await _settle()
 	_check(not view.agent_controller.is_busy() and scene.get_node("Actor").position == Vector2(20, 30), "Stop during completed commit must preserve the true applied editor state")
-	_check(_receipt_count("stop_after_apply") == 1, "Stop after editor application must retain one matching receipt")
+	_check(str(view.agent_controller.message_history.back().get("content", "")).count("- propose_scene_changes: applied_editor") == 1, "Stop after editor application must checkpoint the applied outcome once")
 	_check(view.agent_controller._proposals.get("stop_after_apply", {}).get("status") == "applied_editor", "Stop must retain editor save-pending recovery authority")
 	view.agent_controller.tools_script = Tools
 	view.agent_controller.revert_edit("stop_after_apply")

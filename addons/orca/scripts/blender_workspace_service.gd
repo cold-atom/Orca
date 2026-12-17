@@ -326,12 +326,18 @@ func execute(review: Dictionary, authorized: Callable) -> Dictionary:
 	var arguments := {"revision": review["revision"], "sha256": review["sha256"]}
 	if operation == "edit": arguments["commands"] = review["commands"]
 	var result := await _request(operation, arguments)
-	if not authorized.is_valid() or not authorized.call() or review["generation"] != _generation: return failure("Blender operation interrupted; inspect saved revisions after reconnecting. No operation was replayed.")
-	if not result.get("success", false): return result
+	if not authorized.is_valid() or not authorized.call() or review["generation"] != _generation:
+		result = failure("Blender operation interrupted; inspect saved revisions after reconnecting. No operation was replayed.")
+	if not result.get("success", false):
+		result["data"]["uncertain"] = operation != "inspect"
+		return result
 	var data: Dictionary = result["data"]
 	var preview_glb := PackedByteArray()
 	if operation in ["edit", "inspect"]:
-		if not _valid_current(data): return failure("Invalid Blender workspace receipt.")
+		if not _valid_current(data):
+			var invalid := failure("Invalid Blender workspace receipt.")
+			invalid["data"]["uncertain"] = operation == "edit"
+			return invalid
 		current = data.duplicate(true)
 	elif operation in ["preview", "export"]:
 		var file := _artifact_file(data, "png" if operation == "preview" else "glb")

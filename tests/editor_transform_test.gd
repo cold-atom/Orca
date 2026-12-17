@@ -244,7 +244,8 @@ func _test_unsaved_workflow(scene: Node2D, target: Node2D, other: Node2D) -> voi
 			view.agent_controller.cancel_current_request()
 			await _settle()
 			card._apply_button.pressed.emit()
-			_check(_receipt_count(action) == 1 and target.get_position() == Vector2(87, 106), "Stop/stale clicks must preserve earlier unsaved edits")
+			var checkpoint := str(view.agent_controller.message_history.back().get("content", ""))
+			_check(checkpoint.count("- propose_scene_changes: cancelled") == 1 and target.get_position() == Vector2(87, 106), "Stop/stale clicks must preserve earlier unsaved edits and checkpoint the cancelled transform")
 			continue
 		var forged: Dictionary = view.agent_controller._proposals[action].duplicate(true)
 		forged["scene_summary"]["before"] = {"type": "Vector2", "x": original_position.x, "y": original_position.y}
@@ -276,7 +277,8 @@ func _test_unsaved_workflow(scene: Node2D, target: Node2D, other: Node2D) -> voi
 	second._apply_button.pressed.emit()
 	await _settle()
 	view.agent_controller.tools_script = Tools
-	_check(not view.agent_controller.is_busy() and target.get_position() == Vector2(140, 90) and _receipt_count("dirty_second") == 1, "Stop after commit must retain the true unsaved result and one receipt")
+	var checkpoint := str(view.agent_controller.message_history.back().get("content", ""))
+	_check(not view.agent_controller.is_busy() and target.get_position() == Vector2(140, 90) and checkpoint.count("- propose_scene_changes: applied_editor") == 2, "Stop after commit must preserve both unsaved transforms and checkpoint their outcomes")
 	_check(FileAccess.get_file_as_string(GAME) == disk_before and FileAccess.get_file_as_string(COIN) == shared_before and other.get_position() == Vector2(55, 105) and ClassDB.class_get_property(scene, "modulate") == Color(0.75, 0.8, 0.9, 1), "consecutive transforms must preserve unrelated unsaved native edits, other instances and every saved byte")
 	await _shortcut(false)
 	_check(target.get_position() == Vector2(120, 80), "Undo must restore the preceding unsaved Orca value, got " + str(target.get_position()) + " (" + manager.get_history_undo_redo(manager.get_object_history_id(scene)).get_current_action_name() + ")")

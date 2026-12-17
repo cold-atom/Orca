@@ -206,7 +206,7 @@ func _failure_paths() -> void:
 	controller.send_user_message("Add an asset. Do not run the game.")
 	_scene("stop", GAME, _placement("StoppedAsset"))
 	await _settle()
-	_expect(not controller.is_busy() and not scene.has_node("Platforms/Moving/StoppedAsset") and _results("stop") == 1, "Stop after script preparation disposes candidates and settles one result")
+	_expect(not controller.is_busy() and not scene.has_node("Platforms/Moving/StoppedAsset") and str(controller.message_history.back().get("content", "")).count("- propose_scene_changes: cancelled") == 1, "Stop after script preparation disposes candidates and checkpoints one cancellation")
 	controller.tools_script = Tools
 	for failure_behavior in ["fail_prepared", "cancel_prepared", "revoke_prepared", "independent_prepared"]:
 		if not controller.project_auto_apply_enabled(): controller.set_project_auto_apply_enabled(true)
@@ -215,7 +215,8 @@ func _failure_paths() -> void:
 		controller.send_user_message("Edit the notes. Do not run the game.")
 		_call(failure_behavior, "apply_patch", {"filepath": NOTES, "base_hash": old.sha256_text(), "edits": [{"start_line": 1, "end_line": 1, "replacement": "# Candidate"}]})
 		await _settle()
-		_expect(_results(failure_behavior) == 1 and not FileAccess.get_file_as_string(NOTES).contains("Candidate"), "pre-write failure/cancel/revoke/conflict preserves one matching receipt: " + failure_behavior)
+		var receipt_count := str(controller.message_history.back().get("content", "")).count("- apply_patch: cancelled") if failure_behavior == "cancel_prepared" else _results(failure_behavior)
+		_expect(receipt_count == 1 and not FileAccess.get_file_as_string(NOTES).contains("Candidate"), "pre-write failure/cancel/revoke/conflict preserves one outcome: " + failure_behavior)
 		if controller.is_busy(): await _finish_turn()
 		_expect(not controller._proposals.has(failure_behavior) and controller._pending_change_id.is_empty(), "cancelled/failed proposals never regain edit authority")
 	behavior = ""
@@ -225,8 +226,8 @@ func _failure_paths() -> void:
 	controller.send_user_message("Edit and stop after committing. Do not run the game.")
 	_call("cancel_after", "apply_patch", {"filepath": NOTES, "base_hash": before_stop.sha256_text(), "edits": [{"start_line": 1, "end_line": 1, "replacement": "# Committed before Stop"}]})
 	await _settle()
-	var stopped_results: Array = controller.message_history.filter(func(message): return message.get("role") == "tool" and message.get("tool_call_id") == "cancel_after")
-	_expect(not controller.is_busy() and FileAccess.get_file_as_string(NOTES).contains("Committed before Stop") and stopped_results.size() == 1 and str(stopped_results[0]["content"]).begins_with("Applied"), "Stop during final checkpoint persistence retains the true committed outcome exactly once")
+	var stopped_checkpoint := str(controller.message_history.back().get("content", ""))
+	_expect(not controller.is_busy() and FileAccess.get_file_as_string(NOTES).contains("Committed before Stop") and stopped_checkpoint.count("- apply_patch: applied") == 1, "Stop during final checkpoint persistence retains the true committed outcome exactly once")
 	behavior = ""
 	controller.set_mode(0)
 	_expect(not controller.set_project_auto_apply_enabled(true), "Plan cannot acquire the project grant")

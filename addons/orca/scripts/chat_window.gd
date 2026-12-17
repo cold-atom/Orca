@@ -1095,7 +1095,7 @@ func _on_prompt_gui_input(event: InputEvent) -> void:
 
 func _on_resume_remaining_work() -> void:
 	# A user click is an ordinary new submission in this session, never a replay
-	# or a way to resume view-only/cancelled history or reacquire edit permission.
+	# or a way to resume view-only history or reacquire edit permission.
 	if _request_active or not _session_resumable or agent_controller == null or agent_controller.is_busy() or task_list_panel == null or not task_list_panel.has_unfinished_tasks():
 		return
 	if not prompt_input.text.is_empty() or not _draft_images.is_empty() or not _draft_script_paths.is_empty():
@@ -1270,10 +1270,10 @@ func _on_turn_error_occurred(turn_id: int, message: String) -> void:
 		_response_attribution.clear()
 
 
-func _on_turn_request_cancelled(turn_id: int) -> void:
+func _on_turn_request_cancelled(turn_id: int, recovery: AgentController.CancellationRecovery) -> void:
 	if turn_id != _active_turn_id:
 		return
-	_on_agent_request_cancelled()
+	_on_agent_request_cancelled(recovery)
 	if _active_turn_id == turn_id:
 		_active_turn_id = 0
 		_response_attribution.clear()
@@ -1786,7 +1786,9 @@ func _set_interrupted_turn_resumability(recovered: bool) -> void:
 	_session_resumable = recovered
 	prompt_input.editable = recovered
 	prompt_input.placeholder_text = "Describe unfinished work from the recovery checkpoint..." if recovered else "Start a new chat to continue after this interrupted tool turn"
+	mode_button.disabled = _request_active or not recovered
 	_sync_send_availability()
+	_sync_edit_permission_ui()
 
 
 func _on_message_stream_started() -> void:
@@ -1818,7 +1820,7 @@ func _finish_stream_before_activity() -> void:
 	_stream_content = ""
 
 
-func _on_agent_request_cancelled() -> void:
+func _on_agent_request_cancelled(recovery: AgentController.CancellationRecovery) -> void:
 	_set_request_active(false)
 	_remove_transient_card()
 	var partial_content := _stream_content
@@ -1828,16 +1830,13 @@ func _on_agent_request_cancelled() -> void:
 	_stream_content = ""
 	if not partial_content.is_empty():
 		_append_session_event(_message_event("Orca", partial_content, "assistant", "cancelled", _response_attribution))
-	_add_message("Orca", "Response stopped.", Color(0.5, 0.53, 0.58), "status")
-	_append_session_event(_message_event("Orca", "Response stopped.", "status", "complete"))
+	var recovered := recovery == AgentController.CancellationRecovery.CHECKPOINTED
+	var sender := "Recovery Ready" if recovered else "Orca"
+	_add_message(sender, "Response stopped.", Color(0.5, 0.53, 0.58), "status")
+	_append_session_event(_message_event(sender, "Response stopped.", "status", "complete"))
 	_session["clean"] = true
-	if _turn_had_tools:
-		_session_resume_tainted = true
-		_session["resumable"] = false
-		_session_resumable = false
-		prompt_input.editable = false
-		prompt_input.placeholder_text = "Start a new chat to continue after this interrupted tool turn"
-		_sync_send_availability()
+	if recovery != AgentController.CancellationRecovery.NOT_NEEDED:
+		_set_interrupted_turn_resumability(recovered)
 	_turn_had_tools = false
 	_turn_had_mode_request = false
 	_save_current_session()

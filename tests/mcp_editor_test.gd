@@ -220,12 +220,12 @@ func _run() -> void:
 	for frame in 3: await process_frame
 	controller.cancel_current_request()
 	for frame in 4: await process_frame
-	_check(not controller.is_busy() and _receipts(controller, "mcp_stop").size() == 1, "Stop during review settles one matching receipt")
+	_check(not controller.is_busy() and str(controller.message_history.back().get("content", "")).count("- inspect_mcp: cancelled") == 1, "Stop during review checkpoints the cancelled read once")
 	controller.send_user_message("Read once more.")
 	call["id"] = "mcp_reentry"
 	client.complete({"role": "assistant", "content": "", "tool_calls": [call]})
 	for frame in 3: await process_frame
-	controller.request_cancelled.connect(func(_turn): controller.send_user_message("New turn after cancellation."), CONNECT_ONE_SHOT)
+	controller.request_cancelled.connect(func(_turn, _recovery): controller.send_user_message("New turn after cancellation."), CONNECT_ONE_SHOT)
 	controller.cancel_current_request()
 	for frame in 3: await process_frame
 	_check(controller.is_busy() and client.requesting, "cancelled-read terminal reentry does not cancel the new turn")
