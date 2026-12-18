@@ -10,6 +10,7 @@ const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_tra
 const EditorSceneTransaction = preload("res://addons/orca/scripts/editor_scene_transaction.gd")
 const StartupVerification = preload("res://addons/orca/scripts/startup_verification.gd")
 const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
+const ExternalTextSave = preload("res://addons/orca/scripts/external_text_save.gd")
 const FileOperation = preload("res://addons/orca/scripts/project_file_operation.gd")
 const AssetReferences = preload("res://addons/orca/scripts/asset_reference_folders.gd")
 const ConfiguredCommands = preload("res://addons/orca/scripts/configured_commands.gd")
@@ -57,6 +58,7 @@ const REVIEWED_MUTATION_TOOLS := {
 	"propose_scene_changes": true,
 	"propose_sprite_texture_change": true,
 	LocalAssetImport.NAME: true,
+	ExternalTextSave.NAME: true,
 	FileOperation.NAME: true
 }
 const WORK_OPERATION_TOOLS := {
@@ -1393,6 +1395,14 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 				"uncertain": status = "apply_recovery_required"
 				_: status = imported["status"]
 			success = status in ["applied", "applied_recovery"]
+		elif proposal.get("kind") == "external_text":
+			if str(proposal.get("destination_path", "")).is_empty(): return
+			_committing_edit = true
+			var saved := await ExternalTextSave.apply(proposal, _asset_helper_executable(), get_tree(), _external_save_authorized.bind(change_id, origin_turn_id))
+			_committing_edit = false
+			status = saved["status"]
+			result = saved["message"]
+			success = status in ["applied", "applied_recovery"]
 		elif str(proposal.get("approval_stage", "")) in ["script_trust", "instance_trust"]:
 			_committing_edit = true
 			var promoted: Dictionary = tools_script.promote_scene_instance_trust(proposal, _editor_apply_authorized.bind(change_id, origin_turn_id)) if proposal.get("approval_stage") == "instance_trust" else tools_script.promote_script_trust(proposal, _editor_apply_authorized.bind(change_id, origin_turn_id))
@@ -1433,6 +1443,25 @@ func can_choose_asset_source(change_id: String, turn_id: int) -> bool:
 
 func asset_picker_allows_multiple(change_id: String, turn_id: int) -> bool:
 	return can_choose_asset_source(change_id, turn_id) and str(_proposals[change_id]["filepath"]).ends_with("/")
+
+
+func can_choose_external_destination(change_id: String, turn_id: int) -> bool:
+	return not _committing_edit and _external_save_authorized(change_id, turn_id)
+
+
+func select_external_destination(change_id: String, turn_id: int, path: String) -> String:
+	if not can_choose_external_destination(change_id, turn_id): return "The text save review is no longer active."
+	var proposal: Dictionary = _proposals[change_id]
+	path = ExternalTextSave.normalize_destination(path)
+	var error := ExternalTextSave.destination_error(path, proposal["project_root"])
+	if not error.is_empty(): return error
+	proposal["destination_path"] = path
+	edit_proposed.emit(turn_id, _proposal_for_review(proposal))
+	return ""
+
+
+func _external_save_authorized(change_id: String, turn_id: int) -> bool:
+	return _editor_apply_authorized(change_id, turn_id) and _turn_allows_external_save() and _proposals[change_id].get("kind") == "external_text"
 
 
 func select_asset_sources(change_id: String, turn_id: int, paths: PackedStringArray) -> String:
@@ -1518,7 +1547,7 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 		usage_operation.emit(int(proposal.get("_origin_turn_id", _usage_turn_id)), ("auto_" if proposal.get("_auto_apply", false) else "review_") + category + "_edits")
 	if proposal.get("kind") != "local_asset" and _startup_check.record_change(proposal, status):
 		_publish_startup_check()
-	if status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor", "saved_editor", "save_observed_editor"]:
+	if proposal.get("kind") != "external_text" and status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor", "saved_editor", "save_observed_editor"]:
 		_proposals[change_id] = proposal
 	else:
 		_dispose_editor_proposal(proposal)
@@ -1528,6 +1557,8 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 	if proposal.get("kind") == "project_files":
 		var recovery: String = proposal["_file_transaction"].recovery_location()
 		if not recovery.is_empty(): result += "\nRecovery copy (user data): " + recovery
+	elif proposal.get("kind") == "external_text" and not str(proposal.get("destination_path", "")).is_empty():
+		result += "\n" + str(proposal["destination_path"])
 	edit_resolved.emit(change_id, status, result)
 	edit_decision_received.emit(_pending_edit_resolution.duplicate(true))
 
@@ -1731,9 +1762,12 @@ func record_editor_scene_save(path: String) -> void:
 
 
 func queue_editor_scene_refresh() -> void:
-	if not Engine.is_editor_hint() or not is_inside_tree() or _editor_refresh_queued or _committing_edit or _is_running:
+	if not Engine.is_editor_hint() or not is_inside_tree() or _committing_edit or _is_running:
 		return
+	# A save may arrive after its transaction was visited in an older pass.
+	# Refresh the pending IDs while retaining one observation per frame.
 	_editor_refresh_ids = _proposals.keys()
+	if _editor_refresh_queued: return
 	_editor_refresh_queued = true
 	get_tree().process_frame.connect(_refresh_one_editor_scene, CONNECT_ONE_SHOT)
 
@@ -2101,6 +2135,8 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		activity_arguments = {}
 		if typeof(arguments.get("destination")) == TYPE_STRING and str(arguments["destination"]).begins_with("res://"):
 			activity_arguments["destination"] = str(arguments["destination"]).left(512)
+	elif function_name == ExternalTextSave.NAME:
+		activity_arguments = {}
 	tool_execution_started.emit(signal_turn_id, call_id, function_name, activity_arguments)
 	if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 		_executing_tool_call = false
@@ -2203,6 +2239,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	elif result.is_empty() and REVIEWED_MUTATION_TOOLS.has(function_name) and batch_mode != AgentMode.BUILD:
 		result = "Error: %s is unavailable in Plan mode. Switch to Work mode to propose changes." % function_name
 		outcome = "failed"
+	elif result.is_empty() and function_name == "propose_sprite_texture_change" and not _turn_allows_live_texture() and EditorContext.is_scene_open(str(arguments.get("scene_path", ""))):
+		result = "Error: This Cloud turn does not advertise live Sprite2D texture assignment. Refresh Models after backend rollout."
+		outcome = "failed"
 	elif result.is_empty() and function_name == FileOperation.NAME and (_mode != AgentMode.BUILD or not _turn_allows_project_files() or not _owns_turn(signal_turn_id) or not Engine.is_editor_hint() or _proposals.has(call_id) or call_id.is_empty()):
 		result = "Error: Project file operations require an active, supported Work turn and a fresh call ID."
 		outcome = "failed"
@@ -2211,6 +2250,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		outcome = "failed"
 	elif result.is_empty() and function_name == LocalAssetImport.NAME and _asset_helper_executable().is_empty():
 		result = "Error: Local asset import needs the matching verified Orca native helper. If helper preparation is still running, wait for it to finish."
+		outcome = "failed"
+	elif result.is_empty() and function_name == ExternalTextSave.NAME and (_mode != AgentMode.BUILD or not _turn_allows_external_save() or not _owns_turn(signal_turn_id) or _proposals.has(call_id) or call_id.is_empty() or _asset_helper_executable().is_empty()):
+		result = "Error: External text saves require a supported active Work turn and the matching verified helper."
 		outcome = "failed"
 	elif result.is_empty() and WORK_OPERATION_TOOLS.has(function_name) and batch_mode != AgentMode.BUILD:
 		result = "Error: %s is unavailable in Plan mode. Switch to Work mode to control an Orca-owned game process." % function_name
@@ -2222,6 +2264,10 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		var proposal: Dictionary
 		if function_name == FileOperation.NAME:
 			proposal = FileOperation.new().prepare(call_id, arguments)
+		elif function_name == ExternalTextSave.NAME:
+			var user_index := ImageAttachments.latest_user_index(message_history)
+			var user_text := str(message_history[user_index].get("content", "")) if user_index >= 0 else ""
+			proposal = ExternalTextSave.prepare(call_id, arguments, user_text)
 		elif function_name == LocalAssetImport.NAME:
 			var user_index := ImageAttachments.latest_user_index(message_history)
 			var user_text := str(message_history[user_index].get("content", "")) if user_index >= 0 else ""
@@ -2245,7 +2291,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		else:
 			proposal["_origin_turn_id"] = signal_turn_id
 			var permission_revision := _edit_permission_revision
-			var auto_apply := function_name not in [LocalAssetImport.NAME, FileOperation.NAME] and _edit_permission(proposal, batch_mode) == "allow"
+			var auto_apply := function_name not in [LocalAssetImport.NAME, FileOperation.NAME, ExternalTextSave.NAME] and _edit_permission(proposal, batch_mode) == "allow"
 			var automatic_script: bool = auto_apply and ScriptChangeJournal.eligible(proposal)
 			var checkpoint := ScriptChangeJournal.prepare(proposal) if automatic_script else {}
 			proposal["_auto_apply"] = auto_apply
@@ -2693,6 +2739,7 @@ func _recommended_run_action(snapshot: Dictionary, changed_since: bool) -> Strin
 func _proposal_for_review(proposal: Dictionary) -> Dictionary:
 	var review_copy := proposal.duplicate(true)
 	review_copy.erase("_file_transaction")
+	if proposal.get("kind") == "external_text": review_copy.erase("project_root")
 	if not str(proposal.get("reference_identity", "")).is_empty():
 		review_copy["source_path"] = proposal["reference_identity"]
 	review_copy["_can_auto_apply"] = ScriptChangeJournal.eligible(proposal) or ProjectChangeJournal.can_auto_apply(proposal)
@@ -3271,6 +3318,8 @@ func _get_tool_definitions() -> Array:
 		definitions.append(LocalAssetImport.definition())
 	if _mode == AgentMode.BUILD and _turn_allows_project_files():
 		definitions.append(FileOperation.definition())
+	if _mode == AgentMode.BUILD and _turn_allows_external_save() and not _asset_helper_executable().is_empty():
+		definitions.append(ExternalTextSave.definition())
 	if _turn_allows_asset_references() and not _turn_asset_references.is_empty():
 		definitions.append(AssetReferences.definition())
 	if _mode == AgentMode.BUILD and _turn_allows_configured_commands() and not _turn_commands.is_empty():
@@ -3302,6 +3351,10 @@ func _get_tool_definitions() -> Array:
 				var properties: Dictionary = definition["function"].get("parameters", {}).get("properties", {}).get("operations", {}).get("items", {}).get("properties", {})
 				if typeof(properties.get("node_type")) == TYPE_DICTIONARY:
 					properties["node_type"]["enum"] = preload("res://addons/orca/scripts/scene_proposal.gd").ALLOWED_ROOT_TYPES
+	if _turn_allows_live_texture():
+		for definition in definitions:
+			if definition.get("function", {}).get("name") == "propose_sprite_texture_change":
+				definition["function"]["description"] = "Assign one imported project PNG, JPEG, or WebP to a saved local Sprite2D in the current open scene or a closed scene. Read the saved scene hash. For the current scene, inspect the live target (no attached script); requires explicit Apply, uses one Godot Undo, and leaves the scene unsaved. Closed scenes use the saved-file proposal workflow."
 	if not _turn_allows_scene_instances():
 		for definition in definitions:
 			if definition.get("function", {}).get("name") == "propose_scene_changes":
@@ -3360,6 +3413,11 @@ func _turn_allows_scene_authoring() -> bool:
 	return _turn_provider_config.get("provider") != "orca_cloud" or (_turn_allows_tools() and typeof(_turn_provider_config.get("hosted_scene_authoring")) == TYPE_BOOL and _turn_provider_config.get("hosted_scene_authoring") == true)
 
 
+func _turn_allows_live_texture() -> bool:
+	return _turn_allows_scene_authoring() and (_turn_provider_config.get("provider") != "orca_cloud" or (
+		typeof(_turn_provider_config.get("hosted_live_sprite_texture")) == TYPE_BOOL and _turn_provider_config.get("hosted_live_sprite_texture") == true))
+
+
 func _turn_allows_project_files() -> bool:
 	return _turn_allows_tools() and (_turn_provider_config.get("provider") != "orca_cloud" or (
 		typeof(_turn_provider_config.get("hosted_project_files")) == TYPE_BOOL and _turn_provider_config.get("hosted_project_files") == true))
@@ -3368,6 +3426,11 @@ func _turn_allows_project_files() -> bool:
 func _turn_allows_local_asset_import() -> bool:
 	return _turn_allows_tools() and (_turn_provider_config.get("provider") != "orca_cloud" or (
 		typeof(_turn_provider_config.get("hosted_local_asset_import")) == TYPE_BOOL and _turn_provider_config.get("hosted_local_asset_import") == true))
+
+
+func _turn_allows_external_save() -> bool:
+	return Engine.is_editor_hint() and _turn_allows_tools() and (_turn_provider_config.get("provider") != "orca_cloud" or (
+		typeof(_turn_provider_config.get("hosted_external_text_save")) == TYPE_BOOL and _turn_provider_config.get("hosted_external_text_save") == true))
 
 
 func _turn_allows_asset_references() -> bool:
@@ -3444,9 +3507,13 @@ func _get_system_prompt() -> String:
 		shared += " Use run_configured_command alone for a relevant user-configured build, test or conversion. Only the exact saved ID is accepted. Wait for user review and report the actual exit status; output is local."
 	if _turn_allows_local_asset_import():
 		shared += " Use import_local_asset alone for a requested outside-project image or audio copy. Give the exact source named by the user or omit it for a local picker; never browse the host. Wait for explicit review and import status before using the path."
+	if _turn_allows_external_save() and not _asset_helper_executable().is_empty():
+		shared += " Only when the user asks to save text outside the project, use save_external_text alone. Give the exact destination they named or omit it for Save As. Wait for explicit Save approval; no overwrite or folder creation."
 	shared += " Consolidate runtime edits, then verify. Skip docs/comment-only launches; reuse fresh startup evidence. Keep criteria fixed. Diagnose errors, propose approved fixes and retest within limits. Report failed/blocked checks; startup is not gameplay proof."
 	if _turn_allows_scene_authoring():
 		shared += " Use propose_sprite_texture_change for local Sprite2D images in closed scenes. add_node supports native scenes with only sprite images as dependencies."
+		if _turn_allows_live_texture():
+			shared += " For an already-current scene, inspect the live Sprite2D and read its saved scene hash, then use the same tool after import succeeds. Wait for explicit Apply and report save pending; preserve earlier unsaved work."
 	if _turn_allows_scene_instances():
 		shared += " instantiate_child_scene places linked native 2D assets with resources/non-@tool scripts. Use fresh parent/child hashes and local position; handle existing tabs, preserve dirty work with Undo. The current project permission governs preparation/application; closed levels use text insertion."
 	if (not _turn_blender_snapshot.is_empty() and _turn_allows_blender()) or (not _turn_mcp_snapshot.get("servers", {}).is_empty() and _turn_allows_mcp()):

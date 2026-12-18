@@ -8,12 +8,12 @@ const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const MAX_TEXTURE_BYTES := 2 * 1024 * 1024
 
 
-static func prepare(id: String, arguments: Dictionary) -> Dictionary:
+static func prepare(id: String, arguments: Dictionary, live: bool = false) -> Dictionary:
 	if arguments.keys().any(func(key): return key not in ["base_hash", "scene_path", "node_path", "texture_path"]): return _failure("Unknown Sprite2D texture-proposal argument.")
 	for field in ["base_hash", "scene_path", "node_path", "texture_path"]:
 		if typeof(arguments.get(field)) != TYPE_STRING: return _failure("Texture proposals require string " + field + ".")
 	var path: String = arguments["scene_path"]
-	var error := _target_error(path)
+	var error := _target_error(path, live)
 	if not error.is_empty(): return _failure(error)
 	var read := _read_scene(path)
 	if not read.get("success", false): return read
@@ -21,6 +21,17 @@ static func prepare(id: String, arguments: Dictionary) -> Dictionary:
 	if old.sha256_text() != arguments["base_hash"]: return _failure("base_hash does not match the saved scene; read it again.")
 	var image := _read_texture(arguments["texture_path"])
 	if not image.get("success", false): return image
+	if live:
+		return {
+			"success": true, "id": id, "kind": "scene", "tool_name": "propose_sprite_texture_change",
+			"scene_validation": "live_sprite_texture", "filepath": path, "existed": true,
+			"old_content": old, "old_hash": old.sha256_text(), "application_strategy": "editor_current",
+			"operations": [{"operation": "assign_sprite_texture", "node_path": arguments["node_path"], "texture_path": arguments["texture_path"], "property_name": "texture"}],
+			"scene_summary": {"operation": "assign_sprite_texture", "node_path": arguments["node_path"], "texture_path": arguments["texture_path"], "width": image["width"], "height": image["height"]},
+			"reference_hashes": {arguments["texture_path"]: image["sha256"]},
+			"validation": {"valid": true, "message": "Validated a native Sprite2D and its imported image against the current editor scene."},
+			"status": "pending", "_texture_image": image,
+		}
 	var built := _candidate(old, arguments["node_path"], arguments["texture_path"])
 	if not built.get("success", false): return built
 	var summary: Dictionary = built["summary"]
@@ -63,10 +74,11 @@ static func validate_current(proposal: Dictionary, applied: bool) -> String:
 	return validate_candidate(proposal) if applied else ""
 
 
-static func _target_error(path: String) -> String:
+static func _target_error(path: String, live: bool = false) -> String:
 	var error := Boundary._validate_project_file(path)
 	if not error.is_empty(): return error
 	if path.get_extension() != "tscn" or ProjectSettings.localize_path(ProjectSettings.globalize_path(path).simplify_path()) != path: return "Texture assignment requires a canonical saved .tscn scene."
+	if live: return ""
 	if EditorContext.has_unsaved_file(path): return "The target scene has unsaved changes; save it before preparing a texture proposal."
 	if EditorContext.is_scene_open(path): return "This saved texture-reference workflow requires the scene tab to be closed; it never saves or reloads the editor scene."
 	return ""
@@ -112,17 +124,18 @@ static func _read_texture(path: String) -> Dictionary:
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)
 	hash.update(bytes)
-	return {"success": true, "sha256": hash.finish().hex_encode(), "width": dimensions.x, "height": dimensions.y}
+	var sha256 := hash.finish().hex_encode()
+	hash.start(HashingContext.HASH_MD5)
+	hash.update(bytes)
+	return {"success": true, "sha256": sha256, "md5": hash.finish().hex_encode(), "width": dimensions.x, "height": dimensions.y}
 
 
 static func _candidate(content: String, node_path: String, texture_path: String) -> Dictionary:
-	var parsed := Source.parse_source(content)
-	if not parsed.get("success", false): return parsed
-	var target: Dictionary = parsed["nodes"].get(node_path, {})
-	if target.get("fields", {}).get("type") != "Sprite2D" or target.get("fields", {}).has("instance") or parsed["nodes"]["."]["fields"].has("instance"):
-		return _failure("Texture assignment initially supports local native Sprite2D nodes in non-inherited scenes.")
+	var local := _local_target(content, node_path)
+	if not local.get("success", false): return local
+	var parsed: Dictionary = local["source"]
+	var target: Dictionary = local["target"]
 	var header: Dictionary = parsed["records"][0]
-	if header["fields"].get("format") != "3": return _failure("Texture assignment requires saved Godot text-scene format 3.")
 	var previous := ""
 	var stored := str(target["properties"].get("texture", "null")).strip_edges()
 	if stored != "null":
@@ -166,6 +179,16 @@ static func _candidate(content: String, node_path: String, texture_path: String)
 	var expected := "ExtResource(%s)" % JSON.stringify(reference_id)
 	if str(checked["nodes"][node_path]["properties"].get("texture", "")).strip_edges() != expected: return _failure("The proposed texture reference was not retained.")
 	return {"success": true, "content": candidate, "summary": {"operation": "assign_sprite_texture", "node_path": node_path, "node_type": "Sprite2D", "before_texture": previous, "texture_path": texture_path}}
+
+
+static func _local_target(content: String, node_path: String) -> Dictionary:
+	var parsed := Source.parse_source(content)
+	if not parsed.get("success", false): return parsed
+	var target: Dictionary = parsed["nodes"].get(node_path, {})
+	if target.get("fields", {}).get("type") != "Sprite2D" or target.get("fields", {}).has("instance") or parsed["nodes"]["."]["fields"].has("instance"):
+		return _failure("Texture assignment supports local native Sprite2D nodes in non-inherited scenes.")
+	if parsed["records"][0]["fields"].get("format") != "3": return _failure("Texture assignment requires saved Godot text-scene format 3.")
+	return {"success": true, "source": parsed, "target": target}
 
 
 static func _signature(source: Dictionary, node_path: String, added_reference: String) -> String:

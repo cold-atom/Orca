@@ -5,6 +5,7 @@ const Chat = preload("res://addons/orca/scenes/chat_window.tscn")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Import = preload("res://addons/orca/scripts/local_asset_import.gd")
+const TextSave = preload("res://addons/orca/scripts/external_text_save.gd")
 const References = preload("res://addons/orca/scripts/asset_reference_folders.gd")
 const ReferencePanel = preload("res://addons/orca/scripts/asset_reference_panel.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
@@ -41,6 +42,7 @@ func _run() -> void:
 	view = Chat.instantiate()
 	root.add_child(view)
 	controller = view.agent_controller
+	(get_parent() as EditorPlugin).scene_saved.connect(controller.record_editor_scene_save)
 	api = Harness.TestApi.new()
 	controller.set_api_client_for_testing(api)
 	view._on_new_session_pressed()
@@ -82,6 +84,8 @@ func _run() -> void:
 	_expect(sprite.texture != null and sprite.texture.resource_path == FOLDER + "test.jpg", "a dependent scene edit can use the imported image in the same turn")
 	instance.free()
 	await _finish_turn()
+	await _test_live_sprite(jpeg)
+	await _test_external_save()
 
 	for fixture in [
 		["png", "test.png", "Texture2D"], ["webp", "test.webp", "Texture2D"],
@@ -177,6 +181,158 @@ func _run() -> void:
 	for failure in failures: print("FAIL: ", failure)
 	print("local_asset_import_editor_test: " + ("PASS" if failures.is_empty() else "FAIL"))
 	quit(0 if failures.is_empty() else 1)
+
+
+func _test_live_sprite(jpeg: String) -> void:
+	EditorInterface.open_scene_from_path(SCENE)
+	for frame in 4: await process_frame
+	var scene := EditorInterface.get_edited_scene_root() as Node2D
+	_expect(is_instance_valid(scene) and scene.scene_file_path == SCENE, "the import fixture is the current scene")
+	if scene == null: return
+	var sprite := scene.get_node("Sprite") as Sprite2D
+	EditorInterface.get_selection().clear()
+	EditorInterface.get_selection().add_node(sprite)
+	EditorInterface.edit_node(sprite)
+	await process_frame
+	var previous := sprite.texture
+	var manager := EditorInterface.get_editor_undo_redo()
+	manager.create_action("Earlier user move", UndoRedo.MERGE_DISABLE, scene)
+	manager.add_do_property(scene, "position", Vector2(23, 17))
+	manager.add_undo_property(scene, "position", scene.position)
+	manager.commit_action()
+	var original := FileAccess.get_sha256(SCENE)
+	var imported := FOLDER + "live.jpg"
+	var arguments := {"scene_path": SCENE, "node_path": "./Sprite", "base_hash": original, "texture_path": imported}
+	_send("Import " + jpeg + " and use it on the Sprite in my open scene. Do not run the game.")
+	_call("live_import", {"destination": imported, "source_path": jpeg})
+	view._change_cards["live_import"]._approve.pressed.emit()
+	await _await_result("live_import")
+	_check_import("live_import", jpeg, imported, "Texture2D")
+	_call("stale_sprite", arguments, "propose_sprite_texture_change")
+	var review = view._change_cards.get("stale_sprite")
+	_expect(is_instance_valid(review), "the current sprite opens an exact review")
+	if not is_instance_valid(review): return
+	manager.create_action("Intervening Undo branch", UndoRedo.MERGE_DISABLE, scene)
+	manager.add_do_property(scene, "rotation", 1.0)
+	manager.add_undo_property(scene, "rotation", scene.rotation)
+	manager.commit_action()
+	var history := manager.get_history_undo_redo(manager.get_object_history_id(scene))
+	history.undo()
+	review._apply_button.pressed.emit()
+	await _await_result("stale_sprite")
+	_expect(_tool_result("stale_sprite").contains("Undo history changed") and sprite.texture == previous and history.has_redo(), "stale review cannot overwrite an intervening Undo branch")
+	_call("live_sprite", arguments, "propose_sprite_texture_change")
+	var card = view._change_cards.get("live_sprite")
+	_expect(is_instance_valid(card) and card._apply_button.visible and sprite.texture == previous, "live texture assignment requires review even under project Auto apply: " + _tool_result("live_sprite"))
+	if is_instance_valid(card): card._apply_button.pressed.emit()
+	await _await_result("live_sprite")
+	_expect(sprite.texture != null and sprite.texture.resource_path == imported and FileAccess.get_sha256(SCENE) == original, "assignment changes the live sprite and does not save")
+	_expect(history.has_undo() and history.undo() and sprite.texture == previous and scene.position == Vector2(23, 17), "native Undo restores the exact old texture and keeps the earlier unsaved move")
+	_expect(history.has_redo() and history.redo() and sprite.texture != null and sprite.texture.resource_path == imported, "native Redo reapplies the imported texture")
+	_call("sprite_noop", arguments, "propose_sprite_texture_change")
+	await _await_result("sprite_noop")
+	_expect(_tool_result("sprite_noop").contains("No changes") and not view._change_cards.has("sprite_noop"), "assigning the same verified imported texture does not add an Undo action")
+	await _finish_turn()
+	EditorInterface.save_scene_as(SCENE, false)
+	var deadline := Time.get_ticks_msec() + 2000
+	while controller._proposals.get("live_sprite", {}).get("status") != "saved_editor" and Time.get_ticks_msec() < deadline:
+		await process_frame
+	var saved := FileAccess.get_file_as_string(SCENE)
+	_expect(saved.contains(imported) and not saved.contains(".godot/imported/"), "normal saving serializes the project image reference")
+	_expect(controller._proposals.get("live_sprite", {}).get("status") == "saved_editor",
+		"the editor save receipt verifies the serialized texture reference")
+	EditorInterface.reload_scene_from_path(SCENE)
+	for frame in 4: await process_frame
+	var reopened := EditorInterface.get_edited_scene_root() as Node2D
+	var reopened_sprite := reopened.get_node("Sprite") as Sprite2D
+	_expect(reopened.scene_file_path == SCENE and reopened.position == Vector2(23, 17) and reopened_sprite.texture != null
+		and reopened_sprite.texture.resource_path == imported, "reopening the saved scene resolves the imported texture and preserves the earlier move")
+
+
+func _test_external_save() -> void:
+	var target := source_folder.path_join(".handover")
+	var text := "# Handover\r\n\tCafé 木 — unchanged bytes.\n".repeat(190)
+	controller.set_mode(Controller.AgentMode.PLAN)
+	_send("Plan a note at " + target)
+	_expect(not _offered(TextSave.NAME), "Plan omits external text saving")
+	_call("text_plan", {"text": "note", "destination": target}, TextSave.NAME)
+	_expect(_tool_result("text_plan").contains("Plan mode") and not FileAccess.file_exists(target), "direct Plan dispatch cannot create a review or write")
+	await _finish_turn()
+
+	controller.set_mode(Controller.AgentMode.BUILD)
+	_expect(controller.set_project_auto_apply_enabled(true), "project Auto apply is enabled during external-save review")
+	var home := OS.get_environment("HOME")
+	var hint := "~/" + target.get_file()
+	_send("Write the handover and save it to `" + hint + "`.")
+	_expect(_offered(TextSave.NAME), "Work offers external saving with the matching native helper")
+	OS.set_environment("HOME", source_folder)
+	_call("text_exact", {"text": text, "destination": hint}, TextSave.NAME)
+	OS.set_environment("HOME", home)
+	var card = view._change_cards.get("text_exact")
+	_expect(is_instance_valid(card), "the exact path opens an external text review")
+	if not is_instance_valid(card): return
+	_expect(card._save.visible and card._destination.text.contains(target) and card._preview.text.contains("Handover\\r\n")
+		and not FileAccess.file_exists(target), "the card shows the resolved dotfile and contents; Auto apply cannot save it")
+	for locale in Localization.LOCALES:
+		Localization.select_language(locale)
+		await process_frame
+		_expect(card.get_combined_minimum_size().x <= 221, "the save review fits a narrow dock in " + locale)
+	Localization.select_language("en")
+	card._save.pressed.emit()
+	await _await_result("text_exact")
+	_expect(FileAccess.get_file_as_bytes(target) == text.to_utf8_buffer() and _tool_result("text_exact").contains("Saved"),
+		"the helper publishes exact multi-chunk UTF-8 and mixed line endings")
+	_expect(not controller._proposals.has("text_exact"), "a completed save has no retained edit or revert authority")
+	await _finish_turn()
+
+	var picked := source_folder.path_join("chosen note.md")
+	_send("Save a note outside the project.")
+	_call("text_picked", {"text": "picker-only payload", "destination": picked}, TextSave.NAME)
+	card = view._change_cards["text_picked"]
+	_expect(not card._save.visible, "a model-suggested path has no user provenance")
+	card._choose.pressed.emit()
+	var picker: FileDialog = view._external_text_picker
+	_expect(picker.use_native_dialog and picker.file_mode == FileDialog.FILE_MODE_SAVE_FILE, "the picker uses native Save As when available")
+	picker.canceled.emit()
+	_expect(view._external_text_picker == null and not card._save.visible, "cancelling the picker leaves the review unapproved")
+	card._choose.pressed.emit()
+	view._external_text_picker.file_selected.emit(picked)
+	_expect(card._save.visible and card._destination.text.contains(picked) and not FileAccess.file_exists(picked), "picker selection updates review without writing")
+	card._save.pressed.emit()
+	await _await_result("text_picked")
+	var receipt := _tool_result("text_picked")
+	_expect(FileAccess.get_file_as_string(picked) == "picker-only payload" and not receipt.contains(picked) and not receipt.contains("picker-only"), "result confirms saving without disclosing picker path or text")
+	for event in view._session["events"]:
+		if event.get("id") == "text_picked":
+			_expect(not JSON.stringify(event).contains(picked) and not JSON.stringify(event).contains("picker-only"), "external save events exclude private picker details and body")
+	await _finish_turn()
+
+	var collision := source_folder.path_join("collision.txt")
+	_send("Save the note to " + collision)
+	_call("text_collision", {"text": "replacement", "destination": collision}, TextSave.NAME)
+	var existing := FileAccess.open(collision, FileAccess.WRITE)
+	existing.store_string("already present")
+	existing.close()
+	view._change_cards["text_collision"]._save.pressed.emit()
+	await _await_result("text_collision")
+	_expect(_tool_result("text_collision").contains("already exists") and FileAccess.get_file_as_string(collision) == "already present", "a file created during review wins the collision")
+	await _finish_turn()
+
+	_send("Save outside the project.")
+	_call("text_stop", {"text": text}, TextSave.NAME)
+	view._change_cards["text_stop"]._choose.pressed.emit()
+	var stale_picker: FileDialog = view._external_text_picker
+	controller.cancel_current_request()
+	var stopped := source_folder.path_join("stopped.md")
+	stale_picker.file_selected.emit(stopped)
+	_expect(view._external_text_picker == null and not FileAccess.file_exists(stopped), "Stop dismisses the picker and invalidates a late selection")
+	_send("Save a new note to " + stopped)
+	_call("text_stop_upload", {"text": text, "destination": stopped}, TextSave.NAME)
+	view._change_cards["text_stop_upload"]._save.pressed.emit()
+	controller.cancel_current_request()
+	var deadline := Time.get_ticks_msec() + 12000
+	while controller.is_busy() and Time.get_ticks_msec() < deadline: await process_frame
+	_expect(not controller.is_busy() and not FileAccess.file_exists(stopped), "Stop before commit leaves no file")
 
 
 func _test_reference_workflows() -> void:
@@ -291,8 +447,8 @@ func _call(id: String, arguments: Dictionary, tool: String = Import.NAME) -> voi
 	]})
 
 
-func _offered() -> bool:
-	return api.requests[-1]["tools"].any(func(tool): return tool["function"]["name"] == Import.NAME)
+func _offered(name: String = Import.NAME) -> bool:
+	return api.requests[-1]["tools"].any(func(tool): return tool["function"]["name"] == name)
 
 
 func _tool_result(id: String) -> String:

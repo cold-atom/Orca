@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the fixed asset-copy protocol with real OS files on each helper target."""
+"""Exercise reviewed asset and text publication with real files on each helper target."""
 from __future__ import annotations
 
 import os
@@ -111,6 +111,63 @@ class NativeAssetImportTest(unittest.TestCase):
             self.assertEqual(process.communicate(timeout=5), (b"SOURCE\n", b""))
         self.assertFalse(self.target.exists())
 
+    def start_text(self, target: Path, size: int) -> subprocess.Popen[bytes]:
+        process = subprocess.Popen(
+            [str(self.helper), "--save-text-v1"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self.addCleanup(self.finish_process, process)
+        assert process.stdin is not None
+        process.stdin.write(f"{target.as_posix()}\n{self.parent.as_posix()}\n{uuid.uuid4().hex}\n{size}\n".encode())
+        process.stdin.flush()
+        return process
+
+    def upload_text(self, process: subprocess.Popen[bytes], data: bytes) -> None:
+        assert process.stdout is not None and process.stdin is not None
+        self.assertEqual(process.stdout.readline(), b"READY\n")
+        for offset in range(0, len(data), 2048):
+            process.stdin.write(data[offset:offset + 2048])
+            process.stdin.flush()
+            self.assertEqual(process.stdout.readline(), b"NEXT\n")
+
+    def test_exact_external_text_publication_does_not_replace_a_competing_file(self) -> None:
+        target = self.source.parent / ".handover"
+        line = "# Handover\r\nCafé 木\n".encode()
+        data = line * (32768 // len(line)) + b" " * (32768 % len(line))
+        first = self.start_text(target, len(data))
+        second = self.start_text(target, 0)
+        self.upload_text(first, data)
+        self.upload_text(second, b"")
+        self.assertFalse(target.exists())
+        self.commit(first, b"OK\n")
+        self.commit(second, b"COLLISION\n")
+        self.assertEqual(target.read_bytes(), data)
+        self.assertEqual(list(target.parent.glob(".orca_tmp_*")), [])
+
+    def test_project_and_missing_folders_unsupported_names_and_oversized_text_are_refused(self) -> None:
+        outside = self.source.parent
+        for target, size, expected in (
+            (self.parent / "note.md", 0, b"DESTINATION\n"),
+            (outside / "missing" / "note.md", 0, b"DESTINATION\n"),
+            (outside / "note.gd", 0, b""),
+            (outside / "note.md", 32769, b""),
+        ):
+            with self.subTest(target=target, size=size):
+                process = self.start_text(target, size)
+                self.assertEqual(process.communicate(timeout=5), (expected, b""))
+                self.assertFalse(target.exists())
+
+    def test_external_text_without_commit_remains_unwritten(self) -> None:
+        target = self.source.parent / "README"
+        data = b"no write until commit"
+        process = self.start_text(target, len(data))
+        self.upload_text(process, data)
+        self.assertEqual(process.communicate(timeout=5), (b"", b""))
+        self.assertFalse(target.exists())
+        self.assertEqual(list(target.parent.glob(".orca_tmp_*")), [])
+
     def references(self, query: str) -> list[str]:
         result = subprocess.run(
             [str(self.helper), "--asset-reference-v1"],
@@ -159,6 +216,8 @@ class NativeAssetImportTest(unittest.TestCase):
         ):
             process = self.start(source, target)
             self.assertEqual(process.communicate(timeout=5), (result, b""))
+        process = self.start_text(linked_parent / "note.md", 0)
+        self.assertEqual(process.communicate(timeout=5), (b"DESTINATION\n", b""))
         process = self.start(self.source, self.target)
         self.read_snapshot(process)
         other_directory = self.parent.with_name("moved")

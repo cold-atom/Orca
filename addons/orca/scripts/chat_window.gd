@@ -11,6 +11,7 @@ const MainSceneChangeCard = preload("res://addons/orca/scripts/main_scene_change
 const ProjectSettingsChangeCard = preload("res://addons/orca/scripts/project_settings_change_card.gd")
 const SceneChangeCard = preload("res://addons/orca/scripts/scene_change_card.gd")
 const LocalAssetImportCard = preload("res://addons/orca/scripts/local_asset_import_card.gd")
+const ExternalTextSaveCard = preload("res://addons/orca/scripts/external_text_save_card.gd")
 const ProjectFileCard = preload("res://addons/orca/scripts/project_file_card.gd")
 const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
 const ConfiguredCommandCard = preload("res://addons/orca/scripts/configured_command_card.gd")
@@ -121,6 +122,8 @@ var diagnostics_service
 var account_service
 var _asset_import_picker: FileDialog
 var _asset_picker_change_id := ""
+var _external_text_picker: FileDialog
+var _external_text_picker_change_id := ""
 var mcp_service
 var blender_service
 var update_service
@@ -1535,6 +1538,8 @@ func _on_edit_proposed(proposal: Dictionary, origin_turn_id: int = -1) -> void:
 			card = SceneChangeCard.new()
 		"local_asset":
 			card = LocalAssetImportCard.new()
+		"external_text":
+			card = ExternalTextSaveCard.new()
 		"project_files":
 			card = ProjectFileCard.new()
 		_:
@@ -1570,6 +1575,7 @@ func _on_edit_proposed(proposal: Dictionary, origin_turn_id: int = -1) -> void:
 
 func _proposal_summary(proposal: Dictionary) -> String:
 	if proposal.get("kind") == "project_files": return str(proposal.summary).left(512)
+	if proposal.get("kind") == "external_text": return "Save outside project"
 	if proposal.get("kind") == "local_asset":
 		return ("Import local asset: " + str(proposal.get("filepath", ""))).left(512)
 	if proposal.get("kind", "file_patch") == "scene":
@@ -1630,6 +1636,8 @@ func _proposal_summary(proposal: Dictionary) -> String:
 func _on_edit_resolved(change_id: String, status: String, message: String) -> void:
 	if _asset_import_picker != null and change_id == _asset_picker_change_id:
 		_close_asset_picker(_asset_import_picker)
+	if _external_text_picker != null and change_id == _external_text_picker_change_id:
+		_close_external_text_picker(_external_text_picker)
 	if _change_cards.has(change_id) and is_instance_valid(_change_cards[change_id]):
 		_change_cards[change_id].set_status(status, message)
 		if _change_cards[change_id].has_method("set_revert_available"):
@@ -1653,6 +1661,8 @@ func _on_change_action_requested(change_id: String, action: String, origin_turn_
 			agent_controller.revert_edit(change_id)
 		"choose_asset":
 			_choose_asset_source(change_id, origin_turn_id)
+		"choose_text_destination":
+			_choose_external_text_destination(change_id, origin_turn_id)
 		"inspect_recovery":
 			agent_controller.inspect_script_change(change_id)
 		"auto_apply":
@@ -1706,6 +1716,41 @@ func _on_asset_sources_selected(paths: PackedStringArray, change_id: String, tur
 	if paths.size() == 1:
 		card.begin_import()
 		agent_controller.resolve_edit(change_id, turn_id, true)
+
+
+func _choose_external_text_destination(change_id: String, turn_id: int) -> void:
+	if _external_text_picker != null or not agent_controller.can_choose_external_destination(change_id, turn_id): return
+	var picker := FileDialog.new()
+	Localization.bind(picker, &"title", "Choose where to save this text")
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	picker.use_native_dialog = true
+	picker.show_hidden_files = true
+	var desktop := OS.get_system_dir(OS.SYSTEM_DIR_DESKTOP)
+	if not desktop.is_empty(): picker.current_dir = desktop
+	picker.current_file = "handover.md"
+	picker.file_selected.connect(_on_external_text_destination.bind(change_id, turn_id, picker))
+	picker.canceled.connect(_close_external_text_picker.bind(picker))
+	_external_text_picker = picker
+	_external_text_picker_change_id = change_id
+	add_child(picker)
+	picker.popup_centered_ratio(0.65)
+
+
+func _close_external_text_picker(picker: FileDialog) -> void:
+	if picker != _external_text_picker: return
+	_external_text_picker = null
+	_external_text_picker_change_id = ""
+	picker.hide()
+	picker.queue_free()
+
+
+func _on_external_text_destination(path: String, change_id: String, turn_id: int, picker: FileDialog) -> void:
+	if picker != _external_text_picker or change_id != _external_text_picker_change_id: return
+	_close_external_text_picker(picker)
+	var error: String = agent_controller.select_external_destination(change_id, turn_id, path)
+	var card = _change_cards.get(change_id)
+	if not error.is_empty() and is_instance_valid(card): card.show_detail(error)
 
 
 func _on_open_file_requested(filepath: String, line: int, column: int) -> void:
@@ -2676,7 +2721,7 @@ func _message_event(sender: String, text: String, kind: String, completion: Stri
 
 func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dictionary:
 	var result := {}
-	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset"]:
+	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset", "save_external_text"]:
 		return result # External identities/URIs are not historical navigation.
 	if tool_name == "inspect_animation":
 		return preload("res://addons/orca/scripts/animation_inspector.gd").history_arguments(arguments)
@@ -2833,7 +2878,9 @@ func _update_change_event(change_id: String, status: String, message: String = "
 		var event = events[index]
 		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and (str(event.get("id", "")) == change_id or str(event.get("checkpoint_id", "")) == change_id):
 			event["status"] = status
-			if event.get("kind") in ["local_asset", "project_files"] or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
+			if event.get("kind") == "external_text":
+				event.erase("resolution_message")
+			elif event.get("kind") in ["local_asset", "project_files"] or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
 				event["resolution_message"] = _persisted_recovery_message(message, 1536 if event.get("kind") == "project_files" else 512)
 			else:
 				event.erase("resolution_message")
@@ -2869,7 +2916,7 @@ func _update_staged_change_event(proposal: Dictionary) -> void:
 func _recount_changed_files() -> void:
 	var changed: Dictionary = {}
 	for event in _session.get("events", []):
-		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and str(event.get("status", "")) in ["applied", "applied_recovery", "revert_failed"]:
+		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and event.get("kind") != "external_text" and str(event.get("status", "")) in ["applied", "applied_recovery", "revert_failed"]:
 			changed[str(event.get("filepath", ""))] = true
 	_session["changed_file_count"] = changed.size()
 
@@ -2954,6 +3001,13 @@ func _render_session_event(event: Dictionary) -> void:
 				return
 			if event.get("kind") == "local_asset":
 				_add_message("Import local asset", resolution_message if not resolution_message.is_empty() else filepath, Color(0.62, 0.78, 0.68), "status")
+				return
+			if event.get("kind") == "external_text":
+				var outcome := {
+					"applied": "Saved", "applied_recovery": "Saved; check cleanup",
+					"apply_recovery_required": "Save not confirmed", "pending": "Interrupted",
+				}.get(status, status.replace("_", " ").capitalize()) as String
+				_add_message("Save outside project", outcome, Color(0.62, 0.78, 0.68), "status")
 				return
 			var summary := "%s\n+%d  -%d · %s" % [filepath, int(event.get("additions", 0)), int(event.get("deletions", 0)), status.replace("_", " ").capitalize()]
 			if not resolution_message.is_empty():

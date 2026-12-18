@@ -153,6 +153,7 @@ int main(int argc, char **argv) {
     std::string key(argv[1]);
     if (key == "--asset-import-v1") return asset_import::run();
     if (key == "--asset-reference-v1") return asset_import::search_references();
+    if (key == "--save-text-v1") return asset_import::save_text();
     if (key == "--configured-command-v1") return configured_command::run();
     if (key.size() != 64 || key.find_first_not_of("0123456789abcdef") != std::string::npos) return 1;
     // Also bound an unlock/IPC wait if the editor crashes before it can reap us.

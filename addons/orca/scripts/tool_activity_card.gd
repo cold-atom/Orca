@@ -266,6 +266,8 @@ func _display_name(tool_name: String) -> String:
 			return "Prepare file patch"
 		"import_local_asset":
 			return "Import local asset"
+		"save_external_text":
+			return "Save outside project"
 		"propose_file_operation":
 			return "Project files"
 		"find_reference_assets":

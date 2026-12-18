@@ -1,12 +1,54 @@
 # Orca Development Guide
 
-Last updated: 2026-12-17
+Last updated: 2026-12-18
 
 ## Purpose
 
 This document is the living technical source of truth for Orca. It records what the plugin currently does, how its systems fit together, which safety contracts must be preserved, how work is verified, and what remains to be built.
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
+
+## Orca 1.13.0: open-scene Sprite2D textures and external text saves
+
+`propose_sprite_texture_change(scene_path, base_hash, node_path, texture_path)`
+retains the closed-scene file proposal. For the current saved `.tscn` tab it
+reviews one local native Sprite2D (no attached script) in a non-inherited scene.
+The reviewed baseline binds saved text provenance, exact root/node, live texture
+object and Undo history, source-image hash, and import metadata/cache hashes.
+The native scene guard rejects `@tool` and unsupported node scripts; assignments
+also reject texture/rectangle signal connections on the target. Current-scene
+Apply is always explicit. It creates one Godot Undo action and leaves earlier
+edits and the new texture unsaved. No scene is packed, loaded, focused, or closed.
+
+PNG, JPEG and WebP sources use a current standard Godot texture import (bounded
+16 MiB PNG/WebP `.ctex` cache with source/destination checksum evidence). VRAM
+compression and platform-specific cache variants are unsupported. The editor
+uses the native texture decoder and records the original `res://` image path,
+without replacing the engine's shared resource cache. A successful assignment
+requires a separate normal scene save. The save receipt verifies the serialized
+reference; runtime/startup verification remains separate and respects no-run.
+Strict authenticated Cloud `live_sprite_texture` plus `scene_authoring` enable
+the current-tab variant. Older catalogs can still offer their closed-file route.
+
+`save_external_text(text, destination?)` is a singleton Work tool. A user-named
+absolute or `~/` path can populate the exact review; otherwise the user chooses a
+destination through Save As. Selecting a path updates the review; **Save**
+authorizes only the shown path and text. Project Auto apply does not apply.
+Supports one new UTF-8 `.txt`, `.md` or extensionless file (including dotfiles)
+up to 32 KiB in an existing folder. Native Save As uses Godot's file dialog fallback
+where native dialogs are unavailable. The preview shows carriage returns
+explicitly and does not render the body as Markdown.
+
+`external_text_save.gd` sends the approved bytes and path over the version-matched
+helper's private pipe. The helper checks the directory chain and project identity,
+stages in the chosen directory and publishes without replacing another file. No
+disk write begins until commit. Stop after commit waits for the receipt and may
+report an uncertain outcome; no automatic retry or Revert. The review and picker
+are turn-bound. Tool receipts and persisted activity omit the chosen path and
+text; normal chat still contains user-authored destinations or any text the model
+writes in chat. Cloud requires strict authenticated `external_text_save` plus
+normal managed readiness. Deployment and catalog refresh are separate from the
+local contract.
 
 ## Godot 4.8 compatibility and reviewed project files (unreleased)
 
@@ -163,7 +205,7 @@ on **2026-12-14 UTC** at `0eed161` for Godot 4.7.2. The ZIP, checksum and four
 credential helpers are available. The [release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/49313862287)
 and [Prepare Orca release](https://github.com/cold-atom/Orca/actions/runs/49404743427)
 passed on the exact release revision. See the [changelog](CHANGELOG.md#1120).
-Source metadata, MCP client identity and About/support expectations target 1.12.0.
+The published tag carries 1.12.0 metadata and MCP client identity.
 The updater fixture covers direct upgrades from 1.11.0 and earlier supported
 releases, exact official asset selection, same-version suppression and downgrade
 prevention.
@@ -3164,6 +3206,27 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-18 — Orca 1.13.0 review workflows and Linux release candidate
+
+- Added current-tab Sprite2D texture assignment with exact Work Apply, Godot
+  Undo, and independently verified saved project references. Added exact text
+  and destination review for one new file outside the project.
+- Exercised both workflows in isolated Linux editors on Godot 4.7.2 and 4.8,
+  from a fresh candidate ZIP and after upgrading a checksum-verified published
+  1.12.0 installation. A loopback release fixture also verified that the shipped
+  1.12.0 updater downloads and stages the ZIP, waits for the editor to exit,
+  preserves the original addon and unrelated project bytes, then reopens Orca
+  1.13.0. Both workflow tests used the package's Linux helper manifest with the
+  matching helper provisioned separately. Controller, history, settings,
+  startup, updater and native helper regressions passed.
+- Exercised the actual GTK portal Save As on both Godot versions in isolated
+  X11 sessions: cancel leaves the review unapproved; picking `.handover`
+  writes nothing until the separate Save action, which writes exact UTF-8 bytes.
+  The virtual display emitted a VSync warning; no Orca diagnostics occurred.
+- Companion Cloud catalog and contract tests passed with disposable PostgreSQL.
+  Production Cloud rollout, release-tag CI and the Windows/macOS helper builds
+  and native picker acceptance still require verification. No release was published.
 
 ### 2026-12-17 — Dual-engine support and project file review (unreleased)
 

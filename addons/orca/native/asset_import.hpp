@@ -1,4 +1,4 @@
-// Fixed local asset transfer. Paths travel over private stdin; no shell.
+// Fixed local asset transfer and reviewed text publication over private stdin.
 #include <cerrno>
 #include <cstdint>
 #include <vector>
@@ -9,6 +9,8 @@
 namespace asset_import {
 
 constexpr size_t byte_limit = 32 * 1024 * 1024;
+constexpr size_t text_limit = 32 * 1024;
+constexpr size_t text_chunk = 2048;
 
 static bool safe_component(const std::string &name) {
     return !name.empty() && name != "." && name != ".." &&
@@ -44,11 +46,13 @@ struct Paths {
     ~Paths() {
         for (const auto handle : directories) CloseHandle(handle);
     }
-    bool open_parent(const std::string &path) {
+    bool open_parent(const std::string &path, const Paths *excluded = nullptr) {
         if (path.size() < 4 || path[1] != ':' || path[2] != '/' ||
             !((path[0] >= 'A' && path[0] <= 'Z') || (path[0] >= 'a' && path[0] <= 'z'))) return false;
         std::vector<std::string> parts;
         if (!split(path, 3, parts)) return false;
+        BY_HANDLE_FILE_INFORMATION project{};
+        if (excluded && !GetFileInformationByHandle(excluded->directories.back(), &project)) return false;
         parent = L"\\\\?\\" + wide(path.substr(0, 2)) + L"\\";
         for (size_t i = 0; i < parts.size(); ++i) {
             // Do not share deletion while verifying and using the chain.
@@ -61,6 +65,8 @@ struct Paths {
             if (!GetFileInformationByHandle(handle, &info) ||
                 !(info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) ||
                 (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
+            if (excluded && info.dwVolumeSerialNumber == project.dwVolumeSerialNumber &&
+                info.nFileIndexHigh == project.nFileIndexHigh && info.nFileIndexLow == project.nFileIndexLow) return false;
             const auto component = wide(parts[i]);
             if (component.empty() || component.back() == L'.' || component.back() == L' ') return false;
             if (i + 1 == parts.size()) name = component;
@@ -86,17 +92,18 @@ static bool read_source(const Paths &source, std::vector<char> &bytes) {
     return ok;
 }
 
-static const char *install(const Paths &destination, const std::string &, const std::string &token, const std::vector<char> &bytes) {
+static const char *install(const Paths &destination, const std::string &, const std::string &token, const std::vector<char> &bytes, const Paths *project = nullptr) {
+    const bool asset = project == nullptr;
     const auto target = destination.parent + destination.name;
-    if (GetFileAttributesW((target + L".import").c_str()) != INVALID_FILE_ATTRIBUTES) return "COLLISION";
+    if (asset && GetFileAttributesW((target + L".import").c_str()) != INVALID_FILE_ATTRIBUTES) return "COLLISION";
     const auto stage = destination.parent + L".orca_tmp_" + wide(token);
     const auto file = CreateFileW(stage.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) return "WRITE";
     DWORD written = 0;
     const auto count = static_cast<DWORD>(bytes.size());
-    const bool ready = WriteFile(file, bytes.data(), count, &written, nullptr) && count == written && FlushFileBuffers(file);
+    const bool ready = (bytes.empty() || (WriteFile(file, bytes.data(), count, &written, nullptr) && count == written)) && FlushFileBuffers(file);
     CloseHandle(file);
-    const bool sidecar = GetFileAttributesW((target + L".import").c_str()) != INVALID_FILE_ATTRIBUTES;
+    const bool sidecar = asset && GetFileAttributesW((target + L".import").c_str()) != INVALID_FILE_ATTRIBUTES;
     if (ready && !sidecar && MoveFileExW(stage.c_str(), target.c_str(), MOVEFILE_WRITE_THROUGH)) return "OK";
     const DWORD failure = GetLastError();
     if (!DeleteFileW(stage.c_str())) return "CLEANUP";
@@ -112,17 +119,18 @@ struct Paths {
     ~Paths() {
         if (parent >= 0) close(parent);
     }
-    bool open_parent(const std::string &path) {
+    bool open_parent(const std::string &path, const Paths *excluded = nullptr) {
         if (path.empty() || path.front() != '/') return false;
         std::vector<std::string> parts;
-        if (!split(path, 1, parts)) return false;
+        if (!split(path, 1, parts) || parts.empty()) return false;
         parent = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (parent < 0) return false;
+        if (parent < 0 || (excluded && same_parent(*excluded))) return false;
         for (size_t i = 0; i + 1 < parts.size(); ++i) {
             int next = openat(parent, parts[i].c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
             if (next < 0) return false;
             close(parent);
             parent = next;
+            if (excluded && same_parent(*excluded)) return false;
         }
         name = parts.back();
         return true;
@@ -163,12 +171,13 @@ static bool read_source(const Paths &source, std::vector<char> &bytes) {
     return ok;
 }
 
-static const char *install(const Paths &destination, const std::string &output, const std::string &token, const std::vector<char> &bytes) {
+static const char *install(const Paths &destination, const std::string &output, const std::string &token, const std::vector<char> &bytes, const Paths *project = nullptr) {
+    const bool asset = project == nullptr;
     struct stat existing{};
     const auto sidecar = destination.name + ".import";
-    if (!fstatat(destination.parent, sidecar.c_str(), &existing, AT_SYMLINK_NOFOLLOW) || errno != ENOENT) return "COLLISION";
+    if (asset && (!fstatat(destination.parent, sidecar.c_str(), &existing, AT_SYMLINK_NOFOLLOW) || errno != ENOENT)) return "COLLISION";
     const auto stage = ".orca_tmp_" + token;
-    const int file = openat(destination.parent, stage.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0666);
+    const int file = openat(destination.parent, stage.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, asset ? 0666 : 0600);
     if (file < 0) return "WRITE";
     size_t offset = 0;
     while (offset < bytes.size()) {
@@ -180,9 +189,9 @@ static const char *install(const Paths &destination, const std::string &output, 
     const bool ready = offset == bytes.size() && !fsync(file);
     const bool closed = !close(file);
     Paths current;
-    const bool still_bound = current.open_parent(output) && destination.same_parent(current);
+    const bool still_bound = current.open_parent(output, project) && destination.same_parent(current);
     // linkat has create-if-absent semantics; POSIX rename would overwrite.
-    const bool sidecar_found = !fstatat(destination.parent, sidecar.c_str(), &existing, AT_SYMLINK_NOFOLLOW) || errno != ENOENT;
+    const bool sidecar_found = asset && (!fstatat(destination.parent, sidecar.c_str(), &existing, AT_SYMLINK_NOFOLLOW) || errno != ENOENT);
     const bool installed = ready && closed && still_bound && !sidecar_found && !linkat(destination.parent, stage.c_str(),
         destination.parent, destination.name.c_str(), 0);
     const int failure = errno;
@@ -228,6 +237,57 @@ static int run() {
     }
 #endif
     std::cout << install(destination, output, token, bytes) << '\n';
+    return 0;
+}
+
+static bool text_filename(const std::string &output) {
+    auto name = output.substr(output.find_last_of('/') + 1);
+    for (auto &c : name) if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
+    const auto dot = name.find_last_of('.');
+    const auto extension = dot == std::string::npos ? "" : name.substr(dot + 1);
+    if (dot != std::string::npos && dot != 0 && extension != "md" && extension != "txt") return false;
+#ifdef _WIN32
+    const auto stem = name.substr(0, name.find('.'));
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul" || stem == "conin$" || stem == "conout$" ||
+        (stem.size() == 4 && (stem.compare(0, 3, "com") == 0 || stem.compare(0, 3, "lpt") == 0) &&
+         stem[3] >= '0' && stem[3] <= '9')) return false;
+#endif
+    return true;
+}
+
+static int save_text() {
+    std::thread([] {
+        std::this_thread::sleep_for(std::chrono::seconds(30));
+        std::_Exit(3);
+    }).detach();
+    std::string output, root, token, length, decision;
+    if (!read_line(output, true) || !read_line(root, true) || !read_line(token) || !read_line(length) ||
+        output.size() > 1024 || !text_filename(output) || token.size() != 32 ||
+        token.find_first_not_of("0123456789abcdef") != std::string::npos ||
+        length.empty() || length.size() > 5 || length.find_first_not_of("0123456789") != std::string::npos) return 1;
+    const auto size = static_cast<size_t>(std::stoul(length));
+    if (size > text_limit) return 1;
+    Paths project;
+    if (root.empty() || !project.open_parent(root + (root.back() == '/' ? "" : "/") + ".orca-root")) {
+        std::cout << "PROJECT\n";
+        return 0;
+    }
+    Paths destination;
+    if (!destination.open_parent(output, &project)) {
+        std::cout << "DESTINATION\n";
+        return 0;
+    }
+    std::vector<char> bytes(size);
+    std::cout << "READY\n" << std::flush;
+    for (size_t offset = 0; offset < size;) {
+        const auto remaining = size - offset;
+        const auto count = remaining < text_chunk ? remaining : text_chunk;
+        if (!std::cin.read(bytes.data() + offset, static_cast<std::streamsize>(count))) return 1;
+        offset += count;
+        std::cout << "NEXT\n" << std::flush;
+    }
+    if (!read_line(decision) || decision != "commit") return 0;
+    std::cout << install(destination, output, token, bytes, &project) << '\n';
     return 0;
 }
 

@@ -27,6 +27,7 @@ const ProjectCodeNavigation = preload("res://addons/orca/scripts/project_code_na
 const AnimationInspector = preload("res://addons/orca/scripts/animation_inspector.gd")
 const ProjectFileSearch = preload("res://addons/orca/scripts/project_file_search.gd")
 const SpriteTextureProposal = preload("res://addons/orca/scripts/sprite_texture_proposal.gd")
+const EditorSpriteTexture = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
 
 const MAX_READ_FILE_BYTES := 2 * 1024 * 1024
 const MAX_READ_LINES := 400
@@ -1203,7 +1204,13 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 				if typeof(arguments.get(field)) != TYPE_STRING: return {"success": false, "error": "Texture proposals require project scene/texture paths."}
 				var error := _validate_path(arguments[field], field == "scene_path")
 				if not error.is_empty(): return {"success": false, "error": error}
-			return SpriteTextureProposal.prepare(change_id, arguments)
+			var live := Engine.is_editor_hint() and EditorContext.is_scene_open(arguments["scene_path"])
+			var texture := SpriteTextureProposal.prepare(change_id, arguments, live)
+			if live and texture.get("success", false):
+				var image: Dictionary = texture["_texture_image"]
+				texture.erase("_texture_image")
+				return EditorSpriteTexture.new().build(texture, image)
+			return texture
 		"propose_scene_changes":
 			for key in arguments:
 				if str(key) not in ["scene_path", "base_hash", "operations"]:
@@ -1484,6 +1491,7 @@ static func _bounded_configuration_value(value, work: Array, depth: int) -> bool
 static func _apply_scene_change(proposal: Dictionary) -> String:
 	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
 	if proposal.get("scene_validation") in ["sprite_texture", "textured_child"] and proposal.has("application_strategy"): return "Error: Textured scene edits require a fresh saved-scene review."
+	if proposal.get("scene_validation") == "live_sprite_texture" and (proposal.get("application_strategy") != "editor_current" or not proposal.get("_editor_transaction") is EditorSpriteTexture): return "Error: The live texture review is unavailable."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Prepare a fresh proposal."
@@ -1558,6 +1566,7 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 static func _revert_scene_change(proposal: Dictionary) -> String:
 	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
 	if proposal.get("scene_validation") in ["sprite_texture", "textured_child"] and proposal.has("application_strategy"): return "Error: Textured scene edits require a fresh saved-scene review."
+	if proposal.get("scene_validation") == "live_sprite_texture" and (proposal.get("application_strategy") != "editor_current" or not proposal.get("_editor_transaction") is EditorSpriteTexture): return "Error: Use Godot Undo for this live texture change."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Use Godot's Undo history."

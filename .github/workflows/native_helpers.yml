@@ -51,7 +51,7 @@ jobs:
         run: python scripts/install_ci_godot.py
       - name: Test native protocol, vault, locking and editor-process persistence
         run: python scripts/test_native_credentials.py
-      - name: Test no-overwrite native asset transfer
+      - name: Test no-overwrite native asset and text publication
         run: python scripts/test_native_asset_import.py
       - name: Test configured command supervision
         run: python scripts/test_native_configured_commands.py

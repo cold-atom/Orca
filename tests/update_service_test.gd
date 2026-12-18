@@ -88,6 +88,9 @@ func _run() -> void:
 		check(candidate.get("release", {}).get("url") == Service.DOWNLOAD_ROOT + "v1.12.0/orca-v1.12.0.zip", "1.12.0 update selects its exact version-bound official ZIP")
 		check(Service.normalize_release(release(installed), "1.12.0").get("release", {"bad": true}).is_empty(), "older release " + installed + " must not downgrade installed 1.12.0")
 	check(Service.normalize_release(release("1.12.0"), "1.12.0").get("release", {"bad": true}).is_empty(), "installed 1.12.0 gives no same-version update")
+	var review_release := Service.normalize_release(release("1.13.0"), "1.12.0")
+	check(review_release.get("release", {}).get("url") == Service.DOWNLOAD_ROOT + "v1.13.0/orca-v1.13.0.zip", "1.12.0 selects the exact 1.13.0 ZIP")
+	check(Service.normalize_release(release("1.13.0"), "1.13.0").get("release", {"bad": true}).is_empty(), "installed 1.13.0 gives no same-version update")
 	check(Service.normalize_release(release("1.3.0"), "1.3.0").get("release", {"bad": true}).is_empty(), "same version gives no update")
 	check(Service.normalize_release(release("1.2.0"), "1.3.0").get("release", {"bad": true}).is_empty(), "older release never downgrades")
 	for field in ["draft", "prerelease"]:

@@ -2,6 +2,24 @@
 
 All notable changes to Orca are documented in this file.
 
+## 1.13.0
+
+**Asset Workflows & Reviewed Saves** for Godot 4.7.2 and 4.8.
+
+### Added
+
+- Import local images, audio, fonts and supported GLB assets under explicit review. Search approved reference folders by filename and import up to four selected files at once.
+- Assign an imported PNG, JPEG or WebP to an existing Sprite2D in the current open scene. One Godot Undo restores the previous texture; earlier unsaved edits stay intact.
+- Review the exact contents and destination before saving a new UTF-8 note outside the project. Supports Save As, `.txt`, `.md` and extensionless filenames such as `.handover`; existing files are preserved.
+- Review project folder creation, move, rename, duplicate and delete operations. Run saved development commands after reviewing each invocation.
+
+### Fixed
+
+- [#24](https://github.com/cold-atom/Orca/issues/24): Stopping a turn safely keeps the conversation open when Orca can retain its completed work.
+- Configured commands recognize completed macOS process groups that only contain exited processes awaiting cleanup. Configured-command Settings also fit narrower docks.
+
+Matching managed tools require the Orca Cloud API/catalog update.
+
 ## 1.12.0
 
 **Mistral, Z.ai & Workflow Reliability** for Godot 4.7.2.

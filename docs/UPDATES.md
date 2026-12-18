@@ -95,7 +95,9 @@ on macOS remains a platform check. See [issue #12](https://github.com/cold-atom/
 ## Native credential helper
 
 Plugin ZIPs contain **no compiled executables**. Cloud account connections use a
-separately published OS-vault helper. BYOK and local providers do not need it.
+separately published native helper. Reviewed local asset imports and external
+text saves also use this helper. Ordinary BYOK and local model requests can run
+while it is unavailable.
 
 1. Install/enable Orca normally. When the plugin runs, it checks the exact cached
    helper and quietly prepares it in the background if missing. This cannot run

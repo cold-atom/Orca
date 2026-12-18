@@ -156,6 +156,7 @@ func _run() -> void:
 	check(not old_names.has("inspect_animation"), "legacy Cloud catalogs omit animation inspection")
 	check(not old_names.has("import_local_asset"), "legacy Cloud catalogs omit local asset import")
 	check(not old_names.has("propose_file_operation"), "legacy Cloud catalogs omit project file operations")
+	check(not old_names.has("save_external_text") and not controller._turn_allows_live_texture(), "legacy Cloud catalogs omit the new review capabilities")
 	controller._turn_asset_references = {"fixture": {"path": "private fixture"}}
 	controller._turn_commands = {"test-project": {"executable": "private fixture"}}
 	check(not controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "legacy Cloud catalogs omit new reference vocabulary even with local approvals")
@@ -164,11 +165,18 @@ func _run() -> void:
 	service.models[0]["asset_references"] = true
 	service.models[0]["configured_commands"] = true
 	service.models[0]["project_files"] = true
+	service.models[0]["scene_authoring"] = true
+	service.models[0]["live_sprite_texture"] = true
+	service.models[0]["external_text_save"] = true
 	controller._turn_provider_config = service.profile_config("model-fixture")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "import_local_asset"), "authenticated asset vocabulary enables the Work schema")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "strict authenticated reference vocabulary enables approved-folder search")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "run_configured_command" and not JSON.stringify(tool).contains("private fixture")), "strict Cloud command flag exposes the alias schema only")
 	check(controller._get_tool_definitions().any(func(tool): return tool.function.name == "propose_file_operation"), "authenticated project file capability enables Work proposals")
+	check(controller._turn_allows_live_texture() and controller._turn_provider_config["hosted_external_text_save"], "authenticated catalog opt-ins reach the turn snapshot")
+	service.models[0]["live_sprite_texture"] = "true"
+	service.models[0]["external_text_save"] = 1
+	check(controller._turn_allows_live_texture() and not service.profile_config("model-fixture")["hosted_live_sprite_texture"] and not service.profile_config("model-fixture")["hosted_external_text_save"], "new capability gates stay fixed for the turn and reject non-booleans")
 	service.models[0]["project_files"] = "true"
 	check(controller._turn_allows_project_files() and not service.profile_config("model-fixture")["hosted_project_files"], "file operations require a strict turn-fixed flag")
 	service.models[0]["local_asset_import"] = "true"

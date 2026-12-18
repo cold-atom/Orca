@@ -341,6 +341,9 @@ func _sanitize_event(raw) -> Dictionary:
 				event["help_topic"] = help_topic
 			return event
 		"change":
+			if raw.get("kind") == "external_text":
+				event.merge({"id": _bounded_text(str(raw.get("id", "")), 160), "kind": "external_text", "summary": "Save outside project", "status": _bounded_text(str(raw.get("status", "")), 32)})
+				return event
 			for field in ["id", "filepath", "kind", "summary", "status", "validation_message", "resolution_message"]:
 				event[field] = _bounded_text(str(raw.get(field, "")), MAX_SUMMARY_CHARS if field in ["validation_message", "resolution_message"] else 256)
 			event["additions"] = maxi(0, int(raw.get("additions", 0)))
@@ -353,7 +356,7 @@ func _sanitize_event(raw) -> Dictionary:
 
 
 func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
-	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset"]:
+	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset", "save_external_text"]:
 		return {}
 	if typeof(raw) != TYPE_DICTIONARY:
 		return {}

@@ -41,6 +41,7 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		"reverted": ["Reverted", ""], "interrupted": ["Interrupted", ""],
 		"cancelled": ["Cancelled", ""], "review": ["Review", ""],
 		"asset_imported": ["Imported", ""], "asset_copied": ["Copied", ""],
+		"external_text_saved": ["Saved", ""],
 		"trust_review": ["Review", "Script trust review."],
 		"applied_recovery": ["Applied", "Check recovery before further changes."],
 		"reverted_recovery": ["Reverted", "Check recovery before further changes."],
@@ -75,7 +76,7 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 	var color := Color(0.67, 0.7, 0.76)
 	if outcome in ["running", "applying", "review", "startup_running"]:
 		color = Color(0.55, 0.72, 0.95)
-	elif outcome in ["completed", "applied", "saved_editor", "startup_passed", "asset_imported"]:
+	elif outcome in ["completed", "applied", "saved_editor", "startup_passed", "asset_imported", "external_text_saved"]:
 		color = Color(0.45, 0.82, 0.55)
 	elif outcome in ["failed", "revert_failed", "recovery_conflict", "editor_changed", "startup_failed"]:
 		color = Color(0.95, 0.4, 0.4)

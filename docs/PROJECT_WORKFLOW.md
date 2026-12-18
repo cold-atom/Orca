@@ -56,6 +56,25 @@ FileSystem** to locate it; use Godot's FileSystem dock if you need to remove it.
 The import requires the matching verified native helper. An image attached for
 visual context is separate and does not create a project asset.
 
+### Assign an imported image to the open Sprite2D
+
+Keep the saved scene current. In Work, ask Orca to import the image and assign it
+to a specific existing Sprite2D, or name a supported image already imported in
+the project. After import, review the node and image and choose **Apply**. The
+scene stays open; Godot Undo restores the previous texture and preserves earlier
+edits. Save the scene in Godot when ready. The target must be local and scriptless;
+PNG, JPEG and WebP use a regular Godot texture import. This applies to texture
+assignment on existing nodes; closed scenes keep their file review workflow.
+
+## Save a text note outside the project
+
+In Work, ask “Write a handover note and save it to `~/Desktop/.handover`.”
+The card shows the complete text and resolved path. If you omit the path, choose
+**Save As…** and select an existing folder. Review the result and choose **Save**,
+including when Auto apply is on. Orca can create one new `.txt`, `.md`, or
+extensionless UTF-8 file of up to 32 KiB and leaves existing files intact. This
+workflow requires the matching verified native helper.
+
 ## Run a configured development command (unreleased)
 
 Under **Settings → System → Configured commands**, save a name such as

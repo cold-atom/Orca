@@ -16,6 +16,7 @@ const FIELDS := ["version", "id", "kind", "filepath", "old_content", "new_conten
 
 static func can_auto_apply(proposal: Dictionary) -> bool:
 	var kind := str(proposal.get("kind", ""))
+	if proposal.get("scene_validation") == "live_sprite_texture": return false
 	if not TOOL_KINDS.has(kind) or not path_error(str(proposal.get("filepath", ""))).is_empty(): return false
 	if proposal.get("tool_name") != TOOL_KINDS[kind] and not (kind == "scene" and proposal.get("tool_name") == "propose_sprite_texture_change"): return false
 	var path: String = proposal["filepath"]
