@@ -3,6 +3,13 @@ extends "res://addons/orca/scripts/providers/provider_base.gd"
 
 const ORIGIN := "https://cloud.aiorca.dev"
 const BASE_URL := ORIGIN + "/v1"
+const HISTORY_CAPABILITIES := {
+	"save_external_text": "hosted_external_text_save",
+	"import_local_asset": "hosted_local_asset_import",
+	"find_reference_assets": "hosted_asset_references",
+	"run_configured_command": "hosted_configured_commands",
+	"propose_file_operation": "hosted_project_files",
+}
 
 
 func definition() -> Dictionary:
@@ -15,12 +22,101 @@ func apply_chat_options(body: Dictionary, effort: String) -> void:
 
 
 func prepare_messages(messages: Array, config: Dictionary) -> Array:
+	messages = project_history(messages, config)
 	var result := super.prepare_messages(messages, config)
 	if config.get("continuation_style") == "reasoning_content":
 		for index in result.size():
 			if typeof(messages[index]) == TYPE_DICTIONARY and messages[index].get("role") == "assistant" and typeof(messages[index].get("reasoning_content")) == TYPE_STRING:
 				result[index]["reasoning_content"] = messages[index]["reasoning_content"]
 	return result
+
+
+static func project_history(messages: Array, config: Dictionary) -> Array:
+	if config.get("provider") != "orca_cloud":
+		return messages
+	var active_user := -1
+	for index in range(messages.size() - 1, -1, -1):
+		if messages[index] is Dictionary and messages[index].get("role") == "user":
+			active_user = index
+			break
+	var projected := []
+	var omitted_indices := {}
+	for index in messages.size():
+		if omitted_indices.has(index):
+			continue
+		var message = messages[index]
+		if message is Dictionary and message.get("role") == "assistant" and message.get("tool_calls", []) is Array:
+			if index < active_user:
+				message = _without_historical_continuation(message)
+			message = _project_unavailable_tools(messages, index, message, config, omitted_indices)
+		projected.append(message)
+	return projected
+
+
+static func _without_historical_continuation(message: Dictionary) -> Dictionary:
+	var projected := message.duplicate()
+	for field in ["reasoning_content", "reasoning", "reasoning_details", "_orca_responses", "_orca_anthropic", "_orca_zhipu"]:
+		projected.erase(field)
+	if message.get("tool_calls", []).any(func(call): return call is Dictionary and call.has("extra_content")):
+		var calls: Array = message["tool_calls"].duplicate(true)
+		for call in calls:
+			if call is Dictionary: call.erase("extra_content")
+		projected["tool_calls"] = calls
+	return projected
+
+
+static func _project_unavailable_tools(messages: Array, index: int, message: Dictionary, config: Dictionary, omitted_indices: Dictionary) -> Dictionary:
+	var calls: Array = message.get("tool_calls", [])
+	if calls.is_empty() or calls.size() > 16 or index + calls.size() >= messages.size():
+		return message
+	var results := {}
+	for result_index in range(index + 1, index + 1 + calls.size()):
+		var result = messages[result_index]
+		if not result is Dictionary or result.get("role") != "tool" or not result.get("tool_call_id") is String or results.has(result["tool_call_id"]):
+			return message
+		results[result.get("tool_call_id")] = result_index
+	# Never split an active, provider-owned continuation envelope. Historical
+	# calls can be projected only after the whole batch's pairing is established.
+	if message.has("reasoning_content"):
+		return message
+	var seen := {}
+	var kept := []
+	var receipts := PackedStringArray()
+	var removed := []
+	for call in calls:
+		if not call is Dictionary or not call.get("function") is Dictionary or not results.has(call.get("id")) or seen.has(call["id"]) or call.has("extra_content"):
+			return message
+		seen[call["id"]] = true
+		var name = call["function"].get("name")
+		var result_index: int = results[call["id"]]
+		var result: Dictionary = messages[result_index]
+		if result.has("name") and result["name"] != name: return message
+		var supported = config.get(HISTORY_CAPABILITIES.get(name, ""))
+		if HISTORY_CAPABILITIES.has(name) and not (typeof(supported) == TYPE_BOOL and supported):
+			removed.append(result_index)
+			receipts.append(_historical_receipt(name, str(result.get("content", ""))))
+		else:
+			kept.append(call)
+	if receipts.is_empty(): return message
+	for result_index in removed: omitted_indices[result_index] = true
+	var projected := message.duplicate()
+	projected.erase("tool_calls")
+	if not kept.is_empty(): projected["tool_calls"] = kept
+	var text := str(message.get("content", "")) if message.get("content") is String else ""
+	projected["content"] = (text + "\n\n" if not text.is_empty() else "") + "\n".join(receipts)
+	return projected
+
+
+static func _historical_receipt(name: String, receipt: String) -> String:
+	match name:
+		"save_external_text":
+			var saved := receipt == "Saved the reviewed text outside the project." or receipt.begins_with("The file was saved.")
+			return "Earlier external text save: saved outside the project." if saved else "Earlier external text save: no confirmed save in this receipt."
+		"import_local_asset": return "Earlier local asset import. Check the current project for the imported files."
+		"find_reference_assets": return "Earlier search of local asset reference folders. The filenames are unavailable in this request."
+		"run_configured_command": return "Earlier configured command attempt. The original result is unavailable in this request."
+		"propose_file_operation": return "Earlier project file operation. Inspect the current project before relying on its outcome."
+	return ""
 
 
 func normalize_models(response) -> Array[Dictionary]:

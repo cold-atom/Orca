@@ -36,8 +36,10 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb libgl1 libxi6 libxrender1 libxkbcommon0
+          sudo apt-get install -y xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsecret-1-dev
           xvfb-run -a python -m unittest discover -s tests -p blender_live_test.py -v
       - name: Verify editor approvals, import, placement, Undo and cancellation
         if: runner.os == 'Linux'
-        run: python tests/run_editor_test.py blender_workspace_editor_test.gd --blender-workspace-executable "$ORCA_TEST_BLENDER_BIN"
+        run: |
+          python scripts/build_native_helper.py
+          python tests/run_editor_test.py blender_workspace_editor_test.gd --blender-workspace-executable "$ORCA_TEST_BLENDER_BIN"

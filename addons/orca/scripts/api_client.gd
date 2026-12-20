@@ -8,6 +8,7 @@ const ProviderRegistry = preload("res://addons/orca/scripts/provider_registry.gd
 const EndpointPolicy = preload("res://addons/orca/scripts/endpoint_policy.gd")
 const ResponsesProtocol = preload("res://addons/orca/scripts/responses_protocol.gd")
 const AnthropicMessages = preload("res://addons/orca/scripts/anthropic_messages.gd")
+const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 const DeepSeekCompatibility = preload("res://addons/orca/scripts/deepseek_response_compatibility.gd")
 const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
 
@@ -226,10 +227,7 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 			return
 		body = converted["body"]
 	else:
-		if provider_id != "zhipu":
-			projected = projected.duplicate(true)
-			for message in projected:
-				if typeof(message) == TYPE_DICTIONARY: message.erase("_orca_zhipu")
+		projected = ChatContinuation.project(projected, request_config)
 		body = {"model": request_config.get("model", ""), "messages": provider.prepare_messages(projected, request_config), "stream": true, "stream_options": {"include_usage": true}}
 		if not tools.is_empty():
 			body["tools"] = tools
@@ -1015,6 +1013,7 @@ func _complete_stream(request_id: int) -> void:
 		assistant_message["reasoning_details"] = _reasoning_details.duplicate(true)
 	if _configured_provider == "zhipu":
 		ProviderRegistry.get_provider("zhipu").seal_reasoning(assistant_message, _reasoning_content, _request_config_snapshot)
+	ChatContinuation.bind_message(assistant_message, _request_config_snapshot)
 
 	var response := {
 		"choices": [{
@@ -1119,6 +1118,8 @@ func _complete_json_response(request_id: int) -> void:
 		data["choices"][0]["message"].erase(ResponsesProtocol.PRIVATE_FIELD)
 	if _configured_api_mode != "anthropic_messages":
 		data["choices"][0]["message"].erase(AnthropicMessages.PRIVATE_FIELD)
+	if _configured_api_mode == "chat_completions":
+		ChatContinuation.bind_message(data["choices"][0]["message"], _request_config_snapshot)
 	data["requested_model"] = _configured_request_model
 	data["requested_api_url"] = _configured_api_url
 	data["requested_provider"] = _configured_provider

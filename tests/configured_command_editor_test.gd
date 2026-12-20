@@ -48,6 +48,9 @@ func _run() -> void:
 	_expect(Commands.save("shell", "/bin/bash", directory, PackedStringArray(), 5) != "", "shell executables are not a configured-command entry point")
 	_expect(Commands.save("test-failure", executable, directory, _arguments("inspect", ["7"]), 5).is_empty(), "configure a deterministic nonzero exit")
 	_expect(Commands.save("slow", executable, directory, _arguments("spawn"), 10).is_empty(), "configure a cancellable process tree")
+	var tail := "前明細: Café".to_utf8_buffer().slice(1)
+	var receipt := Commands._from_native(PackedStringArray(["RESULT", "exited", "0", str(tail.size()), "1"]), tail)
+	_expect(receipt.local_output == "明細: Café" and receipt.output_dropped == 3, "a truncated UTF-8 character must not corrupt the rest of the command output")
 
 	controller.set_mode(Controller.AgentMode.PLAN)
 	_send("Plan the build.")

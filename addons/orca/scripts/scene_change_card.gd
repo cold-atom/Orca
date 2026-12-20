@@ -186,7 +186,7 @@ func configure(proposal: Dictionary) -> void:
 				_title_label.text = "Create Scene"
 				Localization.bind(details, &"text", "Target  %s\nRoot    %s \"%s\"", [target, str(summary.get("root_type", "")), str(summary.get("root_name", ""))])
 		details.tooltip_text = str(proposal.get("filepath", ""))
-		if editor_current:
+		if editor_current and summary.get("operation") != "assign_sprite_texture":
 			# Add a translated disclosure without replacing the existing bound review.
 			var bindings: Dictionary = details.get_meta(Localization.BINDINGS, {})
 			var parts: Array = bindings.get(&"text", {}).get("parts", []).duplicate(true)

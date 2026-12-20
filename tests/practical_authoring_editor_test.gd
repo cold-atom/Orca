@@ -7,6 +7,8 @@ const SceneCard = preload("res://addons/orca/scripts/scene_change_card.gd")
 const ActivityCard = preload("res://addons/orca/scripts/tool_activity_card.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
+const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
+const FileOperation = preload("res://addons/orca/scripts/project_file_operation.gd")
 const SCENE := "res://authoring_scene.tscn"
 const TEXTURE := "res://authoring_texture.png"
 var failures := PackedStringArray()
@@ -112,16 +114,56 @@ func _run() -> void:
 	if cards.has("camera"): cards["camera"]._apply_button.pressed.emit()
 	api.complete({"content": "Assigned texture and added camera."})
 	await process_frame
+	var alternate_texture := "res://alternate_texture.png"
+	_expect(image.save_png(alternate_texture) == OK, "alternate texture must be available for a distinct assignment")
 	EditorInterface.get_resource_filesystem().scan()
 	await _wait_filesystem()
+	var saved_scene := FileAccess.get_file_as_string(SCENE)
+	texture["base_hash"] = saved_scene.sha256_text()
+	texture["texture_path"] = alternate_texture
+	var closed_review := Tools.prepare_reviewed_change("propose_sprite_texture_change", "closed", texture)
+	_expect(closed_review.get("success", false) and not closed_review.get("no_changes", true)
+		and closed_review.get("scene_validation") == "sprite_texture", "a closed scene should prepare a saved-file texture review")
+	var alias_path := SCENE.to_upper().replace("RES://", "res://").replace(".TSCN", ".tscn")
+	if not FileAccess.file_exists(alias_path):
+		# Exercise filesystem identity even on a case-sensitive CI filesystem.
+		var link_exit := OS.execute("/usr/bin/python3", ["-c", "import os, sys; os.link(*sys.argv[1:])",
+			ProjectSettings.globalize_path(SCENE), ProjectSettings.globalize_path(alias_path)])
+		_expect(link_exit == 0, "the equivalent scene filename is available")
+	var alias_arguments := texture.duplicate()
+	alias_arguments["scene_path"] = alias_path
+	var alias_review := Tools.prepare_reviewed_change("propose_sprite_texture_change", "alias", alias_arguments)
+	_expect(alias_review.get("success", false) and not alias_review.get("no_changes", true), "the alias is reviewable while the scene is closed")
+	await _wait_filesystem()
+	var duplicate := FileOperation.new()
+	var duplicate_args := {"operation": "duplicate", "path": alias_path, "destination": "res://authoring_copy.tscn"}
+	var file_review := duplicate.prepare("alias_copy", duplicate_args)
+	_expect(file_review.get("success", false), "a closed scene can be reviewed for duplication: " + str(file_review.get("error", "")))
 	EditorInterface.open_scene_from_path(SCENE)
-	for _frame in 3: await process_frame
+	await _wait_filesystem()
 	var root_scene := EditorInterface.get_edited_scene_root()
 	var sprite := root_scene.get_node_or_null("Sprite") as Sprite2D if root_scene != null else null
 	_expect(root_scene != null and root_scene.get_node_or_null("Camera") is Camera2D and FileAccess.get_file_as_string(SCENE).begins_with(textured), "the camera must load beside the sprite with all previous scene bytes preserved")
 	_expect(sprite != null and sprite.texture != null and sprite.texture.get_width() == 8 and sprite.texture.get_height() == 8, "Godot must load the authored native Sprite2D image correctly")
-	texture["base_hash"] = FileAccess.get_file_as_string(SCENE).sha256_text()
-	_expect(not Tools.prepare_reviewed_change("propose_sprite_texture_change", "open", texture).get("success", true), "an open scene must reject disk texture proposals")
+	if closed_review.get("success", false):
+		_expect(Tools.apply_reviewed_change(closed_review).begins_with("Error: The scene opened after this saved-file review"),
+			"opening the target before Apply must invalidate the saved-file review")
+	var live_review := Tools.prepare_reviewed_change("propose_sprite_texture_change", "open", texture)
+	_expect(live_review.get("success", false) and not live_review.get("no_changes", true)
+		and live_review.get("application_strategy") == "editor_current", "a fresh review must target the current editor scene")
+	_expect(EditorContext.is_scene_open(alias_path), "the filesystem alias resolves to the open scene")
+	var open_review := FileOperation.new().prepare("open_alias_copy", duplicate_args)
+	_expect(str(open_review.get("error", "")).begins_with("Close the open resource first:"), "project file operations also recognize an equivalent open scene path: " + str(open_review.get("error", "")))
+	if file_review.get("success", false):
+		_expect(duplicate.apply(func(): return true).begins_with("Conflict: Close the open resource first:") and not FileAccess.file_exists(duplicate_args.destination),
+			"opening an equivalent scene after review invalidates the project file operation")
+	_expect(not Tools.prepare_reviewed_change("propose_sprite_texture_change", "open_alias", alias_arguments).get("success", false),
+		"an alias cannot bypass the exact live scene route")
+	if alias_review.get("success", false):
+		_expect(Tools.apply_reviewed_change(alias_review).begins_with("Error: The scene opened after this saved-file review"),
+			"an equivalent filename cannot Apply a saved-file review after opening the scene")
+	_expect(FileAccess.get_file_as_string(SCENE) == saved_scene and sprite != null and sprite.texture != null
+		and sprite.texture.resource_path == TEXTURE, "neither the stale Apply nor the fresh review may change the saved or live texture")
 	for card in cards.values(): card.queue_free()
 	cards.clear()
 	controller.queue_free()
@@ -136,10 +178,13 @@ func _call(api: Harness.TestApi, id: String, name: String, arguments: Dictionary
 
 
 func _wait_filesystem() -> void:
-	for _frame in 3: await process_frame
+	var filesystem := EditorInterface.get_resource_filesystem()
 	var deadline := Time.get_ticks_msec() + 10000
-	while EditorInterface.get_resource_filesystem().is_scanning() and Time.get_ticks_msec() < deadline: await process_frame
-	for _frame in 3: await process_frame
+	var idle := 0
+	while idle < 6 and Time.get_ticks_msec() < deadline:
+		await process_frame
+		idle = 0 if filesystem.is_scanning() or filesystem.is_importing() else idle + 1
+	_expect(idle == 6, "Godot finished scanning and importing the authoring fixtures")
 
 
 func _write(path: String, content: String) -> void:

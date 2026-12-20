@@ -1,10 +1,17 @@
 extends SceneTree
 
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
-const Tools = preload("res://addons/orca/scripts/tools.gd")
 const Instructions = preload("res://addons/orca/scripts/project_instructions.gd")
 const Budget = preload("res://addons/orca/scripts/context_budget.gd")
 const LiveScene = preload("res://addons/orca/scripts/editor_scene_inspector.gd")
+const Localization = preload("res://addons/orca/scripts/localization.gd")
+
+class ReadyHostedController extends Controller:
+	# Simulate the already-authenticated snapshot and ready helper; the
+	# actual prompt and schema list come from the controller's normal path.
+	func _profile_allows_tools(_profile: Dictionary) -> bool: return true
+	func _turn_allows_external_save() -> bool: return _turn_provider_config.get("hosted_external_text_save") == true
+	func _asset_helper_executable() -> String: return "verified-helper-fixture"
 
 func _init() -> void:
 	call_deferred("_run")
@@ -15,19 +22,34 @@ func _run() -> void:
 		push_error("Hosted budget fixture requires the root AGENTS.md: " + str(guidance.get("error", "file not found")))
 		quit(1)
 		return
-	var controller := Controller.new()
+	var controller := ReadyHostedController.new()
 	root.add_child(controller)
+	controller._turn_provider_config = {
+		"provider": "orca_cloud", "hosted_code_navigation": true, "hosted_focused_inspection": true,
+		"hosted_project_exploration": true, "hosted_scene_authoring": true, "hosted_scene_instances": true,
+		"hosted_instance_removal": true, "hosted_local_asset_import": true, "hosted_project_files": true,
+		"hosted_live_sprite_texture": true, "hosted_external_text_save": true,
+	}
+	var profile := controller._turn_provider_config.duplicate()
 	var primary := controller._get_system_prompt()
-	var wrapped: String = guidance["wrapped_content"]
-	var tools: Array = Tools.get_tool_definitions(true)
+	var wrapped: String = Localization.response_instruction("en") + "\n\n" + guidance["wrapped_content"] \
+		+ "\n\nCURRENT GODOT EDITOR CONTEXT FOR THIS TURN:\nActive scene: res://main.tscn\nSelected nodes: none"
+	var tools := controller._get_tool_definitions()
 	var messages := [{"role": "system", "content": primary}, {"role": "system", "content": wrapped}, {"role": "user", "content": "hi"}]
-	var result := Budget.prepare(messages, tools, 32768, false, 8192)
+	var result := Budget.prepare(messages, tools, 32768, false, 8192, {}, profile)
 	print("Hosted production-request sizes: prompt=%d guidance=%d schemas=%d estimate=%d input_budget=%d" % [primary.to_utf8_buffer().size(), wrapped.to_utf8_buffer().size(), JSON.stringify(tools).to_utf8_buffer().size(), result["estimated_tokens"], result["input_budget"]])
+	var optional_fits := _optional_work_greetings(controller, messages, tools, profile)
 	controller._loop_final_request = true
 	var final_primary := controller._get_system_prompt()
 	controller.free()
-	if not result.get("success", false):
+	if not result.get("success", false) or not ["import_local_asset", "propose_file_operation", "save_external_text"].all(
+		func(name): return tools.any(func(tool): return tool["function"]["name"] == name)
+	):
 		push_error("A fresh hosted greeting must fit with real instructions and Work tools")
+		quit(1)
+		return
+	if not optional_fits:
+		push_error("Fresh hosted Work greetings must fit with reference folders and configured commands")
 		quit(1)
 		return
 	var opaque := "opaque".repeat(6000)
@@ -72,3 +94,41 @@ func _run() -> void:
 		return
 	print("Hosted defaults: PASS")
 	quit()
+
+
+func _optional_work_greetings(controller: ReadyHostedController, messages: Array, tools: Array, profile: Dictionary) -> bool:
+	var passed := true
+	for scenario in ["references", "command", "both"]:
+		var references: bool = scenario != "command"
+		var commands: bool = scenario != "references"
+		controller._turn_provider_config = profile.duplicate()
+		controller._turn_provider_config["hosted_asset_references"] = references
+		controller._turn_provider_config["hosted_configured_commands"] = commands
+		controller._turn_asset_references = {"library": {"path": "/fixture/reference-library", "grant": "a".repeat(32)}} if references else {}
+		controller._turn_commands = {}
+		var command_ids: Array = []
+		if commands:
+			for index in (8 if scenario == "both" else 1):
+				var id := "development-command-fixture-%04d" % index
+				command_ids.append(id)
+				controller._turn_commands[id] = {"executable": "/fixture/private-command", "directory": "/fixture/private-working-dir",
+					"arguments": ["private-argument"], "timeout": 5, "revision": "b".repeat(32)}
+		var outgoing := messages.duplicate(true)
+		outgoing[0]["content"] = controller._get_system_prompt()
+		if scenario == "both":
+			outgoing[1]["content"] = str(outgoing[1]["content"]).replace("Selected nodes: none",
+				"Selected nodes: Main/World/Player, Main/HUD/Score\nActive script: res://scripts/player.gd\nCaret: line 27, column 10")
+		var active_tools := controller._get_tool_definitions()
+		var active_names := active_tools.map(func(tool): return tool["function"]["name"])
+		var expected := tools.map(func(tool): return tool["function"]["name"])
+		if references: expected.append("find_reference_assets")
+		if commands:
+			expected.append("run_configured_command")
+			var matching := active_tools.filter(func(tool): return tool["function"]["name"] == "run_configured_command")
+			passed = passed and matching.size() == 1 and matching[0]["function"]["parameters"]["properties"]["command_id"]["enum"] == command_ids
+		var result := Budget.prepare(outgoing, active_tools, 32768, false, 8192, {}, controller._turn_provider_config)
+		print("Hosted Work with %s: %d/%d" % [scenario, result["estimated_tokens"], result["input_budget"]])
+		active_names.sort()
+		expected.sort()
+		passed = passed and result.get("success", false) and active_names == expected
+	return passed

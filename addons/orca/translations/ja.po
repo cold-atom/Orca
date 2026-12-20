@@ -111,6 +111,9 @@ msgstr "Sprite2D にテクスチャを割り当て"
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "対象          %s\nノード        %s\n変更前        %s\nテクスチャ    %s\nサイズ        %s × %s\n\n保存済みテクスチャ参照を一つだけ変更します。シーンスクリプトや無関係なリソースの読み込み・実行は行いません。"
 
+msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges the live texture with Godot Undo. Earlier edits are preserved. Save the scene when ready."
+msgstr "対象          %s\nノード        %s\n変更前        %s\nテクスチャ    %s\nサイズ        %s × %s\n\n開いているシーンのテクスチャを変更します。以前の編集はそのまま残り、今回の変更は Godot の「元に戻す」で取り消せます。準備ができたらシーンを保存してください。"
+
 msgid "Find project files"
 msgstr "プロジェクトファイルを検索"
 
@@ -1409,6 +1412,9 @@ msgstr "エディター内で復元済みです。実行前にシーンを保存
 
 msgid "Editor state changed."
 msgstr "エディターの状態が変更されました。"
+
+msgid "New file · %s"
+msgstr "新規ファイル · %s"
 
 msgid "Modified · %s"
 msgstr "変更 · %s"
@@ -2907,6 +2913,30 @@ msgstr "インポートしたアセットはこのパスにありません。"
 msgid "Choose a local asset to import"
 msgstr "インポートするローカルアセットを選択"
 
+msgid "Choose where to save this text"
+msgstr "このテキストの保存先を選択"
+
+msgid "Choose where to save this text."
+msgstr "このテキストの保存先を選択してください。"
+
+msgid "Save outside project"
+msgstr "プロジェクト外に保存"
+
+msgid "Save As…"
+msgstr "名前を付けて保存…"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Saved; check cleanup"
+msgstr "保存済み。一時ファイルが残っていないか確認してください"
+
+msgid "Save not confirmed"
+msgstr "保存を確認できません"
+
+msgid "Preview: \\r marks a carriage return; \\\\ marks a literal backslash."
+msgstr "プレビュー：\\r は復帰文字、\\\\ はバックスラッシュそのものを表します。"
+
 msgid "Images and audio"
 msgstr "画像と音声"
 
@@ -3038,3 +3068,45 @@ msgstr "設定済みコマンドを実行"
 
 msgid "The configured command is no longer available."
 msgstr "設定済みコマンドは利用できなくなりました。"
+
+msgid "Configured commands are available only in the editor."
+msgstr "設定済みコマンドはエディター内でのみ利用できます。"
+
+msgid "Command settings are unavailable or another editor is changing them."
+msgstr "コマンド設定を利用できないか、別のエディターが変更中です。"
+
+msgid "That command already exists or changed in another editor."
+msgstr "そのコマンドは既に存在するか、別のエディターで変更されました。"
+
+msgid "This project already has eight configured commands."
+msgstr "このプロジェクトには既に 8 個のコマンドが設定されています。"
+
+msgid "Could not save the command settings."
+msgstr "コマンド設定を保存できませんでした。"
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the command name."
+msgstr "コマンド名には小文字の英字、数字、ハイフン、アンダースコアを 1～32 文字使用してください。"
+
+msgid "Use an absolute local path for the executable and working directory."
+msgstr "実行ファイルと作業ディレクトリにはローカルの絶対パスを使用してください。"
+
+msgid "Choose a direct executable rather than a shell or shell script."
+msgstr "シェルやシェルスクリプトではなく、直接実行できるファイルを選択してください。"
+
+msgid "The command time limit must be between 5 and 300 seconds."
+msgstr "コマンドの制限時間は 5～300 秒にしてください。"
+
+msgid "Configure at most 32 literal arguments."
+msgstr "リテラル引数は最大 32 個まで設定できます。"
+
+msgid "Each argument must be one line of at most 2048 bytes."
+msgstr "各引数は 1 行で、2048 バイト以内にしてください。"
+
+msgid "The combined arguments must be at most 8192 bytes."
+msgstr "引数の合計は 8192 バイト以内にしてください。"
+
+msgid "The configured executable is missing or uses a linked path."
+msgstr "設定した実行ファイルが存在しないか、パスにリンクが含まれています。"
+
+msgid "The working directory is missing or uses a linked path."
+msgstr "作業ディレクトリが存在しないか、パスにリンクが含まれています。"

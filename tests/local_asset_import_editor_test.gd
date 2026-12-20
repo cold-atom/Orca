@@ -10,6 +10,7 @@ const References = preload("res://addons/orca/scripts/asset_reference_folders.gd
 const ReferencePanel = preload("res://addons/orca/scripts/asset_reference_panel.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
+const NativeHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
 const FOLDER := "res://assets/images/"
 const SCENE := "res://asset_import_fixture.tscn"
 var failures := PackedStringArray()
@@ -17,6 +18,11 @@ var view
 var controller
 var api: Harness.TestApi
 var source_folder: String
+
+class FixtureHelper extends NativeHelper:
+	var path := ""
+	func _ready() -> void: pass
+	func executable() -> String: return path
 
 
 func _ready() -> void:
@@ -84,7 +90,16 @@ func _run() -> void:
 	_expect(sprite.texture != null and sprite.texture.resource_path == FOLDER + "test.jpg", "a dependent scene edit can use the imported image in the same turn")
 	instance.free()
 	await _finish_turn()
-	await _test_live_sprite(jpeg)
+	var pixels := PackedByteArray()
+	pixels.resize(1024 * 1024 * 3)
+	var random := RandomNumberGenerator.new()
+	random.seed = 1130
+	for index in pixels.size(): pixels[index] = random.randi() & 255
+	var large := source_folder.path_join("large.png")
+	_expect(Image.create_from_data(1024, 1024, false, Image.FORMAT_RGB8, pixels).save_png(large) == OK \
+		and FileAccess.get_size(large) > 2 * 1024 * 1024, "source image exceeds the earlier 2 MiB limit")
+	pixels.clear()
+	await _test_live_sprite(large)
 	await _test_external_save()
 
 	for fixture in [
@@ -103,6 +118,9 @@ func _run() -> void:
 			_expect(view._asset_picker_change_id == id, "the native picker is bound to the exact pending call")
 			view._asset_import_picker.hide()
 			view._asset_import_picker.file_selected.emit(source)
+			_expect(not controller._committing_edit and card._approve.visible and not card._approve.disabled and card._destination.text.contains(FOLDER + str(fixture[1])),
+				"selecting one file for a folder must show the exact destination before Import")
+			if not card._approve.disabled: card._approve.pressed.emit()
 		await _await_result(id)
 		_check_import(id, source, FOLDER + str(fixture[1]), fixture[2])
 		_expect(not JSON.stringify(api.requests[-1]["messages"].filter(func(message): return message.get("role") == "tool")).contains(source), "the picker path is absent from tool results")
@@ -176,6 +194,12 @@ func _run() -> void:
 	_expect(Import.destination_error("res://.godot/image.png") != "", "hidden project settings/cache paths are blocked")
 	_expect(Import.destination_error("res://assets/../sprite.png") != "", "noncanonical project paths are blocked")
 	_expect(Import.source_error(ProjectSettings.globalize_path("res://addons/orca/assets/image.png")) != "", "external intake cannot bypass protected project reads")
+	for quote in ['"', "'", "`", "“"]:
+		var closing: String = "”" if quote == "“" else quote
+		_expect(not Import._user_named_source("Import " + quote + jpeg + " revised.jpg" + closing, jpeg)
+			and Import._user_named_source("Import " + quote + jpeg + closing + " please.", jpeg),
+			"a quoted path must match the exact full name: " + quote)
+	await _test_stop_after_commit()
 	view.queue_free()
 	for frame in 4: await process_frame
 	for failure in failures: print("FAIL: ", failure)
@@ -183,7 +207,7 @@ func _run() -> void:
 	quit(0 if failures.is_empty() else 1)
 
 
-func _test_live_sprite(jpeg: String) -> void:
+func _test_live_sprite(source: String) -> void:
 	EditorInterface.open_scene_from_path(SCENE)
 	for frame in 4: await process_frame
 	var scene := EditorInterface.get_edited_scene_root() as Node2D
@@ -201,13 +225,13 @@ func _test_live_sprite(jpeg: String) -> void:
 	manager.add_undo_property(scene, "position", scene.position)
 	manager.commit_action()
 	var original := FileAccess.get_sha256(SCENE)
-	var imported := FOLDER + "live.jpg"
+	var imported := FOLDER + "live.png"
 	var arguments := {"scene_path": SCENE, "node_path": "./Sprite", "base_hash": original, "texture_path": imported}
-	_send("Import " + jpeg + " and use it on the Sprite in my open scene. Do not run the game.")
-	_call("live_import", {"destination": imported, "source_path": jpeg})
+	_send("Import " + source + " and use it on the Sprite in my open scene. Do not run the game.")
+	_call("live_import", {"destination": imported, "source_path": source})
 	view._change_cards["live_import"]._approve.pressed.emit()
 	await _await_result("live_import")
-	_check_import("live_import", jpeg, imported, "Texture2D")
+	_check_import("live_import", source, imported, "Texture2D")
 	_call("stale_sprite", arguments, "propose_sprite_texture_change")
 	var review = view._change_cards.get("stale_sprite")
 	_expect(is_instance_valid(review), "the current sprite opens an exact review")
@@ -227,25 +251,63 @@ func _test_live_sprite(jpeg: String) -> void:
 	if is_instance_valid(card): card._apply_button.pressed.emit()
 	await _await_result("live_sprite")
 	_expect(sprite.texture != null and sprite.texture.resource_path == imported and FileAccess.get_sha256(SCENE) == original, "assignment changes the live sprite and does not save")
+	var transaction = controller._proposals.get("live_sprite", {}).get("_editor_transaction")
+	_expect(transaction != null and transaction._before_value == null and transaction._after_value == null,
+		"only the scene and native Undo retain the live texture after Apply")
 	_expect(history.has_undo() and history.undo() and sprite.texture == previous and scene.position == Vector2(23, 17), "native Undo restores the exact old texture and keeps the earlier unsaved move")
 	_expect(history.has_redo() and history.redo() and sprite.texture != null and sprite.texture.resource_path == imported, "native Redo reapplies the imported texture")
 	_call("sprite_noop", arguments, "propose_sprite_texture_change")
 	await _await_result("sprite_noop")
 	_expect(_tool_result("sprite_noop").contains("No changes") and not view._change_cards.has("sprite_noop"), "assigning the same verified imported texture does not add an Undo action")
+
+	var old_texture := sprite.texture
+	var image := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	image.fill(Color.GOLD)
+	_expect(image.save_png(imported) == OK, "changed pixels were saved to the same source path")
+	var filesystem := EditorInterface.get_resource_filesystem()
+	filesystem.reimport_files(PackedStringArray([imported]))
+	for frame in 4: await process_frame
+	_call("sprite_reimport", arguments, "propose_sprite_texture_change")
+	review = view._change_cards.get("sprite_reimport")
+	_expect(is_instance_valid(review) and sprite.texture == old_texture, "reimported pixels at the same path require a fresh review")
+	if is_instance_valid(review): review._apply_button.pressed.emit()
+	await _await_result("sprite_reimport")
+	_expect(sprite.texture != null and sprite.texture != old_texture and sprite.texture.resource_path == imported, "refresh assigns the new native texture")
 	await _finish_turn()
+
+	manager.create_action("Unrelated edit after assignment", UndoRedo.MERGE_DISABLE, scene)
+	manager.add_do_property(scene, "rotation", 0.5)
+	manager.add_undo_property(scene, "rotation", scene.rotation)
+	manager.commit_action()
+	var note := source_folder.path_join("while-saving.md")
+	_send("Save a note outside the project to `" + note + "`.")
+	_call("text_concurrent", {"text": "Receipt fixture.", "destination": note}, TextSave.NAME)
+	var save_card = view._change_cards.get("text_concurrent")
+	_expect(is_instance_valid(save_card) and save_card._save.visible, "the external save is ready for review")
+	if not is_instance_valid(save_card):
+		await _finish_turn()
+		return
+	save_card._save.pressed.emit()
+	_expect(controller._committing_edit, "the scene save occurs while the external helper is active")
 	EditorInterface.save_scene_as(SCENE, false)
+	await _await_result("text_concurrent")
+	await _finish_turn()
 	var deadline := Time.get_ticks_msec() + 2000
-	while controller._proposals.get("live_sprite", {}).get("status") != "saved_editor" and Time.get_ticks_msec() < deadline:
+	while controller._proposals.get("sprite_reimport", {}).get("status") != "saved_editor" and Time.get_ticks_msec() < deadline:
 		await process_frame
 	var saved := FileAccess.get_file_as_string(SCENE)
 	_expect(saved.contains(imported) and not saved.contains(".godot/imported/"), "normal saving serializes the project image reference")
-	_expect(controller._proposals.get("live_sprite", {}).get("status") == "saved_editor",
-		"the editor save receipt verifies the serialized texture reference")
+	var refreshed: Dictionary = controller._proposals.get("sprite_reimport", {})
+	_expect(refreshed.get("status") == "saved_editor", "the save receipt survives unrelated Undo and concurrent helper I/O")
+	if refreshed.has("_editor_transaction"):
+		transaction = refreshed["_editor_transaction"]
+		_expect(transaction.matches_saved_startup(saved, controller._editor_save_receipts.get(SCENE, {})), "the exact saved reference can bind startup evidence")
+		_expect(not transaction._history_matches(), "saved reference evidence does not restore Revert eligibility")
 	EditorInterface.reload_scene_from_path(SCENE)
 	for frame in 4: await process_frame
 	var reopened := EditorInterface.get_edited_scene_root() as Node2D
 	var reopened_sprite := reopened.get_node("Sprite") as Sprite2D
-	_expect(reopened.scene_file_path == SCENE and reopened.position == Vector2(23, 17) and reopened_sprite.texture != null
+	_expect(reopened.scene_file_path == SCENE and reopened.position == Vector2(23, 17) and reopened.rotation == 0.5 and reopened_sprite.texture != null
 		and reopened_sprite.texture.resource_path == imported, "reopening the saved scene resolves the imported texture and preserves the earlier move")
 
 
@@ -283,13 +345,17 @@ func _test_external_save() -> void:
 	_expect(FileAccess.get_file_as_bytes(target) == text.to_utf8_buffer() and _tool_result("text_exact").contains("Saved"),
 		"the helper publishes exact multi-chunk UTF-8 and mixed line endings")
 	_expect(not controller._proposals.has("text_exact"), "a completed save has no retained edit or revert authority")
+	_expect(not controller._work_had_project_action, "a standalone external save cannot trigger the extra project-edit completion request")
 	await _finish_turn()
 
 	var picked := source_folder.path_join("chosen note.md")
-	_send("Save a note outside the project.")
-	_call("text_picked", {"text": "picker-only payload", "destination": picked}, TextSave.NAME)
+	var prefix := source_folder.path_join("chosen")
+	_send('Save a note outside the project to "' + picked + '".')
+	_call("text_picked", {"text": "picker-only payload", "destination": prefix}, TextSave.NAME)
 	card = view._change_cards["text_picked"]
-	_expect(not card._save.visible, "a model-suggested path has no user provenance")
+	_expect(not card._save.visible, "a prefix of the user's quoted path cannot prefill the review")
+	_expect(TextSave.prepare("exact", {"text": "note", "destination": picked}, 'Save to "' + picked + '".').get("destination_path") == picked,
+		"the complete quoted path with spaces can prefill the review")
 	card._choose.pressed.emit()
 	var picker: FileDialog = view._external_text_picker
 	_expect(picker.use_native_dialog and picker.file_mode == FileDialog.FILE_MODE_SAVE_FILE, "the picker uses native Save As when available")
@@ -333,6 +399,38 @@ func _test_external_save() -> void:
 	var deadline := Time.get_ticks_msec() + 12000
 	while controller.is_busy() and Time.get_ticks_msec() < deadline: await process_frame
 	_expect(not controller.is_busy() and not FileAccess.file_exists(stopped), "Stop before commit leaves no file")
+
+
+func _test_stop_after_commit() -> void:
+	var helper := FixtureHelper.new()
+	helper.path = source_folder.path_join(".text_save_helper_fixture")
+	root.add_child(helper)
+	var original = controller.account_service.native_helper
+	controller.account_service.native_helper = helper
+	var cancellation := {"recovery": -1}
+	var observed := func(_turn: int, recovery: int): cancellation["recovery"] = recovery
+	controller.request_cancelled.connect(observed)
+	for id in ["confirmed", "no_receipt"]:
+		var target := source_folder.path_join(id + ".md")
+		_send("Save an external note to `" + target + "`.")
+		_call(id, {"text": "Exact committed text.", "destination": target}, TextSave.NAME)
+		view._change_cards[id]._save.pressed.emit()
+		var deadline := Time.get_ticks_msec() + 5000
+		while not FileAccess.file_exists(target) and Time.get_ticks_msec() < deadline: await process_frame
+		_expect(FileAccess.file_exists(target) and controller.is_busy(), "the helper committed and is waiting to send its terminal reply")
+		controller.cancel_current_request()
+		FileAccess.open(target + ".release", FileAccess.WRITE).close()
+		while controller.is_busy() and Time.get_ticks_msec() < deadline: await process_frame
+		_expect(not controller.is_busy() and FileAccess.get_file_as_string(target) == "Exact committed text.", "Stop after commit preserves the already published file")
+		var confirmed: bool = id == "confirmed"
+		var events: Array = view._session["events"].filter(func(event): return event.get("type") == "change" and event.get("id") == id)
+		var expected_status := "applied" if confirmed else "apply_recovery_required"
+		var expected_recovery := Controller.CancellationRecovery.CHECKPOINTED if confirmed else Controller.CancellationRecovery.UNSAFE
+		_expect(not events.is_empty() and events[-1]["status"] == expected_status and cancellation["recovery"] == expected_recovery,
+			"Stop distinguishes a fast terminal reply from an unconfirmed commit: " + id)
+	controller.request_cancelled.disconnect(observed)
+	controller.account_service.native_helper = original
+	helper.queue_free()
 
 
 func _test_reference_workflows() -> void:
@@ -412,9 +510,12 @@ func _test_reference_workflows() -> void:
 	_check_import("batch", source_folder.path_join("library.ttf"), FOLDER + "library.ttf", "FontFile")
 	_check_import("batch", source_folder.path_join("library.otf"), FOLDER + "library.otf", "FontFile")
 	_check_import("batch", source_folder.path_join("fixture.glb"), FOLDER + "fixture.glb", "PackedScene")
+	var batch_event: Dictionary = view._session["events"].filter(func(event): return event.get("id") == "batch" and event.get("type") == "change").back()
+	_expect(batch_event.get("changed_file_paths") == [FOLDER + "library.ttf", FOLDER + "library.otf", FOLDER + "fixture.glb"],
+		"batch history counts each confirmed file separately")
 	await _finish_turn()
 
-	var partial_folder := "res://assets/partial/"
+	var partial_folder := "res://assets/" + "a".repeat(124) + "/" + "b".repeat(124) + "/"
 	DirAccess.make_dir_recursive_absolute(partial_folder)
 	_send("Import these two selected images.")
 	_call("partial_batch", {"destination": partial_folder})
@@ -430,6 +531,10 @@ func _test_reference_workflows() -> void:
 		and _tool_result("partial_batch").contains("did not pass the supported asset") \
 		and not FileAccess.file_exists(partial_folder + "invalid.jpg"),
 		"batch reports the successful import and failed copy independently")
+	var partial_event: Dictionary = view._session["events"].filter(func(event): return event.get("id") == "partial_batch" and event.get("type") == "change").back()
+	_expect(partial_event.get("changed_file_paths") == [partial_folder + "test.jpg"]
+		and str(partial_event.get("resolution_message", "")).contains(partial_folder + "invalid.jpg"),
+		"History keeps each long batch outcome and counts only the confirmed copy")
 	await _finish_turn()
 	panel._remove_folder("art-library")
 	_expect(References.records().is_empty(), "removing via Settings clears the remembered folder")

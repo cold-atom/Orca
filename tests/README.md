@@ -5,6 +5,20 @@ Set `ORCA_DISABLE_ACCOUNT_RESTORE=1`, `ORCA_DISABLE_UPDATE_CHECKS=1`,
 editor tests. Use disposable editor configuration/data/cache for all preference
 fixtures. The permanent runner supplies this isolation and startup suppression.
 
+For direct GDScript cases in a disposable, imported project, use
+`GODOT_BIN=… python3 tests/run_component_test.py tools_test.gd`. This checks the
+whole process output as well as the exit status and exact completion line.
+The few intentional parser errors and the game-process test warning are matched
+by case, exact message and source location. Run `editor_test_runner_test.py` for
+the runner regressions, including an unexpected error after `PASS`.
+
+Disk-write fixtures need the matching native helper. Build it with
+`python3 scripts/build_native_helper.py`; normal-editor cases provision it
+automatically. For component cases, provision the built helper with
+`prepare_cached_helper(project, isolated_state)` from `tests/run_editor_test.py`
+in the imported disposable copy, with `XDG_DATA_HOME` set to
+`isolated_state/data`. CI does this in its import step.
+
 ## Normal-editor fixture runner
 
 ### Project files and engine compatibility
@@ -12,6 +26,19 @@ fixtures. The permanent runner supplies this isolation and startup suppression.
 Run `python3 tests/run_editor_test.py project_files_editor_test.gd` once per
 `GODOT_BIN` (4.7.2 and 4.8). The fixture uses a disposable project and user
 data for real import/UID resolution, review, rollback, deletion and recovery.
+Build the native helper first. On Linux the runner builds a `cc` fault shim to
+exercise unsupported hard links and exclusive renames through reviewed
+ProjectSettings Apply. The fixture also checks repeated provider IDs,
+empty files, absolute scene paths, and relative dependencies after empty and
+escaped literals; dependencies in saved built-in scripts and project-relative
+GDScript loads; UID resolution in a fresh Godot process; rejection of
+unrestorable sibling-preload deletion; and retained native Undo and Redo
+textures across New Session. Legacy and project Auto apply pause before the
+next edit after conflict or uncertain recovery. The fixture exercises Revert
+after `.gdignore` skips import and refuses different failed-import metadata.
+`tools_test.gd` injects competing saves at
+initial capture/publication, restoration and Revert. The native asset suite
+also checks that publication and restoration refuse occupied paths.
 `editor_unsaved_state_test.gd` exercises a dirty editor at Apply. Run the
 broader workflow in a separate clean checkout per version: opening the
 development host itself in 4.8 can migrate its project and import settings.
@@ -28,9 +55,10 @@ python3 tests/run_editor_test.py configured_command_editor_test.gd --graphical
 The editor case uses a real dock and native helper with synthetic model replies
 and a disposable external working directory. It checks exact argv and cwd,
 Plan denial, approval with Auto apply on, rejection, stale settings, zero and
-nonzero exits, local-only output/history and Stop of an actual process tree.
-Native cases test quoting, bounded output, timeout and owned-tree cleanup on
-Stop and editor-pipe loss.
+nonzero exits, local-only output/history, truncated UTF-8 output and Stop of an
+actual process tree.
+Native cases test quoting, bounded output, timeout, launch failure versus exit
+127, and owned-tree cleanup on Stop and editor-pipe loss.
 
 ### Local image and audio import (unreleased)
 
@@ -44,10 +72,13 @@ python3 tests/run_editor_test.py local_asset_import_editor_test.gd --graphical
 The Linux editor fixture needs FFmpeg for disposable WAV/Ogg/MP3 samples and
 `fonts-dejavu-core`/`fonts-urw-base35` for TTF/OTF fixtures. It runs the actual dock, controller and native helper with a synthetic
 transport. It checks typed Downloads paths, picker signal routing (including
-late selections), all six formats, actual Godot resource loading and a
+late selections and confirmation of a single filename in a folder), all six
+image/audio formats, actual Godot resource loading and a
 same-turn scene follow-up, Plan denial, explicit review with Auto apply on,
 conflict/reject/Stop, named reference search and revocation, mixed picker
-selection of real fonts and a GLB, partial batch results, history and narrow locale layouts. A graphical fixture
+selection of real fonts and a GLB, long partial batch receipts and confirmed
+file counts, an imported PNG over 2 MiB through live Sprite2D Undo, save
+evidence, external text saves, history and narrow locale layouts. A graphical fixture
 does not itself prove OS picker mouse interaction. Native protocol cases also run
 on the helper build matrix and cover concurrent creation, source snapshots,
 sidecars, cancellation and POSIX special-file/link checks.
@@ -303,6 +334,7 @@ hosted inference is a separate acceptance check.
 Blender Asset Studio adds:
 
 ```bash
+python3 scripts/build_native_helper.py
 "$GODOT_BIN" --headless --path . --script res://tests/blender_asset_validator_test.gd
 python3 -m unittest discover -s tests -p blender_workspace_test.py -v
 python3 tests/run_editor_test.py blender_workspace_editor_test.gd
@@ -329,6 +361,10 @@ Work/Auto apply/Reject/Stop reviews, history sanitation, observed Godot import,
 source Revert and native scene placement/Undo/Redo/save-pending. The new CI workflow
 uses pinned official native Blender packages; broader platform/novice acceptance
 and live model quality remain separate. See [Blender](../docs/BLENDER.md).
+The workspace editor also injects competing saves at GLB capture, publication
+and restoration, including Revert of a new file and Revert of a replacement.
+It verifies the outside bytes and any retained backup, and checks that an
+unconfirmed write does not earn an import receipt.
 
 The workspace case also checks occupied-workspace selection before a provider request,
 stale chat choices, opting out (including a direct model call), cancelled/new startup,

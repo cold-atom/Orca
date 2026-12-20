@@ -266,7 +266,17 @@ static func _canonical_res_path(path: String) -> String:
 
 static func _is_protected_path(path: String) -> bool:
 	var relative := path.trim_prefix("res://").trim_suffix("/")
-	return relative == "addons/orca" or relative.begins_with("addons/orca/") or relative == ".orca-update" or relative.begins_with(".orca-update/")
+	var folded := relative.to_lower()
+	if folded == "addons/orca" or folded.begins_with("addons/orca/") or folded == ".orca-update" or folded.begins_with(".orca-update/"):
+		return true
+	# A platform may expose alternate names beyond case changes (e.g. Windows
+	# short directory names). Check the only two protected ancestor depths.
+	var components := relative.split("/", false, 2)
+	if components.is_empty(): return false
+	var directory := DirAccess.open("res://")
+	if directory == null: return false
+	return directory.is_equivalent("res://" + components[0], "res://.orca-update") \
+		or (components.size() >= 2 and directory.is_equivalent("res://" + components[0].path_join(components[1]), "res://addons/orca"))
 
 
 static func _report(nodes: Array, edges: Array, reasons: PackedStringArray, scan: Dictionary) -> Dictionary:

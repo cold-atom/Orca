@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-18
+Last updated: 2026-12-21
 
 ## Purpose
 
@@ -13,6 +13,8 @@ Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the cur
 `propose_sprite_texture_change(scene_path, base_hash, node_path, texture_path)`
 retains the closed-scene file proposal. For the current saved `.tscn` tab it
 reviews one local native Sprite2D (no attached script) in a non-inherited scene.
+Open/dirty checks use filesystem identity as well as the path spelling. A live
+proposal requires the exact current tab path; an alias cannot use the disk route.
 The reviewed baseline binds saved text provenance, exact root/node, live texture
 object and Undo history, source-image hash, and import metadata/cache hashes.
 The native scene guard rejects `@tool` and unsupported node scripts; assignments
@@ -20,19 +22,31 @@ also reject texture/rectangle signal connections on the target. Current-scene
 Apply is always explicit. It creates one Godot Undo action and leaves earlier
 edits and the new texture unsaved. No scene is packed, loaded, focused, or closed.
 
-PNG, JPEG and WebP sources use a current standard Godot texture import (bounded
+PNG, JPEG and WebP sources up to 10 MiB can be assigned to an existing Sprite2D.
+The current-tab route uses a standard Godot texture import (bounded
 16 MiB PNG/WebP `.ctex` cache with source/destination checksum evidence). VRAM
 compression and platform-specific cache variants are unsupported. The editor
 uses the native texture decoder and records the original `res://` image path,
-without replacing the engine's shared resource cache. A successful assignment
-requires a separate normal scene save. The save receipt verifies the serialized
-reference; runtime/startup verification remains separate and respects no-run.
+without replacing the engine's shared resource cache. A same-path proposal is
+a no-op only with verified import-revision evidence or matching native pixels.
+A separate normal scene save verifies the serialized reference. Orca keeps
+weak texture identities; the scene and Godot Undo own the texture objects.
+Reviewed file operations reject changes to sources still retained by Orca's
+native texture actions, including Redo after a chat reset. The editor tracks up
+to 128 live objects and refuses additional assignments until space is available.
+Orca's inverse requires the prior external PNG/JPEG/WebP source and standard
+import revision to still match; an unprovable prior external texture requires
+Godot's own editing controls. Unrelated Undo
+steps and unrelated helper I/O don't invalidate that saved-reference evidence.
+Review and Revert still bind the exact Undo history. Startup verification also
+checks the reviewed import revision and respects no-run.
 Strict authenticated Cloud `live_sprite_texture` plus `scene_authoring` enable
 the current-tab variant. Older catalogs can still offer their closed-file route.
 
 `save_external_text(text, destination?)` is a singleton Work tool. A user-named
-absolute or `~/` path can populate the exact review; otherwise the user chooses a
-destination through Save As. Selecting a path updates the review; **Save**
+absolute or `~/` path can populate the exact review. Match a complete quoted
+path or an unambiguous unquoted suffix; otherwise use Save As. Selecting a path
+updates the review; **Save**
 authorizes only the shown path and text. Project Auto apply does not apply.
 Supports one new UTF-8 `.txt`, `.md` or extensionless file (including dotfiles)
 up to 32 KiB in an existing folder. Native Save As uses Godot's file dialog fallback
@@ -40,15 +54,30 @@ where native dialogs are unavailable. The preview shows carriage returns
 explicitly and does not render the body as Markdown.
 
 `external_text_save.gd` sends the approved bytes and path over the version-matched
-helper's private pipe. The helper checks the directory chain and project identity,
-stages in the chosen directory and publishes without replacing another file. No
-disk write begins until commit. Stop after commit waits for the receipt and may
-report an uncertain outcome; no automatic retry or Revert. The review and picker
-are turn-bound. Tool receipts and persisted activity omit the chosen path and
-text; normal chat still contains user-authored destinations or any text the model
-writes in chat. Cloud requires strict authenticated `external_text_save` plus
-normal managed readiness. Deployment and catalog refresh are separate from the
-local contract.
+helper's private pipe. The helper checks the directory chain and project identity
+and publishes without replacement. Windows renames the held file by handle;
+POSIX uses a private staging directory, linking from the held file via procfs
+where available. Reports of success require the exact published file at the
+approved path. No disk write begins until commit. Stop after commit drains the
+reply, including bytes buffered after helper exit. If confirmation is unavailable,
+the result is uncertain and Orca does not retry. The review and picker are
+turn-bound. Tool receipts and persisted activity omit the chosen path and text;
+normal chat still contains user-authored destinations or any text the model writes
+in chat. Cloud requires strict authenticated `external_text_save` plus normal
+managed readiness. An external save alone never triggers a project completion
+check or a game launch.
+
+For older Cloud catalogs, outgoing history projects unavailable external text
+saves, local asset imports, asset searches, configured commands and project
+file operations into plain receipts. This works after a provider switch, leaves
+canonical history intact and only removes results from their own complete batch.
+Old private continuation is omitted; active matching-profile private packets
+remain exact and are never split. The token estimate and the 512-message limit
+use the outgoing projection. Cloud and the native Anthropic adapter require
+unique IDs within a batch and accept reuse after every result in that batch is
+settled. Cloud's validation change requires API rollout for clients using
+repeated IDs. See `account_service_test`, `dedicated_provider_test` and the
+companion project authoring contract tests.
 
 ## Godot 4.8 compatibility and reviewed project files (unreleased)
 
@@ -72,17 +101,35 @@ folder assertions, companion `.uid`/`.import` data and approved reference
 changes. `project_file_card.gd` receives a display copy only. The controller
 retains live authority and checks turn/project and Work state during commit.
 Guard open/cached resources, dirty scenes/scripts, editor scan/import activity,
-links, protected paths and collisions. Only byte-identical closed GDScripts
+links, protected paths and collisions. Check open scenes and scripts by path
+and filesystem identity at review, Apply and Revert. Only byte-identical closed GDScripts
 cached by the graphical editor may follow a move. No addon, hidden tree, case-only rename,
 extension change or direct sidecar operation. Supported source files include
 non-tool GDScript, text scenes/resources, shaders and common text/data files;
 imported assets include up to four standard Godot textures, audio files or fonts. Moves preserve
-identity; duplicates mint distinct UIDs. Bind path-derived import cache names,
-update reviewed UID mappings and request an editor scan. A disk receipt is not
-proof of successful reimport or runtime behavior.
+identity; duplicates mint distinct supported resource UIDs. Serialized header
+and reference fields accept Godot's whitespace around `=` and reject duplicate,
+invalid or mismatched UID assignments. Bind path-derived import cache names,
+update reviewed UID mappings and request an editor scan. The actual committed
+`.import` hash and the anticipated Godot rewrite are separate. If Godot skips
+import (for example, under `.gdignore`), Revert accepts unchanged committed
+bytes. After observing the exact expected rewrite, Revert binds it instead.
+Other import metadata changes block Revert. Startup must see the expected
+metadata on disk for moved/copied assets; disk evidence alone is not runtime
+verification.
 
 `project_file_references.gd` scans saved text without loading resource owners.
 Only exact absolute `ext_resource` path fields in `.tscn`/`.tres` are rewritten.
+Scene node fields such as `parent="."`, connection endpoints and `NodePath`
+values stay intact when their containing folder moves. The single-line quoted
+literal scan consumes empty strings and escaped quote/backslash pairs, so a
+later relative `preload()` on the same line is still checked.
+Bounded built-in `script/source` strings are decoded as text for the same GDScript
+dependency checks. Literal `load()` / `ResourceLoader.load()` paths are project-
+relative, while `preload()` and literal `extends` paths are script-relative.
+Delete refuses a set containing a GDScript with a compile-time dependency that
+would be missing during Revert, or an unproven preload expression in a deleted
+script. It keeps the original path/hash and validation checks on recovery.
 Detected unsupported literal references, conflicting UIDs, binary `.scn`/`.res`
 owners, referenced deletions or incomplete scans block the operation. This is
 lexical coverage; hidden content, arbitrary formats and dynamic paths are not
@@ -93,14 +140,16 @@ per text, 16 MiB total and 64 edits. The synchronous planning/commit work has a
 
 Before removal or replacement, verify project-relative originals under
 `OS.get_data_dir()/Orca/file-recovery/<project digest>/<random id>/`. These
-manual recovery copies remain until removed by the user. Publish verified
-temporary files, remove original files then empty directories, and roll back
-completed steps in reverse only while outputs match. Multi-path writes are not
-crash-atomic. Revert checks current bytes, recovery hashes, folder contents and
-new dependents. History stores bounded display receipts, never bytes, callable
-authority or replay. Startup verification for runtime changes binds both new
-hashes and expected absences. Test both versions with `project_files_editor_test`,
-`editor_unsaved_state_test`, `startup_verification_test` and `account_service_test`.
+manual recovery copies remain until removed by the user. Regular files and
+serialized reference rewrites use the shared disk writer below; folder-only
+operations need no helper. Remove original files then empty directories, and
+roll back completed steps in reverse only while outputs match. Multi-path
+writes are not crash-atomic. Revert checks current bytes, recovery hashes,
+folder contents and new dependents. History stores bounded display receipts,
+never bytes, callable authority or replay. Startup verification for runtime
+changes binds both new hashes and expected absences. Test both versions with
+`project_files_editor_test`, `editor_unsaved_state_test`, `startup_verification_test`
+and `account_service_test`.
 
 ## Reviewed configured commands (unreleased)
 
@@ -129,7 +178,12 @@ process supervision, not a sandbox: a deliberately detached POSIX descendant may
 escape the group. macOS can return `EPERM` for a group containing only unreaped
 processes. Before reporting the exit status in that case, the helper verifies a
 bounded group snapshot contains the unreaped leader and only zombies. Unconfirmed
-cleanup is reported as such. The dock keeps raw output in memory; model
+cleanup is reported as such. The editor drains buffered command and reference
+search replies after helper exit. On POSIX a close-on-exec pipe distinguishes a
+failed launch from a successfully launched process returning 126 or 127.
+When the retained output starts inside a
+UTF-8 character, the dock counts its remaining bytes as dropped and decodes
+the following text normally. The dock keeps raw output in memory; model
 continuations and persisted history receive outcome and exit status only, not
 output, arguments or private paths. Game startup evidence and project edit
 receipts are unaffected.
@@ -161,19 +215,24 @@ WAV, Ogg Vorbis, MP3, TTF, OTF or supported GLB to an existing project folder. I
 current user message, or an approved `reference://` identity from the active turn,
 can prefill the review. Other model paths never trigger a filesystem probe and
 require a native picker. A folder destination allows selection of up to four files;
-the card lists their exact destinations before confirmation. Batch destinations
+the card lists their exact destinations before **Import**, including for a
+single selection. **Choose & Import…** applies only when the full destination
+filename is already visible. Batch destinations
 are preflighted together, then each copy and import settles independently, with
 per-file status. Stop leaves already committed items in place. The picker is bound
 to the pending card and turn; project Auto apply cannot authorize an import.
+Quoted source hints match the complete path. History preserves the individual
+batch outcomes and counts only confirmed project file changes.
 
 Only after approval, the verified packaged native helper opens a bounded regular
 file without link traversal and returns a byte snapshot over private pipes.
 GDScript checks format and size (10 MiB and 16 megapixels for images, 32 MiB for
 audio, 8 MiB for fonts and 16 MiB for GLB). GLB uses the bounded Blender handoff
 validator and rejects embedded textures and customized scene import defaults:
-the standard GLB importer can otherwise extract extra project files. The helper publishes those same bytes using exclusive
-creation semantics: POSIX hard-link publication or Windows no-replace move. On
-filesystems that cannot provide the required operation, it fails closed. Existing
+the standard GLB importer can otherwise extract extra project files. The helper
+publishes those same bytes using exclusive creation semantics: POSIX hard-link
+publication or Windows no-replace rename by handle. On filesystems that cannot
+provide the required operation, it fails closed. Existing
 files, import sidecars, hidden paths and Orca's addon remain protected. The asset
 operation shares the release artifact with the credential bridge but does not
 enter the credential protocol, use a vault, or launch a shell.
@@ -194,7 +253,8 @@ Cloud API/catalog and helper distribution are release dependencies.
 
 Reference-folder headings and actions wrap in narrow System Settings. Saved
 reference paths and command IDs wrap without altering their exact text, and
-command actions flow beneath their record. The localization editor regression
+command actions flow beneath their record. Command validation and project-file
+and asset-import History headings use Orca's translation domain. The localization editor regression
 exercises empty and populated settings in a 300-unit dock across all five
 supported languages at 1×, 1.5× and 2× fonts.
 
@@ -269,7 +329,13 @@ Cloud/model acceptance.
   groups, cancellation before the first reply, and compaction under message pressure.
 - The hosted budget regression requires the real root `AGENTS.md` to load.
   Keep this guide within the 32 KiB and 400-line project-instruction limits so
-  the test measures the actual guidance.
+  the test measures the actual guidance. Its 32k Work fixture uses the normal
+  managed prompt and schema builder with an available helper, including asset
+  import, project file operations and external text save. The fixture also
+  checks reference folders and configured commands alone and together, with all
+  eight maximum-length command IDs in the combined case. Guide and schema text
+  share less duplicate advice; tool availability, authorization, response/tool
+  reserves and complete pair retention are unchanged.
 
 ## Work completion, native scene saves and chat tables (1.12.0)
 
@@ -461,6 +527,12 @@ and its two preparation/application stages.
   Auto apply does not expand scene eligibility, bypass raw-scene protections or
   authorize Blender import/place, live Blender, arbitrary commands or plugin updates.
   Existing separate Blender grants retain their contracts.
+- A project mutation conflict or uncertain commit/recovery pauses the affected
+  project permission, including a legacy script-only grant and a conflict during
+  a separate reviewed edit or Revert. A remembered preference cannot reacquire
+  the grant in that conversation. The next eligible edit waits for review; an
+  explicit new Auto apply decision may resume it. Blender workspace and live
+  Blender grants remain independently bound.
 - Native edits still make one Godot Undo action. Automatic structured cards show
   compact outcomes with **Details** and explicit **Undo/Revert**; qualifications
   remain visible. Automatic script edits retain their source diff. Runtime status
@@ -651,7 +723,8 @@ See [workflow guide](docs/PROJECT_WORKFLOW.md).
   waits at most five seconds, then stops only its retained direct test process.
 - Bind at most 32 saved files, 2 MiB/file, 8 MiB total and 250 ms/read-binding work:
   changed source, actual launch scene, project.godot and bounded literal saved text
-  references. Texture proposals also bind image bytes. A later mutation revision,
+  references. Sprite2D texture assignment binds referenced image bytes within
+  a separate 10 MiB aggregate allowance under the same deadline. A later mutation revision,
   dirty editor state, source drift or unrelated changed scene invalidates coverage.
   A file hash establishes identity, not execution. To credit a changed script or
   scene, follow only saved node script attachments and instanced scenes from the
@@ -713,9 +786,10 @@ See [workflow guide](docs/PROJECT_WORKFLOW.md).
   non-inherited format-3 scene. Existing script/resource expressions remain opaque:
   preparation/revalidation never load a scene, script or arbitrary resource.
 - PNG/JPEG/WebP input is native-decoded after bounded header/pixel checks, capped
-  at 2 MiB, 8192 pixels/edge and 16 megapixels. Exact scene/image identities and
+  at 10 MiB, 8192 pixels/edge and 16 megapixels. The 2 MiB dependency limit for
+  child creation and linked placement remains in force. Exact scene/image identities and
   rebuilt single-reference semantics are checked at application and Revert.
-  The proposal always requires Apply, including under script/Blender Auto apply.
+  The saved-file proposal uses Apply or the versioned project grant.
   This is saved-text validation, not whole-scene runtime or visual verification.
 - `textured_scene_child.gd` extends the existing `add_node` operation for a closed
   format-3 scene with local allowlisted nodes and at most four native image declarations.
@@ -1332,6 +1406,14 @@ the workspace service is present, preserving historical non-workspace packages.
 The full game-asset workflow is implemented as constrained operations; unrestricted
 generated Python and arbitrary Blender add-ons remain deferred pending real
 execution isolation. A private working file/process is explicitly not a sandbox.
+
+Reviewed workspace and live GLB handoff share the guarded project disk writer
+for import, rollback and Revert. The version-matched helper is required;
+the destination parent must already exist. The exact bounded export and previous
+bytes are verified against review and the private recovery journal. Only a
+verified commit earns a current-session import receipt. Competing saves are
+preserved and a blocked restoration retains the captured bytes. Godot import
+verification and native scene placement remain separate.
 
 ### Configure-once connectors and inspection
 
@@ -2156,8 +2238,26 @@ Plain Tab toggles Plan/Work only in the focused, visible prompt box and uses the
 - Structured scene proposals support typed-root creation, add, typed property, leaf rename/remove/reparent, dependency-free script attach/detach and child instances, and bindless signal operations with hash binding and complete pack/save/load validation.
 - Unsaved scripts and scenes cannot be patched.
 - Existing files require the SHA-256 returned by `read_file`.
-- File existence and hashes are checked during proposal and immediately before replacement.
-- Writes use a verified temporary file and recoverable replacement sequence.
+- Ordinary disk patches, typed scene/settings writes, reviewed regular-file
+  operations and reviewed Blender GLB handoff use the same staged writer for
+  Apply, rollback and Revert. It
+  requires the cached, version-matched native helper, even with BYOK or a local
+  provider. If the helper is unavailable, the write is blocked before project
+  files are changed. Read tools and live Godot Undo do not need the helper.
+- For an existing destination, the helper moves the actual entry to a random
+  sibling backup without following directory links. Orca compares the captured
+  bytes with the preflight snapshot before publishing. Capture and restoration
+  use the same exclusive rename (Linux `renameat2`, macOS `renameatx_np`, Windows
+  handle rename). A filesystem that lacks it refuses capture before displacing
+  the original. POSIX publication uses a hard link to the staged bytes, so when
+  hard links are unsupported the failed write can still restore by rename.
+  Publication and restoration fill vacant destinations only.
+  If a competing save occupies that path, Orca leaves it there and reports the
+  retained backup when present. Verified candidate bytes and cleanup status are
+  separate. Native calls use fixed commands, no shell and a two-second watchdog
+  per step. The pathname can be briefly absent during replacement; this is not
+  an atomic hash-conditioned replace or a lock on already open POSIX descriptors.
+  Changes observed in captured bytes before cleanup retain that copy.
 - Applied changes retain guarded revert state; eligible automatic script edits also have durable, strictly validated local checkpoints.
 - Run tools never accept executable, argument, environment, or PID input; they launch only the current Godot executable against this project and retain one owned direct process.
 
@@ -2255,6 +2355,15 @@ User submits prompt
 
 The request-scoped context, including project instructions and skill catalog metadata, remains available through all tool rounds in one turn but does not pollute later turns with stale state. Skill bodies are not included automatically; `read_project_skill` returns one selected body as a normal bounded tool result.
 The provider snapshot and image-inclusion policy are also retained through all tool rounds so settings changes cannot mix endpoints, models, or historical-image handling inside one protocol turn. The API client receives canonical messages plus the private `_orca_include_history_images` boolean, validates records, and builds a projected wire copy. Pixel-identical image records are validated once per request with exact ID/data/dimension matching; changed pixel records must revalidate, and at most 32 unique image identities are accepted, matching session bounds. Budget preparation estimates that same copy while retaining canonical messages and context-index mappings for complete-turn compaction. Placeholders alter existing user content only; they never add system messages or split tool-call/result groups.
+
+`chat_continuation.gd` binds Chat Completions reasoning and opaque tool-call
+metadata to the exact effective endpoint, provider, configured model, identity,
+continuation style and in-memory turn nonce. Only the current user turn's
+matching assistant call can forward that metadata; provider-specific wire
+rules still apply. Success, Stop and failure strip private fields before a new
+turn can start. Public call IDs, arguments and their matching results survive
+settlement. Neither the binding nor its payload is saved in History. Native
+Responses and Anthropic Messages retain their separate continuation contracts.
 
 Each user submission receives one monotonic controller turn ID. Every initial provider request and tool follow-up receives a distinct monotonic provider request ID through private request options; `APIClient` carries that ID on all stream and terminal signals without serializing it into provider payloads. The controller reserves request ownership before publishing thinking/finalizing state and rechecks the captured turn/request pair before transport, so synchronous cancellation cannot launch an orphan request. It claims matching terminal events once and invalidates ending ownership before any busy/terminal signal can synchronously start a new turn. Awaited approval and run-observation continuations remain bound to the originating turn. `ChatWindow` independently checks the turn ID before changing working/stream cards, tool or review cards, session persistence, composer state, or Send/Stop controls.
 
@@ -2387,6 +2496,15 @@ Before a normal tool batch enters history or execution, `agent_controller.gd` pa
 
 ### Reviewed Change Lifecycle
 
+The controller assigns a session-local ID to each tool activity before emitting
+signals or preparing a proposal. Reused provider IDs get independent cards,
+decision bindings and Revert records. The provider's original ID stays on the
+matching protocol result, including cancellation. The single Plan-to-Work
+decision per turn keeps its original call ID and turn, with a separate card ID.
+Recovery checks each batch
+for unique IDs and one exact result per call before accepting another batch.
+Restored activity groups cannot receive live tool completions.
+
 ```text
 Model reads the target and receives SHA-256
 -> model calls a Work-only reviewed mutation tool
@@ -2409,7 +2527,7 @@ The active session is checkpointed after user submission, tool completion, edit 
 
 Restoration regenerates the current system prompt and uses only bounded user and visible assistant messages for model continuation. Historical tool and change records are display summaries and are never replayed. After a provider failure, an unsendable no-tools finalization, or Stop during a settled tool turn, complete active-turn tool protocol is validated and collapsed into a bounded local assistant checkpoint with normalized tool receipts, current sanitized tasks, and coarse verification/cleanup evidence. The checkpoint excludes raw file contents, call IDs, arguments, tool results, process output/IDs, request-scoped editor context, API credentials, hidden reasoning, approval payloads, and revert checkpoints. The separate activity log keeps its existing bounded display metadata.
 
-Stop waits for outstanding tool results and records skipped calls as cancelled before validating the checkpoint. A valid checkpoint keeps the same conversation and draft usable; a follow-up or **Resume remaining work** starts a fresh user turn with normal permissions. Completed changes are kept, pending approvals are cancelled, and no automatic provider request or replay follows Stop. Partial streamed text from a stopped tool turn stays in the visible transcript only. Incomplete tool protocol or uncertain outcomes remain view-only after Stop, as do dirty or truncated histories. `agent_controller_test.gd`, `chat_window_test.gd`, and `task_resume_editor_test.gd` cover Stop and explicit follow-up, draft and checklist retention, restored history, and unsafe interruptions.
+Stop waits for outstanding tool results and records skipped calls as cancelled before validating the checkpoint. A valid checkpoint keeps the same conversation and draft usable; a follow-up or **Resume remaining work** starts a fresh user turn with normal permissions. Each provider request clears its partial-text buffer before connecting, including before the first SSE event. Completed changes are kept, pending approvals are cancelled, and no automatic provider request or replay follows Stop. Partial streamed text from a stopped tool turn stays in the visible transcript only. Incomplete tool protocol or uncertain outcomes remain view-only after Stop or provider failure, as do dirty or truncated histories. `agent_controller_test.gd`, `chat_window_test.gd`, and `task_resume_editor_test.gd` cover Stop and explicit follow-up, draft and checklist retention, restored history, and unsafe interruptions.
 
 Task state is stored separately from tool protocol. `update_tasks` replaces the complete list atomically, accepts at most 20 items of 240 characters each, permits at most one `in_progress` item, and never requires approval because it cannot mutate project files. Current tasks use one separately tracked request-scoped system message that is refreshed only after a successful matching tool result, removed when cleared, remapped during compaction, and excluded from persisted continuation. Invalid live updates preserve both prior state and prior context; stored data is defensively sanitized.
 
@@ -2692,6 +2810,11 @@ Each edit contains:
 
 `end_line = start_line - 1` inserts before `start_line`. Appending after the final line uses `start_line = line_count + 1` and `end_line = line_count`.
 
+An insertion at `(1, 0)` with an empty replacement and an empty `base_hash`
+creates a zero-byte file through normal review or project Auto apply. The
+proposal checks existence and exact content to identify an unchanged file.
+Startup evidence distinguishes the SHA-256 of empty bytes from a missing path.
+
 Patch materialization validates every edit's required fields and types (`start_line` and `end_line` must be finite mathematical integers; `replacement` must be a string), preserves LF or CRLF boundaries, and rejects malformed, overlapping, duplicate-position, or out-of-range edits. Integral JSON floats (e.g. `2.0`) are accepted; fractional, non-finite, string, boolean, null, and excessively large values are rejected with an edit-specific error. Validation occurs at the `prepare_reviewed_change` tool boundary (before file access or proposal creation) and in `PatchUtils.apply_line_edits` (before `int()` conversion and file-bound checks).
 
 ### `propose_input_map_changes`
@@ -2850,6 +2973,13 @@ Do not describe the current credential storage or execution model as fully secur
 ## Testing
 
 ### Current Automated State
+
+CI runs imported-project GDScript component and local transport cases through
+`tests/run_component_test.py`. A zero exit requires the case's exact completion
+line and no unexpected Godot diagnostics, including after the marker. Intentional
+negative-fixture diagnostics are matched once by exact message and source
+location. The normal-editor runner retains its strict error/warning gate and
+the wrappers reject missing completion, abnormal exits and timeouts.
 
 A committed automated suite exists under `tests/`:
 
@@ -3206,6 +3336,83 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-21 — 1.13.0 high-severity review fixes (unreleased)
+
+- POSIX file capture and restore use one exclusive rename primitive; a failed
+  hard-link publication can restore the original. Typed conflicts and uncertain
+  project recovery pause project Auto apply without clearing Blender permissions.
+- Reviewed file operations recognize GDScript load/preload dependencies, built-in
+  script strings and spaced UID fields. Delete refuses unprovable sibling-preload
+  recovery. Live texture history protects its external sources across chat resets,
+  and an Orca inverse rechecks the prior import.
+- Blender GLB transactions use the shared guarded writer. Private Chat
+  continuation is scoped to the originating profile and tool turn, and cleared
+  before another turn. Permanent regressions exercise these contracts on Godot
+  4.7.2 and 4.8. See [the test guide](tests/README.md) for the relevant cases.
+
+### 2026-12-19 — Orca 1.13.0 stabilization follow-up
+
+- Reproduced lost competing saves at the ordinary Apply boundary for both new
+  and existing paths. The shared regular-file writer compares captured bytes
+  and uses no-replace publication and restoration. Tests cover colliding saves,
+  retained recovery copies, guarded Revert and missing-helper denial.
+- Reproduced and fixed the missed relative `preload()` after an escaped quote
+  in the editor's Move, Delete and Revert workflows. CI now checks complete
+  component/transport output for diagnostics and an exact completion line.
+- With real project guidance, the 32k default Work greeting fits at
+  22,589/23,552 input tokens. Reference search and configured commands together
+  fit at 23,156/23,552 with eight long aliases and additional editor context.
+  Compact finalization still fits at 23,826/24,576 and the 64k fixture continues
+  with tools. These are synthetic local request-budget checks.
+- The exact-source Linux candidate passed packaged project-file and asset
+  workflows, fresh installation, and upgrade from 1.12.0 on Godot 4.7.2 and
+  4.8. The loopback updater handoff retained the exact previous installation.
+  Graphical project-file assertions passed under Xvfb; the strict runner still
+  rejected its V-Sync driver warning. Native Windows/macOS and live Cloud
+  acceptance remain pending.
+- The local transport matrix passed on both engines. Focused reruns cleared
+  the helper-cache, native transform guidance and remembered-edit fixture
+  regressions caught in the broader source sweep.
+
+### 2026-12-19 — Orca 1.13.0 stabilization
+
+- Reviewed project-file creation uses the pinned no-replace helper. Dependency
+  checks include relative references after empty literals; startup and guarded
+  Revert distinguish committed sidecars from observed Godot rewrites.
+- Cloud and Anthropic continuation match repeated call IDs by complete batch.
+  Older Cloud catalogs get bounded receipts for unavailable tools after a
+  provider switch. The 32k default Work greeting fits at 23,291/23,552 input
+  tokens with the real project guidance and helper; compact finalization fits
+  at 24,234/24,576. Stop before SSE cannot carry text from the previous request.
+- Sprite2D assignment accepts larger imported images without retaining stale
+  textures in the dock. History preserves batch outcomes and counts confirmed
+  paths. Command validation is localized, and POSIX distinguishes launch failure
+  from a real subprocess exit. The pinned Blender connector preserves confirmed
+  rollback receipts; workspace Auto apply pauses on both known and uncertain
+  failures.
+- Verified local PostgreSQL authoring, context and Responses suites (83 tests),
+  native Linux helper cases and Blender 5.2.2 workspace checks. Both Linux
+  editors passed packaged file operations, fresh install, the 1.12.0 updater
+  handoff and native GTK Save As. Windows/macOS and live Cloud acceptance remain
+  separate; the candidate and backend changes are local.
+
+### 2026-12-19 — Orca 1.13.0 release review and CI fixes
+
+- Hardened scene identity, texture revision and saved-reference checks; verified
+  closed-scene review invalidation, reimport refresh, native Undo, unrelated edits
+  and saves during external helper I/O. External text saves now bind publication
+  to the staged file, match complete user paths, and settle the helper's terminal
+  reply after Stop. Older Cloud contracts retain sanitized history receipts.
+- Completed the locale catalogs and kept the root `AGENTS.md` within the existing
+  instruction limit. The Godot CI job has a 20-minute cap; editor cases retain
+  their own deadlines. Artifact hygiene checks include staging directories.
+- Reproduced the Linux Godot CI matrix with all 36 editor checks per version on
+  4.7.2 and 4.8, alongside unit/component, transport and initialization checks.
+  Rechecked the final package from fresh installs and the published 1.12.0
+  updater on both versions. Actual GTK Save As and graphical texture revision
+  checks passed. Linux helper suites and 56 companion Cloud tests passed; the
+  Windows helper cross-compiled. The follow-up remains local.
 
 ### 2026-12-18 — Orca 1.13.0 review workflows and Linux release candidate
 

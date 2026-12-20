@@ -62,7 +62,7 @@ func set_status(status: String, message: String) -> void:
 	CardHeader.set_status(_badge, status, message)
 	_apply.hide()
 	_reject.hide()
-	_revert.visible = status in ["applied", "revert_failed"]
+	_revert.visible = status in ["applied", "applied_recovery", "revert_failed"]
 	Localization.clear(_note, &"text")
 	_note.text = message
 

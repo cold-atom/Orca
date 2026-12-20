@@ -26,9 +26,10 @@ class ConfiguredCommandTest(unittest.TestCase):
         self.executor = ThreadPoolExecutor(max_workers=1)
         self.addCleanup(self.executor.shutdown)
 
-    def start(self, argv: list[str], timeout: int = 5) -> subprocess.Popen[bytes]:
-        args = ["-u", str(self.fixture), *argv]
-        lines = [self.directory.as_posix(), pathlib.Path(sys.executable).resolve().as_posix(), str(timeout), str(len(args)), *args]
+    def start(self, argv: list[str], timeout: int = 5, executable: pathlib.Path | None = None) -> subprocess.Popen[bytes]:
+        args = ["-u", str(self.fixture), *argv] if executable is None else argv
+        executable = executable or pathlib.Path(sys.executable).resolve()
+        lines = [self.directory.as_posix(), executable.as_posix(), str(timeout), str(len(args)), *args]
         process = subprocess.Popen(
             [str(self.helper), "--configured-command-v1"],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -77,6 +78,13 @@ class ConfiguredCommandTest(unittest.TestCase):
         self.assertGreater(dropped, 0)
         self.assertNotIn(b"discard-this-start", output)
         self.assertIn(b"retain-this-end", output)
+
+    def test_launch_failure_is_distinct_from_a_subprocess_exit(self) -> None:
+        invalid = self.directory / "invalid.exe"
+        invalid.write_bytes(b"not an executable")
+        invalid.chmod(0o700)
+        self.assertEqual(self.finish(self.start([], executable=invalid))[:2], ("failed", -1))
+        self.assertEqual(self.finish(self.start(["inspect", "127"]))[:2], ("exited", 127))
 
     def test_timeout_cancels_owned_process(self) -> None:
         state, _, _, _ = self.finish(self.start(["wait"]))

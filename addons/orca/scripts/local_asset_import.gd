@@ -23,7 +23,7 @@ const IMPORT_MS := 10000
 static func definition() -> Dictionary:
 	return {"type": "function", "function": {
 		"name": NAME,
-		"description": "Request a reviewed local image, audio, TTF/OTF font or self-contained GLB copy. Use an exact user-named absolute source, an approved reference:// asset when reference search is offered, or omit source_path for the local picker. Destination is an existing res:// folder ending in / (keeps filenames and permits multi-selection) or an exact new file. Wait for Godot import evidence.",
+		"description": "Send alone for a reviewed local image, audio, TTF/OTF font or self-contained GLB copy. Use an exact user-named absolute source, an approved reference:// asset, or omit source_path for the picker. Never browse the host. Destination is an existing res:// folder ending in / (keeps filenames and permits multi-selection) or an exact new file. Wait for Godot import evidence.",
 		"parameters": {"type": "object", "properties": {
 			"destination": {"type": "string", "maxLength": 512},
 			"source_path": {"type": "string", "maxLength": MAX_PATH},
@@ -137,14 +137,28 @@ static func _user_named_source(text: String, source: String) -> bool:
 
 
 static func _has_path_token(text: String, value: String) -> bool:
-	const BEFORE := " \r\n\t`'\"(["
-	const AFTER := " \r\n\t`'\")],;:"
-	var index := text.find(value)
-	while index >= 0:
+	if value.is_empty(): return false
+	const QUOTES := {"`": "`", "'": "'", '"': '"', "‘": "’", "“": "”"}
+	const BEFORE := " \r\n\t([{=:"
+	const AFTER := " \r\n\t)]},;:!?"
+	var index := 0
+	while index < text.length():
+		if index > 0 and text[index - 1] not in BEFORE:
+			index += 1
+			continue
+		if QUOTES.has(text[index]):
+			var close := text.find(QUOTES[text[index]], index + 1)
+			if close < 0: return false
+			if close - index - 1 == value.length() and text.substr(index + 1, value.length()) == value \
+				and (close + 1 == text.length() or text[close + 1] in AFTER or text[close + 1] == "."):
+				return true
+			index = close + 1
+			continue
 		var end := index + value.length()
-		if (index == 0 or text[index - 1] in BEFORE) and (end == text.length() or text[end] in AFTER or (text[end] == "." and (end + 1 == text.length() or text[end + 1] in AFTER))):
+		if end <= text.length() and text[index] == value[0] and text.substr(index, value.length()) == value \
+			and (end == text.length() or text[end] in AFTER or (text[end] == "." and (end + 1 == text.length() or text[end + 1] in AFTER))):
 			return true
-		index = text.find(value, index + 1)
+		index += 1
 	return false
 
 
@@ -297,7 +311,7 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	_close(process, false)
 	if reply not in ["OK", "OK_CLEANUP"]:
 		filesystem.resources_reimported.disconnect(observed)
-		return _result("uncertain" if reply in ["", "CLEANUP"] else "failed", _helper_error(reply, true) + " " + target)
+		return _result("uncertain" if reply in ["", "CLEANUP", "UNCONFIRMED"] else "failed", _helper_error(reply, true) + " " + target)
 	deadline = Time.get_ticks_msec() + IMPORT_MS
 	var scan_requested := false
 	while not observation["seen"] and Time.get_ticks_msec() < deadline and authorized.call():
@@ -340,12 +354,15 @@ static func _verified_import(path: String, hash: String, size: int) -> bool:
 static func _read_line(pipe: FileAccess, tree: SceneTree, pid: int, deadline: int, authorized: Callable = Callable()) -> String:
 	var line := PackedByteArray()
 	while Time.get_ticks_msec() < deadline and (not authorized.is_valid() or authorized.call()):
+		# Check first so that a process which exits after an empty read gets
+		# another read. Its final reply can remain buffered after it exits.
+		var exited := not OS.is_process_running(pid)
 		while line.size() < 64:
 			var next := pipe.get_buffer(1)
 			if next.is_empty(): break
 			if next[0] == 10: return line.get_string_from_utf8()
 			line.append(next[0])
-		if line.size() >= 64 or not OS.is_process_running(pid): break
+		if line.size() >= 64 or exited: break
 		await tree.process_frame
 	return ""
 

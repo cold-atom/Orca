@@ -141,7 +141,7 @@ static func capture_receipt(path: String) -> Dictionary:
 	file.close()
 	var content := bytes.get_string_from_utf8()
 	if content.to_utf8_buffer() != bytes: return {}
-	return {"path": path, "hash": content.sha256_text(), "root": weakref(scene), "history": weakref(history), "version": history.get_version(), "index": history.get_current_action(), "count": history.get_history_count(), "action": history.get_current_action_name()}
+	return {"path": path, "hash": content.sha256_text(), "root": weakref(scene), "history": weakref(history), "version": history.get_version(), "index": history.get_current_action(), "count": history.get_history_count(), "action": history.get_current_action_name(), "captured_at": Time.get_ticks_usec()}
 
 
 static func _read(path: String, state: Dictionary, allow_dirty: bool = false) -> Dictionary:

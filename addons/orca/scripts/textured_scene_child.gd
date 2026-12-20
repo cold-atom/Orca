@@ -62,7 +62,7 @@ static func build(content: String, operation: Dictionary, native_types: Array, m
 			_: return _error("Subresources, connections and instance overrides require a separate child-edit workflow.")
 	if not used_texture: return _error("No local Sprite2D uses a native image in this scene.")
 	for path in images:
-		var image := SpriteTexture._read_texture(path)
+		var image := SpriteTexture._read_texture(path, SpriteTexture.MAX_DEPENDENCY_TEXTURE_BYTES)
 		if not image.get("success", false): return image
 		images[path] = image["sha256"]
 	# The existing pack/save/reload and native before/after comparison operate on

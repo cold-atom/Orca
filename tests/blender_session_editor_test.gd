@@ -5,6 +5,7 @@ const Mcp = preload("res://addons/orca/scripts/mcp_service.gd")
 const Component = preload("res://tests/auto_apply_test.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const Metrics = preload("res://addons/orca/scripts/ui_metrics.gd")
+const Tools = preload("res://addons/orca/scripts/tools.gd")
 var failures: Array[String] = []
 var service
 var view
@@ -104,6 +105,7 @@ func _run() -> void:
 	await _call({"operation": "edit", "commands": JSON.stringify([{"op": "transform", "name": "LiveProp", "location": [2, 0, 0]}])}, false)
 	_check(session.current == after, "Reject preserves live state")
 	await _exercise_live_auto_apply(session, host)
+	await _exercise_project_conflict()
 	await _exercise_cloud_command_correction(session)
 	var escaped := []
 	for index in 16:
@@ -247,6 +249,25 @@ func _exercise_live_auto_apply(session, owner: Window) -> void:
 	for frame in 3: await process_frame
 	await _call({"operation": "help"})
 	await _call({"operation": "inspect"})
+
+
+func _exercise_project_conflict() -> void:
+	_check(controller.set_project_auto_apply_enabled(true), "enable the separate project grant while live Blender is authorized")
+	var target := "res://live_scope_conflict.gd"
+	var args := {"filepath": target, "base_hash": "", "edits": [{"start_line": 1, "end_line": 0, "replacement": "extends Node\n"}]}
+	controller.send_user_message("Add a test script. Do not run the game.")
+	OS.set_environment("ORCA_TEST_FAULT_INJECTION", "1")
+	Tools._set_replacement_test_faults({"competing_save_before_publish": 1})
+	client.complete({"role": "assistant", "content": "", "tool_calls": [{"id": "project_conflict", "type": "function",
+		"function": {"name": "apply_patch", "arguments": JSON.stringify(args)}}]})
+	Tools._clear_replacement_test_faults()
+	OS.unset_environment("ORCA_TEST_FAULT_INJECTION")
+	_check(_receipts("project_conflict").size() == 1 and not controller.auto_apply_enabled()
+		and controller.blender_auto_apply_enabled() and controller.live_auto_apply_enabled(config["id"]),
+		"project write conflict pauses that grant and preserves both confirmed Blender scopes")
+	DirAccess.remove_absolute(target)
+	client.complete({"role": "assistant", "content": "Project write conflicted."})
+	_check(await _wait(func(): return not controller.is_busy()), "the conflicted project turn settles")
 
 
 func _exercise_cloud_command_correction(session) -> void:

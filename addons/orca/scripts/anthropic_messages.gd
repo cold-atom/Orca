@@ -31,7 +31,6 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 	var turns: Array = []
 	var pending: Array[String] = []
 	var results: Array = []
-	var used_ids := {}
 	for message in messages:
 		if typeof(message) != TYPE_DICTIONARY: return _failure("Invalid Anthropic input message.")
 		var role = message.get("role")
@@ -84,8 +83,7 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 				content.append({"type": "tool_use", "id": call["id"], "name": call["function"]["name"], "input": input["input"]})
 		for block in content:
 			if block["type"] != "tool_use": continue
-			if used_ids.has(block["id"]): return _failure("Duplicate Anthropic tool-use ID.")
-			used_ids[block["id"]] = true
+			if block["id"] in pending: return _failure("Duplicate Anthropic tool-use ID in one batch.")
 			pending.append(block["id"])
 		if not content.is_empty(): _append_turn(turns, role, content)
 	if not pending.is_empty(): return _failure("Anthropic request is missing tool results.")

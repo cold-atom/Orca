@@ -499,8 +499,10 @@ func _test_work_mode_request_ui(view) -> void:
 	view._active_turn_id = 45
 	view._set_request_active(true)
 	view._on_tool_execution_started("mode_cancel_ui", AgentController.WORK_MODE_REQUEST_TOOL, {"reason": "private"})
-	view._on_turn_work_mode_requested(45, {"call_id": "mode_cancel_ui", "reason": "Work is needed."})
+	view._on_turn_work_mode_requested(45, {"call_id": "mode_ui", "activity_id": "mode_cancel_ui", "reason": "Work is needed."})
 	view._on_turn_tool_execution_completed(45, "mode_cancel_ui", AgentController.WORK_MODE_REQUEST_TOOL, {"success": false, "content": "The Work mode request was cancelled.", "outcome": "cancelled", "data": {}}, 3)
+	var next_card = view._tool_cards.get("mode_cancel_ui")
+	_expect(is_instance_valid(next_card) and next_card._call_id == "mode_ui" and not next_card._switch_button.visible and next_card != view._tool_cards["mode_ui"], "a repeated mode request has independent activity while decisions retain the original provider ID")
 	view._on_turn_request_cancelled(45, AgentController.CancellationRecovery.NOT_NEEDED)
 	_expect(view._session_resumable and view.prompt_input.editable, "stopping a side-effect-free mode decision should leave the Plan conversation usable")
 	view._active_turn_id = 0
@@ -640,6 +642,9 @@ func _test_restored_tool_grouping(view) -> void:
 		_expect(groups[1].call_count() == 1 and groups[1].aggregate_outcome() == "interrupted", "restored running activity should become interrupted")
 	var last: Node = view.chat_feed.get_child(view.chat_feed.get_child_count() - 1)
 	_expect(not last.has_meta("orca_tool_group"), "restored apply_patch activity must remain standalone")
+	view._on_tool_execution_started("r1", "apply_patch", {"filepath": "res://two.gd"})
+	view._on_tool_execution_completed("r1", "apply_patch", {"content": "new failure", "outcome": "failed"}, 110)
+	_expect(not groups.is_empty() and groups[0].aggregate_outcome() == "completed" and groups[0].total_duration_ms() == 45, "a live tool must never update a restored group with the same ID")
 
 
 func _test_intelligence_tool_activity(view) -> void:

@@ -5,6 +5,7 @@ const AssetTransfer = preload("res://addons/orca/scripts/local_asset_import.gd")
 const NAME := "save_external_text"
 const MAX_BYTES := 32 * 1024
 const MAX_PATH_BYTES := 1024
+const MAX_USER_PATH_SOURCE_CHARS := 65536
 const CHUNK_BYTES := 2048
 const TIMEOUT_MS := 10000
 
@@ -29,7 +30,7 @@ static func prepare(id: String, arguments: Dictionary, user_text: String) -> Dic
 	var hint: String = arguments.get("destination", "")
 	var project_root := AssetTransfer.project_root()
 	var path := ""
-	if not hint.is_empty() and hint.length() <= MAX_PATH_BYTES and AssetTransfer._has_path_token(user_text.left(65536), hint):
+	if not hint.is_empty() and hint.length() <= MAX_PATH_BYTES and _user_named_destination(user_text, hint):
 		path = normalize_destination(hint)
 		var error := destination_error(path, project_root)
 		if not error.is_empty(): return {"error": error}
@@ -37,6 +38,33 @@ static func prepare(id: String, arguments: Dictionary, user_text: String) -> Dic
 		"success": true, "id": id, "kind": "external_text", "tool_name": NAME, "status": "pending",
 		"text": text, "destination_path": path, "project_root": project_root,
 	}
+
+
+static func _user_named_destination(user_text: String, hint: String) -> bool:
+	const OPENERS := {"`": "`", "\"": "\"", "'": "'", "“": "”", "‘": "’"}
+	const BOUNDARY := " \r\n\t([{=:"
+	const AFTER := " \r\n\t).,;:!?]}"
+	var text := user_text.left(MAX_USER_PATH_SOURCE_CHARS).strip_edges()
+	# An unquoted path can include spaces: accept it only as the complete
+	# suffix. It takes quoting or Save As to disambiguate trailing prose.
+	var bare := text if text.ends_with(hint) else text.trim_suffix(".")
+	var bare_start := bare.length() - hint.length() if user_text.length() <= MAX_USER_PATH_SOURCE_CHARS and bare.ends_with(hint) else -1
+	var closing := ""
+	var start := 0
+	for index in text.length():
+		var character := text[index]
+		if not closing.is_empty():
+			if character == closing:
+				if index - start == hint.length() and text.substr(start, hint.length()) == hint \
+					and (index + 1 == text.length() or text[index + 1] in AFTER):
+					return true
+				closing = ""
+		elif index == 0 or text[index - 1] in BOUNDARY:
+			if index == bare_start: return true
+			if OPENERS.has(character):
+				closing = OPENERS[character]
+				start = index + 1
+	return false
 
 
 static func normalize_destination(path: String) -> String:
@@ -112,10 +140,11 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	AssetTransfer._close(process, false)
 	match reply:
 		"OK": return _result("applied", "Saved the reviewed text outside the project.")
-		"OK_CLEANUP": return _result("applied_recovery", "The file was saved. A hidden temporary file may remain in the chosen folder.")
+		"OK_CLEANUP": return _result("applied_recovery", "The file was saved. Hidden staging data may remain in the chosen folder.")
 		"COLLISION": return _result("failed", "A file already exists at the chosen destination. Nothing was overwritten.")
 		"DESTINATION": return _result("failed", "The chosen folder changed or is unavailable. Nothing was saved.")
-		"CLEANUP": return _result("apply_recovery_required", "The destination was not created. A hidden temporary file may remain in the chosen folder.")
+		"PROJECT": return _result("failed", "The active project folder changed. Nothing was saved.")
+		"CLEANUP": return _result("apply_recovery_required", "Orca did not publish the text. Hidden staging data may remain in the chosen folder.")
 		"WRITE": return _result("failed", "The chosen folder does not support this write. Nothing was saved.")
 	return _result("apply_recovery_required", "The save could not be confirmed. Check the chosen destination.")
 

@@ -1,17 +1,12 @@
 # Orca Agent Guide
 
-This file applies to the entire repository. Read `DEVELOPMENT.md` before making architectural changes.
-
-## Mission
-
-Orca is an AI game-development assistant in Godot. It explores projects, uses editor scene/script/selection context, proposes and explains precise changes, and validates results toward a run/fix/verify loop.
+This guide applies to the entire repository. Read `DEVELOPMENT.md` before architectural changes. Keep this file within Orca's project-instruction limits: 32 KiB and 400 lines.
 
 ## Documentation
 
-- `ORCA.md`: Product overview and high-level capabilities.
-- `DEVELOPMENT.md`: Architecture, current state, tool contracts, safety model, testing, decisions, limitations, roadmap, and milestone history.
-- `HANDOVER.md`: Current session decisions, completed waves, verification, residual risks, and exact continuation plan.
-- `AGENTS.md`: Mandatory working rules and quick repository orientation.
+- `ORCA.md`: Product overview and capabilities.
+- `DEVELOPMENT.md`: Architecture, tool contracts, safety model, testing, decisions, limitations, roadmap and milestones.
+- `HANDOVER.md`: Decisions, completed work, verification, remaining risks and continuation plan.
 
 Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, safety guarantees, testing requirements, or roadmap status. Add only meaningful completed milestones to its milestone log.
 
@@ -34,16 +29,16 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/response_attribution.gd` | Bounded model/mode metadata for controller, UI and history. |
 | `addons/orca/scripts/api_client.gd` | Nonblocking HTTP/SSE, streamed tool calls, timeouts and cancellation. |
 | `addons/orca/scripts/request_timeouts.gd` | Bounded timing, validated preferences and compatibility-test budgets. |
-| `addons/orca/scripts/responses_protocol.gd` | Stateless Responses projection and bounded output normalization; exact-profile opaque reasoning continuation with no session persistence. |
-| `addons/orca/scripts/deepseek_response_compatibility.gd` | Explicit Azure DeepSeek-only bounded leading-delimiter normalization shared by streaming and completed output. |
-| `addons/orca/scripts/endpoint_policy.gd` | Strict endpoint parsing, normalization, network-scope classification, exact-origin confirmation, and generated-endpoint validation. |
-| `addons/orca/scripts/agent_compatibility_probe.gd` | Isolated project-free two-step function-call probe and exact provider/origin/model/version compatibility binding. |
-| `addons/orca/scripts/agent_controller.gd` | Message history, Plan/Work permissions, request-scoped context, tool loop, approvals, final startup checks, and cancellation. |
-| `addons/orca/scripts/context_budget.gd` | Conservative request estimation, response/tool reserves, and protocol-aware complete-turn compaction. |
+| `addons/orca/scripts/responses_protocol.gd` | Responses projection, normalization and private continuation. |
+| `addons/orca/scripts/deepseek_response_compatibility.gd` | Azure DeepSeek leading-delimiter normalization. |
+| `addons/orca/scripts/endpoint_policy.gd` | Endpoint parsing, network scope, validation and origin confirmation. |
+| `addons/orca/scripts/agent_compatibility_probe.gd` | Isolated two-step function-call probe and profile binding. |
+| `addons/orca/scripts/agent_controller.gd` | History, permissions, tool loop, approvals, startup checks and Stop. |
+| `addons/orca/scripts/context_budget.gd` | Request estimates, reserves and complete-turn compaction. |
 | `addons/orca/scripts/image_attachments.gd` | Bounded immutable still images, capability-aware history projection, multimodal requests and reserves. |
 | `addons/orca/scripts/image_capability.gd` | Exact-profile image-input capability and explicit unknown-profile configuration. |
 | `addons/orca/scripts/image_attachment_tray.gd` | Composer and message thumbnail trays with removal and preview actions. |
-| `addons/orca/scripts/script_references.gd` | Explicit project-script path validation, bounded saved/active-unsaved source snapshots, canonical records, and outgoing user-context materialization. |
+| `addons/orca/scripts/script_references.gd` | Script-reference validation, source snapshots and request projection. |
 | `addons/orca/scripts/script_reference_tray.gd` | Compact removable composer and navigable message script-reference chips. |
 | `addons/orca/scripts/image_attachment_window.gd` | Separate native image drop/Browse window that isolates desktop attachment intake from editor import. |
 | `addons/orca/scripts/local_asset_import.gd`, `addons/orca/native/asset_import.hpp` | Reviewed asset copy and import verification. |
@@ -54,32 +49,32 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/project_skills.gd` | Bounded project skill discovery, explicit body loading and supporting-file reads. |
 | `addons/orca/scripts/godot_api_inspector.gd` | Read-only `ClassDB` API signatures, hierarchy, constants, enums, and safe editor Help topics. |
 | `addons/orca/scripts/gdscript_function_reader.gd` | Focused GDScript function extraction from saved files or exact unsaved editor source. |
-| `addons/orca/scripts/project_code_navigation.gd` | On-demand bounded saved-script lexical declaration lookup and whole-identifier reference candidates, without loading scripts, persistent indexing or patch hashes. |
+| `addons/orca/scripts/project_code_navigation.gd` | Saved-script lexical declarations and reference candidates. |
 | `addons/orca/scripts/dependency_inspector.gd` | Bounded forward and reverse traversal of serialized `ResourceLoader` dependencies. |
 | `addons/orca/scripts/tool_loop_guard.gd` | Repetitive/no-progress tool-loop detection and one no-tools finalization request below hard caps. |
-| `addons/orca/scripts/tools.gd` | Tool schemas, bounded filesystem operations, search, patch preparation, validation, safe application, and revert. |
+| `addons/orca/scripts/tools.gd` | Tool schemas, filesystem reads/search, patch review and shared disk writer. |
 | `addons/orca/scripts/editor_context.gd` | Active scene, selected nodes, active script, caret, selected code, unsaved-state checks, and editor navigation. |
-| `addons/orca/scripts/scene_inspector.gd` | Bounded read-only `PackedScene`/`SceneState` extraction with JSON-safe serialized property and connection summaries. |
-| `addons/orca/scripts/animation_inspector.gd` | Bounded saved-source/native animation decoding without scene/script loading, playback or patch hashes. |
-| `addons/orca/scripts/editor_scene_inspector.gd` | Bounded live current-scene/selection/subtree inspection with native getter isolation, unsaved provenance, and project/reference confinement. |
+| `addons/orca/scripts/scene_inspector.gd` | Serialized `PackedScene`/`SceneState` inspection. |
+| `addons/orca/scripts/animation_inspector.gd` | Saved-source/native animation inspection. |
+| `addons/orca/scripts/editor_scene_inspector.gd` | Live scene/selection/subtree inspection using native getters. |
 | `addons/orca/scripts/project_settings_inspector.gd` | Bounded read-only ProjectSettings overview and explicit typed setting inspection. |
 | `addons/orca/scripts/input_map_proposal.gd` | Typed Input Map proposal preparation, validation, live/disk consistency checks, and synchronization. |
 | `addons/orca/scripts/main_scene_proposal.gd` | Reviewed main-scene proposal preparation with UID/path normalization and ProjectSettings synchronization. |
 | `addons/orca/scripts/project_settings_proposal.gd` | Allowlisted low-risk ProjectSettings proposal validation, materialization, and synchronization. |
-| `addons/orca/scripts/scene_proposal.gd` | Structured saved-scene proposal construction, two-stage script execution trust, pack/save/load validation, application checks, and guarded creation semantics. |
-| `addons/orca/scripts/scene_instance_proposal.gd`, `editor_scene_instance_transaction.gd` | Bounded linked native 2D insertion; opaque saved-level text or live Undo with exact child execution trust, ownership and save/startup receipts. |
+| `addons/orca/scripts/scene_proposal.gd` | Typed saved-scene proposals, execution trust and validation. |
+| `addons/orca/scripts/scene_instance_proposal.gd`, `editor_scene_instance_transaction.gd` | Linked 2D insertion, child trust, saved text and live Undo. |
 | `addons/orca/scripts/editor_scene_transaction.gd` | Live properties and non-tool script attachment, Undo and guarded inverse. |
 | `addons/orca/scripts/editor_transform_transaction.gd`, `saved_scene_transform.gd` | Bounded text-only provenance/native instance-root transforms; no pack/load. |
-| `addons/orca/scripts/editor_sprite_texture_transaction.gd` | Reviewed current-scene Sprite2D texture reference, native Undo and saved reference receipts. |
-| `addons/orca/scripts/external_text_save.gd`, `external_text_save_card.gd` | Reviewed external UTF-8 publication, exact text and path preview, and native Save As. |
-| `addons/orca/scripts/editor_scene_save.gd` | Bounded native serialization/source eligibility and public save receipts for clean-baseline automatic saving. |
+| `addons/orca/scripts/editor_sprite_texture_transaction.gd` | Live Sprite2D texture review, Undo and save receipts. |
+| `addons/orca/scripts/external_text_save.gd`, `external_text_save_card.gd` | External text preview, Save As and publication. |
+| `addons/orca/scripts/editor_scene_save.gd` | Native serialization eligibility and save receipts. |
 | `addons/orca/scripts/card_header.gd` | Responsive localized outcome badges and visible save/verification/recovery status. |
 | `addons/orca/scripts/card_footer.gd` | Responsive change-card navigation and actions. |
 | `addons/orca/scripts/patch_utils.gd` | Strict one-based line edit materialization with LF/CRLF handling. |
 | `addons/orca/scripts/diff_utils.gd` | Old/new line diff generation for review. |
 | `addons/orca/scripts/diagnostics_service.gd` | GDScript validation, observed editor-process errors, and play-state reporting. |
 | `addons/orca/scripts/support_diagnostic_report.gd` | Strict-allowlist, memory-only support report containing versions and coarse provider/request state. |
-| `addons/orca/scripts/game_process_service.gd` | Nonblocking Orca-owned game launch, run identity, bounded stdout/stderr diagnostics, immutable verification criteria, timeout, and direct-process stop. |
+| `addons/orca/scripts/game_process_service.gd` | Owned launch/stop, run identity, bounded output and verification. |
 | `addons/orca/scripts/model_catalog_service.gd` | Bounded public model-metadata refresh and selected-model cache management. |
 | `addons/orca/scripts/model_metadata.gd` | Provider inference, model context/pricing normalization, fallback metadata, and cost calculation. |
 | `addons/orca/scripts/provider_registry.gd` | Provider adapter registration and lookup. |
@@ -102,7 +97,7 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/providers/orca_cloud_provider.gd` | Managed catalog and exact-profile private continuation. |
 | `addons/orca/scripts/history_view.gd` | Project conversation browser, restoration, and deletion UI. |
 | `addons/orca/scripts/session_store.gd` | Versioned project-scoped session persistence, bounds, atomic replacement, retention, and recovery. |
-| `addons/orca/scripts/script_change_journal.gd`, `project_change_journal.gd` | Bounded automatic-edit checkpoints, immutable saved source, lazy historical review and explicit conflict-checked recovery; never persisted edit authority. |
+| `addons/orca/scripts/script_change_journal.gd`, `project_change_journal.gd` | Auto apply checkpoints and conflict-checked historical recovery. |
 | `addons/orca/scripts/tool_activity_card.gd` | Collapsible read/search/context/diagnostic activity cards. |
 | `addons/orca/scripts/tool_activity_group.gd` | Aggregate status and collapsible grouping for consecutive read-only activity cards. |
 | `addons/orca/scripts/task_utils.gd` | Shared strict validation and defensive sanitation for bounded session task lists. |
@@ -122,7 +117,7 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
    Live Blender uses pinned helpers, exact review or its own explicit session-only Auto apply grant. No model Python/inherited grants. Bind project/connection/document; clear on session/Plan/disconnect/reload; pause on conflict/failure. Import/place require review.
 4. Project paths must remain inside `res://`, reject symbolic-link traversal, and protect `res://addons/orca/` and its `res://.orca-update/` staging/rollback workspace from agent tools.
 5. Never apply a disk patch to a script or scene with unsaved editor changes. Reviewed native Node2D editor actions follow the separate live-baseline contract in invariant 27.
-6. Read the current file hash before patching and verify it again before replacement. A stale proposal must fail rather than overwrite newer work.
+6. Verify saved hashes before disk writes and check captured bytes before modifying existing files. Publish and restore with the pinned no-replace helper; retain displaced bytes if restoration is blocked.
 7. Validate proposed GDScript before showing or applying a change. Revalidate immediately before writing.
 8. Preserve the approval diff, old content, new content, hashes, and revert information for every proposed change.
 9. Keep tool messages valid for the Chat Completions protocol. Every assistant tool call needs exactly one matching `role: "tool"` result, including cancellation paths.
@@ -151,30 +146,23 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 32. Configured commands are Work-only and require exact per-run approval of a user-owned settings record for the current project. The model sends only a turn-known alias, never argv, executable, environment, cwd or PIDs. Recheck approval and current settings, use the pinned helper without shell interpolation, bound output and duration, and stop only the owned process group/job. Keep output and launch details local. Cloud requires strict authenticated turn-fixed `configured_commands`; no history or Auto apply authority.
 33. Live Sprite2D texture assignment requires exact Work Apply and a saved local scriptless target in the current scene. Bind saved source, live texture/node and Undo revision, and verified imported image/cache bytes. Use native Undo and leave saving to the user. Cloud requires authenticated turn-fixed `live_sprite_texture` alongside `scene_authoring`.
 34. External text saving is Work-only and requires exact per-file approval under all edit settings. The destination must come from the latest user message or the native Save As picker. Use the pinned helper with private pipes; publish one new bounded text file outside the current project, with no symlink traversal, directory creation or overwrite. Before commit, cancellation leaves no file; after commit, report the observed or unconfirmed outcome. Keep the picker destination and exact proposed text out of saved tool receipts. Cloud requires strict authenticated turn-fixed `external_text_save`.
+35. Project file operations require exact Work review, fresh hashes and reference checks. Keep disk and reimport evidence distinct; Revert rechecks both. Cloud requires strict authenticated turn-fixed `project_files`.
 
 ## Agent Modes
 
 ### Plan
 
-- May list directories, search files, read line ranges, inspect editor context, and read supported diagnostics.
-- May inspect reflected Godot API signatures, focused GDScript functions, serialized dependencies, and explicitly selected project skills.
-- May inspect bounded live editor scene state, including unsaved changes, through fixed native reads; live snapshots never supply a disk patch base.
-- May maintain the bounded session task checklist; this does not modify project files or external state.
-- May request one explicit user-approved transition to Work for the active turn without performing project or external mutation.
-- Must not propose, apply, or revert project changes.
-- Uses orange assistant headings in the UI.
+- Read-only: list/search/read files, inspect editor context, supported diagnostics, Godot API signatures, GDScript functions, serialized dependencies and selected project skills.
+- Inspect bounded live scene state through fixed native reads, including unsaved changes. Snapshots never supply a disk patch base.
+- May maintain the session checklist and request one explicit transition to Work. Never propose, apply or revert project changes in Plan. Assistant headings are orange.
 
 ### Work
 
-- Includes all Plan capabilities.
-- May call `apply_patch` to create a reviewed proposal.
-- May call typed structured mutation tools such as `propose_input_map_changes`; proposals use original review or the confirmed project grant.
-- May start a saved current/main scene in one bounded Orca-owned process and stop only that retained direct process.
-- Review edits is default. Confirmed project Auto apply covers supported Godot edits and necessary bounded non-tool preparation. Blender workspace/live grants remain separate; import/place retain exact review.
-- Uses green assistant headings in the UI.
-- Is the default mode.
+- Default mode, with green assistant headings and all Plan read capabilities.
+- May propose `apply_patch` and typed mutations such as `propose_input_map_changes`. Review is default; confirmed project Auto apply covers supported edits and bounded non-tool preparation. Blender workspace/live grants are separate; import/place require exact review.
+- May launch a saved current/main scene in one bounded Orca-owned process and stop only that retained process.
 
-Manual mode changes are disabled while a request or approval is active. During a Plan turn, `request_work_mode` may suspend once for an exact turn-bound user decision and must be the only call in its provider batch. Approval affects only the next provider request; rejection or cancellation remains in Plan. Approval regenerates the primary Work prompt and returns an explicit matching tool result without inserting a system message inside the active protocol turn.
+Disable manual mode changes during requests and approvals. In Plan, `request_work_mode` may suspend once for a turn-bound decision and must be the sole call in its batch. Rejection or cancellation stays in Plan. Approval regenerates the Work prompt for the next request and returns the matching tool result without inserting a system message into the active turn.
 
 ## Development Workflow
 

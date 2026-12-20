@@ -48,6 +48,7 @@ func _run() -> void:
 	_test_symlink_boundary(fixture_absolute)
 	_test_patch_lifecycle()
 	_test_patch_validation()
+	_test_competing_patch_saves()
 	_test_safe_replacement_faults()
 	_test_gdscript_patch_lifecycle()
 	_test_raw_scene_script_guard()
@@ -417,6 +418,62 @@ func _test_gdscript_patch_lifecycle() -> void:
 	_expect(_read(script_path) == original, "noncanonical retained proposal fields must not be written")
 
 
+func _test_competing_patch_saves() -> void:
+	var original := "reviewed original\n"
+	var independent := "independent save\n"
+	for existed in [false, true]:
+		var path := _fixture_path.path_join("competing_%s.txt" % existed)
+		if existed:
+			_write(path, original)
+		var proposal := Tools.prepare_file_patch("competing", path, original.sha256_text() if existed else "", [
+			{"start_line": 1, "end_line": 1 if existed else 0, "replacement": "candidate"},
+		])
+		_expect(proposal.get("success", false), "competing-save patch should prepare")
+		# The writer's authorization callback runs after the last initial
+		# hash/absence check, at the actual publication boundary.
+		proposal["_write_authorization"] = func():
+			_write(path, independent)
+			return true
+		var result := Tools.apply_file_edit(proposal)
+		_expect(result.begins_with("Error:") and not proposal.get("exact_applied_state", false),
+			"a competing save must block Apply (previously existed: %s): %s" % [existed, result])
+		_expect(_read(path) == independent, "a competing save must survive Apply (previously existed: %s)" % existed)
+
+	var path := _fixture_path.path_join("competing_during_publish.txt")
+	var injected := "independent fault-injected bytes\n"
+	Tools._set_replacement_test_faults({"competing_save_before_publish": 1})
+	var collision := Tools._write_file_safely(path, "candidate\n", "", false)
+	_expect(collision.get("outcome") == Tools.SafeWriteOutcome.CONFLICT and _read(path) == injected,
+		"exclusive publication must protect a save on a previously absent path")
+
+	for boundary in ["competing_save_before_publish", "competing_save_before_restore"]:
+		_write(path, original)
+		Tools._set_replacement_test_faults({"replacement_failure": int(boundary.ends_with("restore")), boundary: 1})
+		var result := Tools._write_file_safely(path, "candidate\n", original.sha256_text(), true)
+		var backup := str(result["message"]).get_slice("Recovery copy: ", 1)
+		_expect(result["outcome"] == Tools.SafeWriteOutcome.RECOVERY_FAILURE and _read(path) == injected,
+			"the competing save must survive at " + boundary)
+		_expect(not backup.is_empty() and _read(backup) == original, "a blocked replacement retains the exact captured bytes")
+		if not backup.is_empty():
+			DirAccess.remove_absolute(backup)
+	Tools._clear_replacement_test_faults()
+
+	var unavailable := Tools._commit_disk_file(path, "candidate\n".to_utf8_buffer(), injected.sha256_text(), "", 1024)
+	_expect(unavailable["outcome"] == Tools.SafeWriteOutcome.NOT_COMMITTED_FAILURE and _read(path) == injected,
+		"a missing no-replace helper must leave the existing path untouched")
+
+	var new_path := _fixture_path.path_join(".competing_revert.txt")
+	var created := Tools.prepare_file_patch("create_then_revert", new_path, "", [
+		{"start_line": 1, "end_line": 0, "replacement": "candidate"},
+	])
+	_expect(Tools.apply_file_edit(created).begins_with("Applied"), "a new dotfile should support ordinary Apply")
+	created["_write_authorization"] = func():
+		_write(new_path, independent)
+		return true
+	_expect(Tools.revert_file_edit(created).begins_with("Error:") and _read(new_path) == independent,
+		"Revert of a created file must preserve a competing save at the removal boundary")
+
+
 func _test_safe_replacement_faults() -> void:
 	var path := _fixture_path.path_join("replacement.txt")
 	var original := "original\n"
@@ -459,7 +516,7 @@ func _test_safe_replacement_faults() -> void:
 	var recovery_artifacts := _replacement_artifacts(ProjectSettings.globalize_path(_fixture_path))
 	var recovery_backup := ""
 	for artifact in recovery_artifacts:
-		if artifact.contains("replacement.txt.orca_backup_"):
+		if artifact.get_file().begins_with(".orca_backup_"):
 			recovery_backup = artifact
 	_expect(not recovery_backup.is_empty(), "restore failure should retain the guarded recovery copy")
 	if not recovery_backup.is_empty():
@@ -556,6 +613,7 @@ func _has_replacement_artifacts(path: String) -> bool:
 	var directory := DirAccess.open(path)
 	if directory == null:
 		return false
+	directory.include_hidden = true
 	directory.list_dir_begin()
 	var name := directory.get_next()
 	while not name.is_empty():
@@ -572,6 +630,7 @@ func _replacement_artifacts(path: String) -> PackedStringArray:
 	var directory := DirAccess.open(path)
 	if directory == null:
 		return artifacts
+	directory.include_hidden = true
 	directory.list_dir_begin()
 	var name := directory.get_next()
 	while not name.is_empty():
@@ -591,6 +650,7 @@ func _remove_tree(path: String) -> void:
 	var directory := DirAccess.open(path)
 	if directory == null:
 		return
+	directory.include_hidden = true
 	directory.list_dir_begin()
 	var name := directory.get_next()
 	while not name.is_empty():

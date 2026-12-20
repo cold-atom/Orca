@@ -12,6 +12,7 @@ const ProviderRegistry = preload("res://addons/orca/scripts/provider_registry.gd
 const DeepSeekCompatibility = preload("res://addons/orca/scripts/deepseek_response_compatibility.gd")
 const AnthropicMessages = preload("res://addons/orca/scripts/anthropic_messages.gd")
 const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
+const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 
 const PROBE_VERSION := 2
 const PROBE_TIMEOUT_SECONDS := 45.0
@@ -65,6 +66,7 @@ func start_probe(provider_config: Dictionary) -> bool:
 		return false
 	_binding = binding_result["binding"].duplicate(true)
 	_provider_config = binding_result["config"].duplicate(true)
+	_provider_config[ChatContinuation.TURN_FIELD] = Crypto.new().generate_random_bytes(16).hex_encode()
 	_challenge = _generate_challenge()
 	_messages = [
 		{"role": "system", "content": "This is an isolated protocol compatibility test. Do not infer or discuss any project, files, editor state, or user data. First call the supplied function exactly once with the requested challenge and produce no other text. After receiving its tool result, reply exactly: ORCA_AGENT_PROBE_OK <challenge>, replacing <challenge> with the original challenge, and do not call another tool."},

@@ -2,12 +2,15 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 import zipfile
 
 import run_editor_test as runner
+from run_component_test import EXPECTED_DIAGNOSTICS
 from run_editor_test import failure_reason
 
 
@@ -35,6 +38,43 @@ class EditorTestRunnerTest(unittest.TestCase):
 
     def test_ansi_colored_errors_are_still_errors(self):
         self.assertTrue(failure_reason(0, self.MARKER + "\n\x1b[31mERROR:\x1b[0m leaked", self.MARKER))
+
+    def test_component_process_exit_zero_with_pass_and_script_error_fails_in_both_orders(self):
+        marker = "chat_window_test: PASS"
+        diagnostic = "SCRIPT ERROR: Invalid access to property '_proposals'."
+        for lines in ((diagnostic, marker), (marker, diagnostic)):
+            code = (
+                "import sys\n"
+                + "\n".join(f"print({line!r}, file=sys.{stream}, flush=True)"
+                            for line, stream in zip(lines, ("stdout", "stderr")))
+            )
+            with self.subTest(lines=lines), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as errors:
+                self.assertFalse(runner.execute([sys.executable, "-c", code], dict(os.environ), marker, exact_marker=True))
+                self.assertIn(diagnostic, errors.getvalue())
+
+    def test_component_negative_fixture_diagnostics_are_exact_and_once(self):
+        expected = EXPECTED_DIAGNOSTICS["scene_proposal_test.gd"]
+        marker = "scene_proposal_test: PASS"
+        diagnostic = (
+            'SCRIPT ERROR: Parse Error: Expected closing ")" after function parameters.\n'
+            "          at: GDScript::reload (res://.orca_scene_proposal_test_45/invalid.gd:2)"
+        )
+        self.assertEqual(failure_reason(0, diagnostic + "\n" + marker, marker,
+                                       expected_diagnostics=expected, exact_marker=True), "")
+        for output in (
+            marker, diagnostic + "\n" + diagnostic + "\n" + marker,
+            marker + "\n" + diagnostic,
+            diagnostic.replace("invalid.gd", "another.gd") + "\n" + marker,
+            diagnostic + "\nnot the " + marker,
+        ):
+            with self.subTest(output=output):
+                self.assertTrue(failure_reason(0, output, marker, expected_diagnostics=expected, exact_marker=True))
+
+    def test_direct_process_timeout_remains_a_failure(self):
+        with mock.patch.object(runner.subprocess, "run", side_effect=subprocess.TimeoutExpired("godot", 120)), \
+             contextlib.redirect_stderr(io.StringIO()) as errors:
+            self.assertFalse(runner.execute(["godot"], {}, self.MARKER))
+            self.assertIn("process deadline", errors.getvalue())
 
     def test_ci_import_restores_exact_plugin_settings_after_success_failure_and_exception(self):
         for newline in (b"\n", b"\r\n"):
@@ -83,6 +123,11 @@ class EditorTestRunnerTest(unittest.TestCase):
                 addon.mkdir(parents=True)
                 (addon / "icon.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg"/>')
                 (addon / "icon.svg.import").write_text("stale local metadata")
+                if case in runner.HELPER_CASES:
+                    (addon / "plugin.cfg").write_text('[plugin]\nversion="1.13.0"\n')
+                    helper = addon / "native" / "credential_helper_linux.x86_64"
+                    helper.parent.mkdir()
+                    helper.write_bytes(b"synthetic helper fixture")
                 tests = root / "tests"
                 tests.mkdir()
                 for relative in [case, "editor_test_case.gd", "editor_test_bootstrap.gd", *runner.CASES[case]]:

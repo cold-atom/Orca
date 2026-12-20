@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 import uuid
@@ -87,6 +88,74 @@ class NativeAssetImportTest(unittest.TestCase):
         self.assertFalse(self.target.exists())
         self.assertEqual(sidecar.read_bytes(), b"existing settings")
 
+    def test_project_publication_keeps_a_competing_destination(self) -> None:
+        for operation, filename, prefix, data in (
+            ("publish", "木 notes.txt", ".orca_tmp_", b""),
+            ("restore", ".木 notes", ".orca_backup_", b"captured original\r\n"),
+        ):
+            with self.subTest(operation=operation):
+                target = self.parent / filename
+                encoded = target.as_posix().encode().hex()
+                token = uuid.uuid4().hex
+                stage = self.parent / (prefix + token)
+                stage.write_bytes(data)
+                command = [str(self.helper), f"--{operation}-project-file-v1", encoded, token]
+                target.write_bytes(b"other save")
+                self.assertEqual(subprocess.run(command, check=False, timeout=5).returncode, 2)
+                self.assertEqual(target.read_bytes(), b"other save")
+                self.assertEqual(stage.read_bytes(), data)
+                target.unlink()
+                subprocess.run(command, check=True, timeout=5)
+                self.assertEqual(target.read_bytes(), data)
+                self.assertFalse(stage.exists())
+
+    def test_project_capture_preserves_an_existing_recovery_name(self) -> None:
+        target = self.parent / "notes.txt"
+        target.write_bytes(b"saved bytes")
+        token = uuid.uuid4().hex
+        recovery = self.parent / (".orca_backup_" + token)
+        recovery.write_bytes(b"other bytes")
+        command = [str(self.helper), "--capture-project-file-v1", target.as_posix().encode().hex(), token]
+        self.assertEqual(subprocess.run(command, check=False, timeout=5).returncode, 2)
+        self.assertEqual(target.read_bytes(), b"saved bytes")
+        self.assertEqual(recovery.read_bytes(), b"other bytes")
+        recovery.unlink()
+        subprocess.run(command, check=True, timeout=5)
+        self.assertFalse(target.exists())
+        self.assertEqual(recovery.read_bytes(), b"saved bytes")
+
+    @unittest.skipUnless(sys.platform == "linux", "Linux syscall fault fixture")
+    def test_project_replacement_preserves_original_without_hard_links(self) -> None:
+        library = self.parent.parent / "project_file_faults.so"
+        subprocess.run(
+            ["cc", "-shared", "-fPIC", str(ROOT / "tests/fixtures/project_file_syscall_fixture.c"),
+             "-o", str(library), "-ldl"], check=True, timeout=15,
+        )
+        env = {**os.environ, "LD_PRELOAD": str(library)}
+        target = self.parent / "project.godot"
+        target.write_bytes(b"original settings\r\n")
+        token = uuid.uuid4().hex
+        stage = self.parent / (".orca_tmp_" + token)
+        backup = self.parent / (".orca_backup_" + token)
+        stage.write_bytes(b"proposed settings\n")
+
+        def step(operation: str, environment: dict[str, str] = env) -> int:
+            return subprocess.run(
+                [str(self.helper), f"--{operation}-project-file-v1", target.as_posix().encode().hex(), token],
+                env=environment, check=False, timeout=5,
+            ).returncode
+
+        self.assertEqual(step("capture"), 0)
+        self.assertEqual(step("publish"), 1)
+        self.assertEqual(step("restore"), 0)
+        self.assertEqual(target.read_bytes(), b"original settings\r\n")
+        self.assertFalse(backup.exists())
+        self.assertEqual(stage.read_bytes(), b"proposed settings\n")
+
+        self.assertEqual(step("capture", {**env, "ORCA_TEST_NO_EXCLUSIVE_RENAME": "1"}), 1)
+        self.assertEqual(target.read_bytes(), b"original settings\r\n")
+        self.assertFalse(backup.exists())
+
     def test_no_commit_on_cancel(self) -> None:
         process = self.start(self.source, self.target)
         self.read_snapshot(process)
@@ -167,6 +236,26 @@ class NativeAssetImportTest(unittest.TestCase):
         self.assertEqual(process.communicate(timeout=5), (b"", b""))
         self.assertFalse(target.exists())
         self.assertEqual(list(target.parent.glob(".orca_tmp_*")), [])
+
+    @unittest.skipIf(os.name == "nt", "Windows holds the approved directory chain against rename")
+    def test_external_text_refuses_replaced_project_or_destination_at_commit(self) -> None:
+        outside = self.source.parent
+        target = outside / "handover.md"
+        for directory, expected in ((self.parent, b"PROJECT\n"), (outside, b"DESTINATION\n")):
+            with self.subTest(directory=directory):
+                process = self.start_text(target, 0)
+                self.upload_text(process, b"")
+                moved = directory.with_name(directory.name + " moved")
+                directory.rename(moved)
+                try:
+                    directory.mkdir()
+                    self.commit(process, expected)
+                    self.assertFalse(target.exists())
+                    self.assertFalse((moved / target.name).exists())
+                    self.assertEqual(list(moved.glob(".orca_tmp_*")), [])
+                finally:
+                    directory.rmdir()
+                    moved.rename(directory)
 
     def references(self, query: str) -> list[str]:
         result = subprocess.run(

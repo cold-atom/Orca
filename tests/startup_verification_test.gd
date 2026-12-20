@@ -124,6 +124,31 @@ func _test_binding() -> void:
 	_write(removed, SOURCE)
 	_expect(not state.is_fresh(moved, Tools._validate_path), "recreating a removed source invalidates startup evidence")
 	DirAccess.remove_absolute(removed)
+	var empty := directory.path_join("empty.txt")
+	_write(empty, "")
+	files[empty] = "".sha256_text()
+	state.reset()
+	state.record_change({"kind": "project_files", "file_evidence": files}, "applied")
+	var with_empty := state.capture(scene_path, Tools._validate_path)
+	_expect(with_empty.get("success", false) and with_empty.hashes.get(empty) == "".sha256_text(), "an empty file moved with a scene has a real hash")
+	DirAccess.remove_absolute(empty)
+	_expect(not state.is_fresh(with_empty, Tools._validate_path), "an empty file and a missing path provide different startup evidence")
+	files.erase(empty)
+	var sidecar := directory.path_join("sprite.png.import")
+	var committed := "reviewed remap before Godot import"
+	var reimported := "expected remap after Godot import"
+	_write(sidecar, committed)
+	files[sidecar] = committed.sha256_text()
+	state.reset()
+	state.record_change({"kind": "project_files", "file_evidence": files,
+		"expected_reimports": {sidecar: reimported.sha256_text()}}, "applied")
+	_expect(str(state.capture(scene_path, Tools._validate_path).get("error", "")).contains("expected import metadata"),
+		"anticipated import metadata never qualifies as startup evidence")
+	_write(sidecar, reimported)
+	var after_import := state.capture(scene_path, Tools._validate_path)
+	_expect(after_import.get("success", false) and after_import.hashes.get(sidecar) == reimported.sha256_text(),
+		"the exact observed rewrite can be bound for startup")
+	DirAccess.remove_absolute(sidecar)
 	state.reset()
 	_expect(not state.record_change({"filepath": "res://README.md", "new_content": "docs"}, "applied"), "documentation must not require execution")
 	_expect(not state.record_change(_proposal(), "rejected"), "rejection must not require execution")

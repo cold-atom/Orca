@@ -5,7 +5,8 @@ const Source = preload("res://addons/orca/scripts/saved_scene_transform.gd")
 const Boundary = preload("res://addons/orca/scripts/dependency_inspector.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
-const MAX_TEXTURE_BYTES := 2 * 1024 * 1024
+const MAX_TEXTURE_BYTES := Images.MAX_SOURCE_BYTES
+const MAX_DEPENDENCY_TEXTURE_BYTES := 2 * 1024 * 1024
 
 
 static func prepare(id: String, arguments: Dictionary, live: bool = false) -> Dictionary:
@@ -99,7 +100,7 @@ static func _read_scene(path: String) -> Dictionary:
 	return {"success": true, "content": text}
 
 
-static func _read_texture(path: String) -> Dictionary:
+static func _read_texture(path: String, max_bytes: int = MAX_TEXTURE_BYTES) -> Dictionary:
 	var error := Boundary._validate_project_file(path)
 	if not error.is_empty(): return _failure(error)
 	var extension := path.get_extension().to_lower()
@@ -107,9 +108,9 @@ static func _read_texture(path: String) -> Dictionary:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null: return _failure("The selected texture source is unavailable.")
 	var size := file.get_length()
-	if size <= 0 or size > MAX_TEXTURE_BYTES:
+	if size <= 0 or size > max_bytes:
 		file.close()
-		return _failure("The texture source exceeds the 2 MiB limit or is empty.")
+		return _failure("The texture source exceeds the %d MiB limit or is empty." % (max_bytes / 1048576.0))
 	var bytes := file.get_buffer(size)
 	file.close()
 	if bytes.size() != size: return _failure("The texture source changed while reading.")

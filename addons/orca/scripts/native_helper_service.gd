@@ -33,19 +33,12 @@ var _waiting_for_install := false
 
 func _ready() -> void:
 	set_process(false)
-	var config := ConfigFile.new()
-	if config.load("res://addons/orca/plugin.cfg") == OK:
-		version = str(config.get_value("plugin", "version", ""))
-	var catalog := Package.read_json(CATALOG, 8192)
-	var normalized := normalize_catalog(catalog, version)
+	version = _installed_version()
+	var normalized := normalize_catalog(Package.read_json(CATALOG, 8192), version)
 	if not normalized.get("success", false):
 		_set_state("unsupported", "This installation has no valid native-helper catalog. Install an official Orca release, or prepare helpers for this source checkout.")
 		return
-	var platform: String = {"Linux": "linux", "Windows": "windows", "macOS": "macos"}.get(OS.get_name(), "")
-	for candidate in normalized["helpers"]:
-		if candidate["platform"] == platform and candidate["architecture"] == Engine.get_architecture_name():
-			entry = candidate.duplicate(true)
-			break
+	entry = _platform_entry(normalized)
 	if entry.is_empty():
 		_set_state("unsupported", "Secure Cloud credential storage is not supported on %s %s. BYOK and local providers remain available." % [OS.get_name(), Engine.get_architecture_name()])
 	elif not executable().is_empty():
@@ -79,18 +72,48 @@ static func normalize_catalog(value: Dictionary, expected_version: String) -> Di
 	return {"success": true, "helpers": value["helpers"].duplicate(true)}
 
 
-func cache_root() -> String:
+static func _installed_version() -> String:
+	var config := ConfigFile.new()
+	return str(config.get_value("plugin", "version", "")) if config.load("res://addons/orca/plugin.cfg") == OK else ""
+
+
+static func _platform_entry(catalog: Dictionary) -> Dictionary:
+	var platform: String = {"Linux": "linux", "Windows": "windows", "macOS": "macos"}.get(OS.get_name(), "")
+	for candidate in catalog.get("helpers", []):
+		if candidate["platform"] == platform and candidate["architecture"] == Engine.get_architecture_name():
+			return candidate
+	return {}
+
+
+static func _default_cache_root() -> String:
 	# Per OS user, shared across projects; never part of the addon/update manifest.
 	return OS.get_data_dir().path_join("Orca/native")
 
 
+func cache_root() -> String:
+	return _default_cache_root()
+
+
 func _target() -> String:
-	return cache_root().path_join(entry["sha256"]).path_join(entry["asset"]) if not entry.is_empty() else ""
+	return _entry_path(cache_root(), entry)
 
 
 func executable() -> String:
-	var target := _target()
-	if target.is_empty() or not verify_file(target, entry):
+	return _verified_executable(_target(), entry)
+
+
+static func installed_executable() -> String:
+	# Disk edits can use the verified cache without an account or a download.
+	var item := _platform_entry(normalize_catalog(Package.read_json(CATALOG, 8192), _installed_version()))
+	return _verified_executable(_entry_path(_default_cache_root(), item), item)
+
+
+static func _entry_path(root: String, item: Dictionary) -> String:
+	return root.path_join(item["sha256"]).path_join(item["asset"]) if not item.is_empty() else ""
+
+
+static func _verified_executable(target: String, item: Dictionary) -> String:
+	if target.is_empty() or not verify_file(target, item):
 		return ""
 	return target if OS.get_name() == "Windows" or FileAccess.get_unix_permissions(target) & 64 != 0 else ""
 

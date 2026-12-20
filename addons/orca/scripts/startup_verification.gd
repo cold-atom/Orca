@@ -3,6 +3,7 @@ extends RefCounted
 
 ## Turn-local evidence, never permission or a persisted execution checkpoint.
 const SavedScene = preload("res://addons/orca/scripts/saved_scene_transform.gd")
+const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const MAX_FILES := 32
 const MAX_FILE_BYTES := 2 * 1024 * 1024
 const MAX_TOTAL_BYTES := 8 * 1024 * 1024
@@ -55,6 +56,8 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 				_blocked_change = "The changed-source binding exceeds its 32-file limit."
 				break
 			changed_paths[file] = {"absent": true} if files[file] == "" else {"binary_hash": files[file]}
+			if proposal.get("expected_reimports", {}).has(file):
+				changed_paths[file]["import_hash"] = proposal["expected_reimports"][file]
 		return true
 	var path := str(proposal.get("filepath", ""))
 	if path.get_extension().to_lower() not in RUNTIME_EXTENSIONS or outcome not in ["applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required"] or proposal.get("no_changes", false):
@@ -80,6 +83,8 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 			_blocked_change = "The changed-source binding exceeds its 32-file limit."
 			break
 		changed_paths[reference] = {"binary_hash": proposal["reference_hashes"][reference]}
+		if proposal.get("tool_name") == "propose_sprite_texture_change":
+			changed_paths[reference]["sprite_image"] = true
 	if outcome in ["applied_recovery", "apply_recovery_required"]:
 		_blocked_change = "Check change recovery before running a startup test."
 	return true
@@ -171,6 +176,7 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 	var literal_reference := RegEx.new()
 	literal_reference.compile('(?:path\\s*=\\s*|(?:preload|load)\\s*\\(\\s*)"(res://[^"\\n\\r]+)"')
 	var total_bytes := 0
+	var image_bytes := 0
 	var deadline := Time.get_ticks_msec() + BINDING_TIMEOUT_MS
 	var cursor := 0
 	while cursor < pending.size():
@@ -183,15 +189,21 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 				return {"success": false, "error": "A removed project path cannot be confirmed absent: " + source}
 			hashes[source] = "absent"
 			continue
-		var read := _read_source(source, validate_path, MAX_TOTAL_BYTES - total_bytes)
+		var sprite_image: bool = changed_paths.get(source, {}).get("sprite_image", false)
+		var byte_limit := Images.MAX_SOURCE_BYTES - image_bytes if sprite_image else mini(MAX_FILE_BYTES, MAX_TOTAL_BYTES - total_bytes)
+		var read := _read_source(source, validate_path, byte_limit)
 		if not read.get("success", false): return read
-		total_bytes += int(read["byte_count"])
+		if sprite_image: image_bytes += int(read["byte_count"])
+		else: total_bytes += int(read["byte_count"])
 		hashes[source] = read["sha256"]
 		if changed_paths.has(source):
 			var expected: Dictionary = changed_paths[source]
 			if expected.has("editor_change_id"):
 				if not editor_save_matches.is_valid() or not editor_save_matches.call(source, expected["editor_change_id"], read["text"]):
 					return {"success": false, "error": "The reviewed editor change is not confirmed in the saved scene (unsaved, undone, discarded or changed): " + source}
+			elif expected.has("import_hash"):
+				if read["sha256"] != expected["import_hash"]:
+					return {"success": false, "error": "Godot has not written the expected import metadata for " + source}
 			elif (expected.has("binary_hash") and read["sha256"] != expected["binary_hash"]) or (expected.has("text_hash") and str(read["text_hash"]) != expected["text_hash"]):
 				return {"success": false, "error": "A changed saved file no longer matches the applied version: " + source}
 		# Text-only identity traversal. This binds literal saved references, not
@@ -228,7 +240,7 @@ func capture(path: String, validate_path: Callable) -> Dictionary:
 		if changed_paths[changed].has("absent"): continue
 		if str(changed).get_extension().to_lower() in ["tscn", "gd"] and not reachable.has(changed):
 			return {"success": false, "uncovered": true, "revision": revision, "scene_path": path, "error": "Startup of %s does not establish coverage of %s. Open the saved level that instances the scene or attaches the script." % [path, changed]}
-	return {"success": true, "revision": revision, "scene_path": path, "hashes": hashes, "byte_count": total_bytes}
+	return {"success": true, "revision": revision, "scene_path": path, "hashes": hashes, "byte_count": total_bytes + image_bytes}
 
 
 static func _startup_scene_edges(text: String, deadline: int) -> Array:
@@ -335,7 +347,7 @@ static func _read_source(path: String, validate_path: Callable, remaining_bytes:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null: return {"success": false, "error": "Startup source is unavailable: " + path}
 	var size := file.get_length()
-	if size > MAX_FILE_BYTES or size > remaining_bytes:
+	if size > remaining_bytes:
 		file.close()
 		return {"success": false, "error": "Startup source exceeds the bounded read budget: " + path}
 	var bytes := file.get_buffer(size)
@@ -347,5 +359,5 @@ static func _read_source(path: String, validate_path: Callable, remaining_bytes:
 		return {"success": false, "error": "Startup text source is not complete UTF-8: " + path}
 	var hash := HashingContext.new()
 	hash.start(HashingContext.HASH_SHA256)
-	hash.update(bytes)
+	if not bytes.is_empty(): hash.update(bytes)
 	return {"success": true, "sha256": hash.finish().hex_encode(), "text_hash": text.sha256_text(), "text": text, "byte_count": size}

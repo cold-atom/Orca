@@ -346,6 +346,11 @@ func _sanitize_event(raw) -> Dictionary:
 				return event
 			for field in ["id", "filepath", "kind", "summary", "status", "validation_message", "resolution_message"]:
 				event[field] = _bounded_text(str(raw.get(field, "")), MAX_SUMMARY_CHARS if field in ["validation_message", "resolution_message"] else 256)
+			var changed = raw.get("changed_file_paths")
+			if event["kind"] in ["local_asset", "project_files"] and changed is Array and changed.size() <= (4 if event["kind"] == "local_asset" else 64):
+				event["changed_file_paths"] = changed.filter(func(path): return path is String and path.length() <= 512 \
+					and path.begins_with("res://") and not path.ends_with("/") and path.simplify_path() == path \
+					and not path.contains("\n") and not path.contains("\r") and not path.contains("\t"))
 			event["additions"] = maxi(0, int(raw.get("additions", 0)))
 			event["deletions"] = maxi(0, int(raw.get("deletions", 0)))
 			event["existed"] = bool(raw.get("existed", false))

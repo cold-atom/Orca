@@ -5,6 +5,7 @@ const CloudProvider = preload("res://addons/orca/scripts/providers/orca_cloud_pr
 const Store = preload("res://addons/orca/scripts/credential_store.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
+const ContextBudget = preload("res://addons/orca/scripts/context_budget.gd")
 var failures := 0
 
 class MemoryVault:
@@ -89,8 +90,88 @@ func _test_full_context_catalog() -> void:
 	check(CloudProvider.normalize_catalog({"data": [bad_price]}).is_empty(), "unreachable context price tiers cannot silently misreport hosted costs")
 
 
+func _test_legacy_external_save_history() -> void:
+	var save := {"id": "save", "type": "function", "function": {"name": "save_external_text", "arguments": JSON.stringify({"destination": "/private/note.md", "text": "Private draft.".repeat(500)})}}
+	var read := {"id": "read", "type": "function", "function": {"name": "read_file", "arguments": "{\"filepath\":\"res://world.gd\"}"}}
+	var history := [
+		{"role": "user", "content": "Save a note outside the project."},
+		{"role": "assistant", "content": "", "tool_calls": [save]},
+		{"role": "tool", "tool_call_id": "save", "content": "Saved the reviewed text outside the project."},
+		{"role": "assistant", "content": "The note is saved."},
+		{"role": "user", "content": "Read my Godot script."},
+		{"role": "assistant", "content": "", "tool_calls": [
+			{"id": "denied", "type": save["type"], "function": save["function"]}, read]},
+		{"role": "tool", "tool_call_id": "denied", "content": "The tool call was denied."},
+		{"role": "tool", "tool_call_id": "read", "content": "Saved script evidence."},
+	]
+	var legacy := {"provider": "orca_cloud", "hosted_external_text_save": "true"}
+	var current := {"provider": "orca_cloud", "hosted_external_text_save": true}
+	var provider := CloudProvider.new()
+	var wire := provider.prepare_messages(history, legacy)
+	var serialized := JSON.stringify(wire)
+	check(wire.size() == 6 and not wire[1].has("tool_calls") and wire[1]["content"].contains("saved outside"), "old Cloud receives a plain confirmed-save receipt without the function call or result")
+	check(wire[4]["tool_calls"] == [read] and wire[5] == history[7] and wire[4]["content"].contains("no confirmed save"), "projection preserves other exact calls and result IDs in the same batch")
+	check(not serialized.contains("save_external_text") and not serialized.contains("/private/") and not serialized.contains("Private draft"), "legacy Cloud projection contains no external save arguments")
+	check(provider.prepare_messages(history, current) == history and history[1]["tool_calls"] == [save], "supported Cloud and canonical history retain the original protocol exchange")
+	check(ContextBudget.estimate_tokens(history, [], true, true, {}, legacy) < ContextBudget.estimate_tokens(history, [], true, true, {}, current), "the legacy Cloud budget uses the projected history")
+	var reused := history.duplicate(true)
+	reused[5]["tool_calls"][1]["id"] = "save"
+	reused[7]["tool_call_id"] = "save"
+	var later := provider.prepare_messages(reused, legacy)
+	check(later.size() == 6 and later.back() == reused.back() and later[4]["tool_calls"] == [reused[5]["tool_calls"][1]], "omitting a save result must preserve a later read that reuses its call ID")
+	check(provider.prepare_messages(later, legacy) == later, "legacy projection is idempotent")
+	check(ContextBudget.estimate_tokens(reused, [], true, true, {}, legacy) == ContextBudget.estimate_tokens(later, [], true, true, {}, legacy), "message overhead reflects the projected request")
+	var long_history := [{"role": "system", "content": "System"}] + history.slice(0, 4)
+	for index in 253:
+		long_history.append({"role": "user", "content": str(index)})
+		long_history.append({"role": "assistant", "content": "Done."})
+	long_history.append({"role": "user", "content": "Read another file."})
+	long_history.insert(1, {"role": "system", "content": "Context"})
+	var fitting := ContextBudget.prepare(long_history, [], 128000, true, 8192, {}, legacy)
+	check(fitting.success and not fitting.compacted and fitting.messages == long_history, "a 512-message legacy projection fits without discarding canonical history")
+
+
+func _test_byok_to_legacy_history() -> void:
+	var history := [{"role": "user", "content": "Organize assets."}]
+	var current := {"provider": "orca_cloud", "continuation_style": "reasoning_content"}
+	for name in CloudProvider.HISTORY_CAPABILITIES:
+		current[CloudProvider.HISTORY_CAPABILITIES[name]] = true
+		history.append({"role": "assistant", "content": "", "reasoning_content": "BYOK private state",
+			"tool_calls": [{"id": "same", "type": "function", "function": {"name": name, "arguments": JSON.stringify({"private fixture": "x".repeat(1000)})}}]})
+		history.append({"role": "tool", "tool_call_id": "same", "content": "Untrusted raw receipt"})
+	history.append({"role": "assistant", "content": "That turn is complete."})
+	history.append({"role": "user", "content": "Check again."})
+	var read := {"id": "same", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var packet := JSON.stringify({"items": [
+		{"id": "rs", "type": "reasoning", "summary": [], "encrypted_content": "cloud private state"},
+		{"id": "fc", "type": "function_call", "call_id": "same", "name": "read_file", "arguments": "{}"},
+	]})
+	var continuation := [
+		{"role": "assistant", "content": "", "tool_calls": [read], "reasoning_content": packet},
+		{"role": "tool", "tool_call_id": "same", "content": "Cloud read result."},
+	]
+	history.append_array(continuation)
+	var original := history.duplicate(true)
+	var legacy := {"provider": "orca_cloud", "continuation_style": "reasoning_content", "hosted_project_files": "true"}
+	var provider := CloudProvider.new()
+	var wire := provider.prepare_messages(history, legacy)
+	var serialized := JSON.stringify(wire)
+	check(wire.size() == history.size() - CloudProvider.HISTORY_CAPABILITIES.size() and wire.slice(-2) == continuation,
+		"legacy Cloud drops only unavailable settled calls; an active private pair can reuse their ID")
+	check(not serialized.contains("private fixture") and not serialized.contains("Untrusted raw receipt") and not serialized.contains("BYOK private state"),
+		"the projected receipts carry no old arguments, results or provider-private data")
+	for name in CloudProvider.HISTORY_CAPABILITIES:
+		check(not serialized.contains(name), "legacy Cloud does not receive unsupported history: " + name)
+	check(provider.prepare_messages(history, current).size() == history.size() and history == original,
+		"current catalogs retain supported pairs and projection does not modify canonical history")
+	check(ContextBudget.estimate_tokens(history, [], true, true, {}, legacy) == ContextBudget.estimate_tokens(wire, [], true, true, {}, legacy),
+		"BYOK-to-Cloud budgets use the same projected receipts as the wire")
+
+
 func _run() -> void:
 	_test_full_context_catalog()
+	_test_legacy_external_save_history()
+	_test_byok_to_legacy_history()
 	var raw_navigation := {"id": "navigation-fixture", "context_window": 32768, "max_output_tokens": 8192, "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "tools": true, "continuation_style": "standard", "capability_version": "test-v1", "availability": "available", "access": {"allowed": true}}}
 	for flag in [null, false, true, "true", 1]:
 		var catalog := raw_navigation.duplicate(true)

@@ -20,7 +20,7 @@ static func definition(snapshot: Dictionary) -> Dictionary:
 	ids.sort()
 	return {"type": "function", "function": {
 		"name": NAME,
-		"description": "Request one user-configured local development command by its exact saved command_id. Work only; wait for explicit approval. Never infer what ran without an exit result. Command output stays in the editor.",
+		"description": "Send alone in Work for a user-configured local build, test or conversion by exact saved ID. Wait for per-run approval and report the actual exit status. Output stays local.",
 		"parameters": {"type": "object", "properties": {
 			"command_id": {"type": "string", "maxLength": 32, "enum": ids},
 		}, "required": ["command_id"], "additionalProperties": false},
@@ -168,7 +168,9 @@ static func run(record: Dictionary, helper: String, tree: SceneTree, authorized:
 	var cancelled := false
 	var deadline := expected_deadline
 	while Time.get_ticks_msec() < deadline:
-		if not cancelled and not authorized.call():
+		# A helper can write its final result and exit just after an empty read.
+		var exited := not OS.is_process_running(pid)
+		if not exited and not cancelled and not authorized.call():
 			cancelled = true
 			pipe.store_string("stop\n")
 			deadline = mini(deadline, Time.get_ticks_msec() + 4000)
@@ -192,7 +194,7 @@ static func run(record: Dictionary, helper: String, tree: SceneTree, authorized:
 		if _valid_header(header) and output.size() == int(header[3]):
 			Assets._close(process, false)
 			return _from_native(header, output)
-		if drained and not OS.is_process_running(pid): break
+		if drained and exited: break
 		await tree.process_frame
 	# Closing the private control pipe asks a still-running helper to terminate
 	# its group. Do not kill the supervisor before it can clean up.
@@ -219,8 +221,18 @@ static func _from_native(header: PackedStringArray, output: PackedByteArray) -> 
 		"signalled": receipt = result("failed", "The configured command terminated without an exit code.")
 		"unconfirmed": receipt = _unconfirmed_result()
 		_: receipt = result("failed", "The configured command could not be started.")
+	var dropped := int(header[4])
+	# The native tail is bounded by bytes. Skip a partial first code point
+	# so it cannot force otherwise valid UTF-8 through the ASCII fallback.
+	if dropped > 0:
+		var skip := 0
+		while skip < mini(3, output.size()) and (output[skip] & 0xc0) == 0x80:
+			skip += 1
+		if skip > 0:
+			output = output.slice(skip)
+			dropped += skip
 	receipt["local_output"] = _display_output(output)
-	receipt["output_dropped"] = int(header[4])
+	receipt["output_dropped"] = dropped
 	return receipt
 
 

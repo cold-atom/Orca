@@ -6,6 +6,12 @@ const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
 const TaskUtils = preload("res://addons/orca/scripts/task_utils.gd")
 const AgentCompatibilityProbe = preload("res://addons/orca/scripts/agent_compatibility_probe.gd")
 const ToolLoopGuard = preload("res://addons/orca/scripts/tool_loop_guard.gd")
+const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
+
+class CapturedChatRequest extends "res://addons/orca/scripts/api_client.gd":
+	var body := {}
+	func _perform_request(_request_id: int, _endpoint: Dictionary, _headers: PackedStringArray, request_body: Dictionary, _retry: bool, _retries: int) -> void:
+		body = request_body.duplicate(true)
 
 class FakeApiClient:
 	extends Node
@@ -392,6 +398,7 @@ func _run() -> void:
 	await _test_response_attribution()
 	await _test_timeout_snapshot()
 	await _test_responses_continuation()
+	await _test_chat_continuation()
 	await _test_anthropic_continuation()
 	await _test_support_request_metadata()
 	await _test_reentrant_request_lifecycle()
@@ -401,6 +408,7 @@ func _run() -> void:
 	await _test_work_rejection_protocol()
 	await _test_cancellation_protocol()
 	await _test_stop_after_tool_completion()
+	await _test_reused_provider_id()
 	await _test_unsafe_stop_refuses_recovery()
 	await _test_task_state()
 	await _test_task_context_refresh()
@@ -429,6 +437,7 @@ func _run() -> void:
 	await _test_total_call_budget()
 	await _test_recoverable_provider_failure()
 	await _test_applied_change_recovery_does_not_replay()
+	await _test_unconfirmed_failure_refuses_recovery()
 	await _test_incomplete_protocol_refuses_recovery()
 	await _test_context_pressure_finalization()
 	await _test_compact_scene_tool_continuation()
@@ -635,7 +644,10 @@ func _test_request_ownership() -> void:
 	controller.send_user_message("first")
 	var first_turn: int = controller._active_turn_id
 	var first_request := api.current_request_id()
+	api.stream_started.emit(first_request)
+	api.stream_delta.emit(first_request, "first complete")
 	api.complete({"choices": [{"message": {"role": "assistant", "content": "first complete"}}]})
+	stream_text[0] = ""
 	controller.send_user_message("second")
 	var second_turn: int = controller._active_turn_id
 	var second_request := api.current_request_id()
@@ -650,6 +662,12 @@ func _test_request_ownership() -> void:
 	api.request_cancelled.emit(second_request)
 	api.request_cancelled.emit(second_request)
 	_expect(cancellations == [second_turn] and not controller.is_busy(), "matching cancellation should finish once before ownership is invalidated")
+	_expect(controller.message_history.back().get("content") == "second", "Stop before SSE never appends the preceding answer to the new turn")
+	controller.send_user_message("third")
+	api.stream_started.emit(api.current_request_id())
+	api.stream_delta.emit(api.current_request_id(), "third partial")
+	controller.cancel_current_request()
+	_expect(controller.message_history.back().get("content") == "third partial", "Stop preserves partial text from the request actually cancelled")
 	await _free_controller(controller)
 
 
@@ -884,11 +902,14 @@ func _test_synchronous_tool_and_approval_boundaries() -> void:
 	var controller = fixture["controller"]
 	var api: FakeApiClient = fixture["api"]
 	var tools: FakeTools = fixture["tools"]
+	var finished: Array = []
 	controller.tool_execution_started.connect(func(_turn_id: int, _call_id: String, _tool_name: String, _arguments: Dictionary): controller.cancel_current_request())
+	controller.tool_execution_completed.connect(func(_turn: int, id: String, _name: String, execution: Dictionary, _duration: int): finished.append([id, execution.outcome]))
 	controller.send_user_message("cancel before tool side effect")
 	api.complete(_tool_response([{"id": "cancel_before_execute", "type": "function", "function": {"name": "read_file", "arguments": "{\"filepath\":\"res://fixture.txt\"}"}}]))
 	await process_frame
 	_expect(tools.execute_calls == 0 and not controller.is_busy(), "synchronous cancellation from tool-start must prevent tool side effects and finish the turn")
+	_expect(finished == [["cancel_before_execute", "cancelled"]], "Stop at tool start must settle the visible activity exactly once")
 	_expect(str(controller.message_history.back().get("content", "")).contains("- read_file: cancelled") and _protocol_is_valid(controller.message_history), "tool-start cancellation should checkpoint its matching cancellation result")
 	await _free_controller(controller)
 
@@ -1043,6 +1064,29 @@ func _test_stop_after_tool_completion() -> void:
 	var continuation := JSON.stringify(controller.snapshot_session_state()["continuation"])
 	_expect(not controller.is_busy() and tools.execute_calls == 1 and api.requests.size() == 1, "Stop during tool completion should settle the result and skip later calls and provider requests")
 	_expect(continuation.contains("- read_file: completed") and continuation.contains("- read_file: cancelled") and not continuation.contains("first_read") and not continuation.contains("second_read"), "a stopped partial batch should retain both outcomes without carrying old call IDs")
+	await _free_controller(controller)
+
+
+func _test_reused_provider_id() -> void:
+	var fixture := await _new_controller()
+	var controller = fixture["controller"]
+	var api: FakeApiClient = fixture["api"]
+	var tools: FakeTools = fixture["tools"]
+	var recoveries: Array[int] = []
+	controller.request_cancelled.connect(func(_turn: int, recovery): recoveries.append(recovery))
+	controller.send_user_message("Review two edits")
+	api.complete(_tool_response([_patch_call("repeat")]))
+	var first: String = controller._pending_change_id
+	controller.resolve_edit(first, controller._active_turn_id, false)
+	api.complete(_tool_response([_patch_call("repeat")]))
+	var second: String = controller._pending_change_id
+	controller.resolve_edit(first, controller._active_turn_id, true)
+	_expect(not second.is_empty() and second != first and controller._pending_change_id == second and tools.apply_calls == 0, "an earlier card cannot resolve another review in the same turn")
+	controller.cancel_current_request()
+	_expect(recoveries == [AgentController.CancellationRecovery.CHECKPOINTED] and tools.apply_calls == 0, "independently paired batches can Stop safely when the provider repeats an ID")
+	var ambiguous := [{"role": "assistant", "tool_calls": [_patch_call("id"), _patch_call("id")]},
+		{"role": "tool", "tool_call_id": "id", "content": "first"}, {"role": "tool", "tool_call_id": "id", "content": "second"}]
+	_expect(not controller._active_tool_protocol_is_complete_in(ambiguous, 0), "duplicate IDs within a batch still prevent recovery")
 	await _free_controller(controller)
 
 
@@ -2064,6 +2108,20 @@ func _test_recoverable_provider_failure() -> void:
 	await _free_controller(controller)
 
 
+func _test_unconfirmed_failure_refuses_recovery() -> void:
+	var fixture := await _new_controller()
+	var controller = fixture["controller"]
+	var tools: FakeTools = fixture["tools"]
+	tools.apply_result = "Recovery required: The write could not be confirmed."
+	controller.edit_proposed.connect(func(turn_id: int, proposal: Dictionary): controller.resolve_edit(proposal["id"], turn_id, true))
+	controller.send_user_message("Review the file edit.")
+	await _deliver_completion(controller, _tool_response([_patch_call("uncertain_before_disconnect")]))
+	_deliver_failure(controller, {"message": "disconnect after an unconfirmed edit"})
+	_expect(tools.apply_calls == 1 and not controller.is_busy() and not controller.last_failure_was_checkpointed(), "provider failure after an unconfirmed write cannot offer a resumable checkpoint")
+	_expect(_protocol_is_valid(controller.message_history) and _tool_result_count(controller.message_history, "uncertain_before_disconnect") == 1, "keep one matching result for the unresolved write")
+	await _free_controller(controller)
+
+
 func _test_incomplete_protocol_refuses_recovery() -> void:
 	var fixture := await _new_controller()
 	var controller = fixture["controller"]
@@ -2336,6 +2394,71 @@ func _deliver_completion(controller, response: Dictionary) -> void:
 
 func _deliver_failure(controller, error: Dictionary) -> void:
 	controller._on_api_request_failed(_owned_request_id(controller), error)
+
+
+func _test_chat_continuation() -> void:
+	var azure := {"provider": "azure", "base_url": "http://127.0.0.1:18473/foundry", "model": "deepseek-fixture",
+		"api_key": "synthetic-chat-key", "api_mode": "chat_completions", "continuation_style": "deepseek", "reasoning_effort": "default"}
+	var gemini := {"provider": "gemini", "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+		"model": "gemini-3-flash-preview", "api_key": "synthetic-gemini-key"}
+	for outcome in ["completed", "failed", "cancelled"]:
+		for origin in [azure, gemini]:
+			var profile: Dictionary = origin.duplicate(true)
+			var binding: Dictionary = AgentCompatibilityProbe.create_binding(profile)["binding"]
+			binding["enabled"] = true
+			profile["agent_compatibility"] = binding
+			var fixture := await _new_controller(profile)
+			var controller = fixture["controller"]
+			var api: FakeApiClient = fixture["api"]
+			controller.set_mode(AgentController.AgentMode.PLAN)
+			controller.send_user_message("Read a synthetic fixture.")
+			var call := _simple_tool_call("private-chat-call", "read_file")
+			if origin == gemini:
+				call["extra_content"] = {"google": {"thought_signature": "PRIVATE_TOOL_STATE"}}
+				call["function"]["vendor_metadata"] = "PRIVATE_NESTED_STATE"
+			var reply := _tool_response([call])
+			if origin == azure: reply["choices"][0]["message"]["reasoning_content"] = "PRIVATE_TOOL_STATE"
+			api.complete(reply)
+			await process_frame
+			var followup := _capture_chat_request(api.requests[-1])
+			_expect(JSON.stringify(followup).contains("PRIVATE_TOOL_STATE") and _tool_result_count(followup.get("messages", []), "private-chat-call") == 1,
+				"same-turn %s wire continuation retains the exact private field and matching result" % profile.provider)
+			_expect(not JSON.stringify(followup).contains(ChatContinuation.BINDING_FIELD), "the turn binding is local")
+			for field in ["api_key", "model", ChatContinuation.TURN_FIELD]:
+				var foreign_request: Dictionary = api.requests[-1].duplicate(true)
+				foreign_request["provider_config"][field] = "different-synthetic-value"
+				var foreign_body := _capture_chat_request(foreign_request)
+				_expect(not foreign_body.is_empty() and not JSON.stringify(foreign_body).contains("PRIVATE_"), "changed %s cannot forward private Chat state" % field)
+			var advanced: Dictionary = api.requests[-1].duplicate(true)
+			advanced["messages"].append({"role": "user", "content": "A new question"})
+			_expect(not JSON.stringify(_capture_chat_request(advanced)).contains("PRIVATE_"), "only the latest user turn can forward its bound Chat continuation")
+			_expect(not JSON.stringify(controller.snapshot_session_state()).contains("PRIVATE_TOOL_STATE"), "active Chat continuation does not enter a saved snapshot")
+			if outcome == "completed":
+				api.complete({"choices": [{"message": {"content": "Done.", "reasoning_content": "PRIVATE_FINAL_STATE"}}]})
+			elif outcome == "failed":
+				api.fail({"message": "Synthetic failure", "category": "connection"})
+			else:
+				controller.cancel_current_request()
+			_expect(not controller.is_busy() and not JSON.stringify(controller.message_history).contains("PRIVATE_"), "terminating %s cleans %s Chat fields" % [outcome, profile.provider])
+			for next_provider in ["xai", "openrouter"] if origin == azure else ["openai"]:
+				var provider = preload("res://addons/orca/scripts/provider_registry.gd").get_provider(next_provider)
+				var definition: Dictionary = provider.definition()
+				controller.profile = {"provider": next_provider, "base_url": definition["base_url"], "model": definition["default_model"], "api_key": "synthetic-next-key"}
+				controller.send_user_message("Ask a fresh question after switching.")
+				var body := _capture_chat_request(api.requests[-1])
+				_expect(not body.is_empty() and not JSON.stringify(body).contains("PRIVATE_") and _protocol_is_valid(body.get("messages", [])),
+					"fresh %s request keeps valid public history without private %s state after %s" % [next_provider, profile.provider, outcome])
+				controller.cancel_current_request()
+			await _free_controller(controller)
+
+
+func _capture_chat_request(request: Dictionary) -> Dictionary:
+	var transport := CapturedChatRequest.new()
+	transport.send_chat_completion(request["messages"], request["tools"], request["provider_config"], request["request_options"])
+	var body := transport.body
+	transport.cancel_request()
+	transport.free()
+	return body
 
 
 func _test_responses_continuation() -> void:

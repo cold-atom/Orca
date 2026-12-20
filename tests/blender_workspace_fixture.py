@@ -61,5 +61,5 @@ for line in sys.stdin:
         elif operation == "restore":
             current["revision"] += 1
             current["blend_file"] = f'revision-{current["revision"]:06d}.blend'
-        result = {"isError": True, "content": [{"type": "text", "text": data["error"]}]} if "error" in data else {"content": [{"type": "text", "text": json.dumps(data)}]}
+        result = {"isError": True, "structuredContent": {"uncertain": False}, "content": [{"type": "text", "text": data["error"]}]} if "error" in data else {"content": [{"type": "text", "text": json.dumps(data)}]}
     print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)

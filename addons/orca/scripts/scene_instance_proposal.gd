@@ -184,7 +184,7 @@ static func _scene(path: String, state: Dictionary, chain: Array, depth: int) ->
 			"Texture2D":
 				var image := _read(dependency, state, false)
 				if not image.get("success", false): return image
-				var decoded := SpriteTexture._read_texture(dependency)
+				var decoded := SpriteTexture._read_texture(dependency, SpriteTexture.MAX_DEPENDENCY_TEXTURE_BYTES)
 				if not decoded.get("success", false): return decoded
 				if decoded["sha256"] != state["hashes"][dependency]: return _error("An instance image changed during inspection.")
 			"AudioStream":

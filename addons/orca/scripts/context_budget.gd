@@ -15,11 +15,16 @@ const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const ResponsesProtocol = preload("res://addons/orca/scripts/responses_protocol.gd")
 const AnthropicMessages = preload("res://addons/orca/scripts/anthropic_messages.gd")
+const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
+const Cloud = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
 
 
 static func prepare(messages: Array, tools: Array, context_window: int, include_history_images: bool = true, hosted_output_tokens: int = 0, context_policy: Dictionary = {}, request_config: Dictionary = {}) -> Dictionary:
 	var hosted := hosted_output_tokens > 0
-	var original_estimate := estimate_tokens(messages, tools, include_history_images, hosted, context_policy, request_config)
+	# Apply both request limits to the outgoing messages. Keep canonical indices
+	# for turn compaction and for the controller's request-scoped context.
+	var outgoing := Cloud.project_history(messages, request_config)
+	var original_estimate := _estimate_projected(outgoing, tools, include_history_images, hosted, context_policy, request_config)
 	if context_window <= 0:
 		return _result(true, messages, false, 0, original_estimate, 0, 0, 0)
 	var final_reserve := hosted_output_tokens if hosted else clampi(context_window / 8, 512, 8192)
@@ -28,7 +33,7 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 	var input_budget := mini(context_window - final_reserve, input_limit) - tool_reserve if input_limit > 0 else context_window - final_reserve - tool_reserve
 	if input_budget <= 0:
 		return _result(false, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve, "The selected model's context window is too small for Orca's response reserves.")
-	if original_estimate <= input_budget and messages.size() <= MAX_REQUEST_MESSAGES:
+	if original_estimate <= input_budget and outgoing.size() <= MAX_REQUEST_MESSAGES:
 		return _result(true, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve)
 
 	var marker_present := _has_notice(messages)
@@ -40,7 +45,7 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 		prefix.append({"role": "system", "content": COMPACTION_NOTICE})
 	var dropped_turns := 0
 	var turn_start := removable_start
-	var smallest_token_fitting_count := messages.size() if original_estimate <= input_budget else 0
+	var smallest_token_fitting_count := outgoing.size() if original_estimate <= input_budget else 0
 	for boundary in boundaries:
 		var turn_end: int = boundary["end"]
 		var removed_count := turn_end - removable_start
@@ -54,18 +59,19 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 		var summary_options := [summary] if completed else [summary, []]
 		for retained_summary: Array in summary_options:
 			var candidate := prefix + retained_summary + suffix
-			if smallest_token_fitting_count > 0 and candidate.size() >= smallest_token_fitting_count:
+			outgoing = Cloud.project_history(candidate, request_config)
+			if smallest_token_fitting_count > 0 and outgoing.size() >= smallest_token_fitting_count:
 				continue
-			var estimate := estimate_tokens(candidate, tools, include_history_images, hosted, context_policy, request_config)
+			var estimate := _estimate_projected(outgoing, tools, include_history_images, hosted, context_policy, request_config)
 			if estimate > input_budget:
 				continue
-			if candidate.size() <= MAX_REQUEST_MESSAGES:
+			if outgoing.size() <= MAX_REQUEST_MESSAGES:
 				var result := _result(true, candidate, true, dropped_turns, estimate, input_budget, final_reserve, tool_reserve)
 				result["removed_start"] = removable_start
 				result["removed_count"] = removed_count
 				result["inserted_count"] = retained_summary.size() + (0 if marker_present else 1)
 				return result
-			smallest_token_fitting_count = candidate.size()
+			smallest_token_fitting_count = outgoing.size()
 
 	var error := "The conversation could not be compacted to fit the selected model's safe input budget. Shorten the prompt, start a new conversation, or choose a model with a larger context window."
 	if smallest_token_fitting_count > 0:
@@ -107,6 +113,10 @@ static func _summary_excerpt(text: String, maximum: int) -> String:
 
 
 static func estimate_tokens(messages: Array, tools: Array, include_history_images: bool = true, hosted: bool = false, context_policy: Dictionary = {}, request_config: Dictionary = {}) -> int:
+	return _estimate_projected(Cloud.project_history(messages, request_config), tools, include_history_images, hosted, context_policy, request_config)
+
+
+static func _estimate_projected(messages: Array, tools: Array, include_history_images: bool, hosted: bool, context_policy: Dictionary, request_config: Dictionary) -> int:
 	var text_messages := ImageAttachments.project_messages(ScriptReferences.request_messages(messages), include_history_images)
 	var image_tokens := 0
 	var opaque_tokens := 0
@@ -120,6 +130,7 @@ static func estimate_tokens(messages: Array, tools: Array, include_history_image
 			for _image in message["images"]: parts.append({"type": "text", "text": "[image reserve]"})
 			message["content"] = parts
 		message.erase("images")
+		message.erase(ChatContinuation.BINDING_FIELD)
 	if hosted and context_policy.get("projection") == "responses-v1":
 		var projected := _hosted_responses_projection(text_messages, tools, request_config)
 		if projected.get("success", false):

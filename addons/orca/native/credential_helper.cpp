@@ -149,6 +149,12 @@ int main(int argc, char **argv) {
     // Godot's private pipe protocol is LF-only; CRT text mode would emit CRLF.
     if (_setmode(_fileno(stdin), _O_BINARY) == -1 || _setmode(_fileno(stdout), _O_BINARY) == -1) return 1;
 #endif
+    if (argc == 4 && std::string(argv[1]) == "--publish-project-file-v1")
+        return asset_import::project_file_step(argv[2], argv[3], asset_import::ProjectFileStep::publish);
+    if (argc == 4 && std::string(argv[1]) == "--capture-project-file-v1")
+        return asset_import::project_file_step(argv[2], argv[3], asset_import::ProjectFileStep::capture);
+    if (argc == 4 && std::string(argv[1]) == "--restore-project-file-v1")
+        return asset_import::project_file_step(argv[2], argv[3], asset_import::ProjectFileStep::restore);
     if (argc != 2) return 1;
     std::string key(argv[1]);
     if (key == "--asset-import-v1") return asset_import::run();

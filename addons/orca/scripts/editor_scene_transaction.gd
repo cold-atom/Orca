@@ -170,9 +170,13 @@ func _automatic_save_authorized(proposal: Dictionary, authorization: Callable) -
 
 
 func _matches_save_receipt(receipt: Dictionary) -> bool:
+	return _matches_save_identity(receipt) and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
+
+
+func _matches_save_identity(receipt: Dictionary) -> bool:
 	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return false
 	var history := EditorInterface.get_editor_undo_redo().get_history_undo_redo(_history_id)
-	return receipt.get("history") is WeakRef and receipt["history"].get_ref() == history and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
+	return history != null and receipt.get("history") is WeakRef and receipt["history"].get_ref() == history
 
 
 func _prepare_property(operation: Dictionary) -> String:
@@ -286,11 +290,17 @@ func _revert_authorized(authorization: Callable) -> String:
 	error = _check_identity(false)
 	if not error.is_empty(): return "Conflict: " + error
 	if not _history_matches() or not authorization.is_valid() or not authorization.call(): return "Conflict: Revert authorization or Undo state changed."
+	error = _validate_inverse_candidate()
+	if not error.is_empty(): return "Conflict: " + error
 	_commit(true)
 	live = _live_snapshot()
 	if not live.get("success", false) or live.get("snapshot") != _before or not _history_matches():
 		return "Recovery required: The inverse editor action could not be verified. Inspect Godot's Undo history; no file was saved."
 	return "Reverted in editor: " + str(_proposal["filepath"]) + ". Save pending: saving the scene persists this inverse action. Normal Godot Undo remains available."
+
+
+func _validate_inverse_candidate() -> String:
+	return ""
 
 
 func matches_saved_startup(content: String, receipt: Dictionary) -> bool:

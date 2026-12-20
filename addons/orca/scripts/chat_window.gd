@@ -1355,6 +1355,7 @@ func _on_tool_execution_started(call_id: String, tool_name: String, arguments: D
 	var card
 	if GROUPABLE_TOOL_NAMES.has(tool_name):
 		card = _add_grouped_tool_card(call_id, tool_name, arguments)
+		_tool_groups_by_call_id[call_id] = _active_tool_group
 	else:
 		_close_active_tool_group()
 		card = ToolActivityCard.new()
@@ -1412,6 +1413,7 @@ func _on_tool_execution_completed(call_id: String, tool_name: String, execution:
 		return
 	if _tool_groups_by_call_id.has(call_id) and is_instance_valid(_tool_groups_by_call_id[call_id]):
 		_tool_groups_by_call_id[call_id].complete_tool(call_id, execution, duration_ms)
+		_tool_groups_by_call_id.erase(call_id)
 	elif _tool_cards.has(call_id) and is_instance_valid(_tool_cards[call_id]):
 		_tool_cards[call_id].complete(execution, duration_ms)
 	_update_tool_event(call_id, execution, duration_ms)
@@ -1421,16 +1423,14 @@ func _on_tool_execution_completed(call_id: String, tool_name: String, execution:
 
 func _on_work_mode_requested(request: Dictionary, origin_turn_id: int) -> void:
 	_close_active_tool_group()
-	var call_id := str(request.get("call_id", ""))
-	if call_id.is_empty():
+	var activity_id := str(request.get("activity_id", request.get("call_id", "")))
+	if activity_id.is_empty() or str(request.get("call_id", "")).is_empty():
 		return
-	if _tool_cards.has(call_id) and is_instance_valid(_tool_cards[call_id]):
-		_tool_cards[call_id].queue_free()
 	var card := ModeSwitchCard.new()
 	chat_feed.add_child(card)
 	card.configure(request, origin_turn_id)
 	card.decision_requested.connect(_on_work_mode_decision_requested)
-	_tool_cards[call_id] = card
+	_tool_cards[activity_id] = card
 	_scroll_to_bottom()
 
 
@@ -1706,6 +1706,9 @@ func _on_asset_sources_selected(paths: PackedStringArray, change_id: String, tur
 	_close_asset_picker(picker)
 	if not agent_controller.can_choose_asset_source(change_id, turn_id):
 		return
+	# A folder review needs an explicit Import once the filenames are known,
+	# even when the user picked a single file.
+	var exact_destination: bool = not agent_controller.asset_picker_allows_multiple(change_id, turn_id)
 	var error: String = agent_controller.select_asset_sources(change_id, turn_id, paths)
 	var card = _change_cards.get(change_id)
 	if not is_instance_valid(card):
@@ -1713,7 +1716,7 @@ func _on_asset_sources_selected(paths: PackedStringArray, change_id: String, tur
 	if not error.is_empty():
 		card.show_detail(error)
 		return
-	if paths.size() == 1:
+	if exact_destination and paths.size() == 1:
 		card.begin_import()
 		agent_controller.resolve_edit(change_id, turn_id, true)
 
@@ -2880,10 +2883,15 @@ func _update_change_event(change_id: String, status: String, message: String = "
 			event["status"] = status
 			if event.get("kind") == "external_text":
 				event.erase("resolution_message")
-			elif event.get("kind") in ["local_asset", "project_files"] or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
+			elif event.get("kind") == "local_asset":
+				event["resolution_message"] = message.replace("\r", " ").replace("\t", " ").left(SessionStore.MAX_SUMMARY_CHARS)
+			elif event.get("kind") == "project_files" or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
 				event["resolution_message"] = _persisted_recovery_message(message, 1536 if event.get("kind") == "project_files" else 512)
 			else:
 				event.erase("resolution_message")
+			if event.get("kind") in ["local_asset", "project_files"] and agent_controller is AgentController:
+				var paths = agent_controller._proposals.get(change_id, {}).get("changed_file_paths")
+				if paths is Array: event["changed_file_paths"] = paths.duplicate()
 			events[index] = event
 			break
 	_session["events"] = events
@@ -2916,8 +2924,13 @@ func _update_staged_change_event(proposal: Dictionary) -> void:
 func _recount_changed_files() -> void:
 	var changed: Dictionary = {}
 	for event in _session.get("events", []):
-		if typeof(event) == TYPE_DICTIONARY and event.get("type") == "change" and event.get("kind") != "external_text" and str(event.get("status", "")) in ["applied", "applied_recovery", "revert_failed"]:
-			changed[str(event.get("filepath", ""))] = true
+		if not event is Dictionary or event.get("type") != "change" or event.get("kind") == "external_text":
+			continue
+		if event.has("changed_file_paths") and event.get("status") not in ["reverted", "reverted_recovery"]:
+			for path in event["changed_file_paths"]: changed[path] = true
+		elif event.get("status") in ["applied", "applied_recovery", "saved_editor", "revert_failed"]:
+			var path: String = event.get("filepath", "")
+			if not path.is_empty() and not path.ends_with("/"): changed[path] = true
 	_session["changed_file_count"] = changed.size()
 
 
@@ -2985,8 +2998,8 @@ func _render_session_event(event: Dictionary) -> void:
 			if ToolActivityCard.is_safe_help_topic(str(event.get("help_topic", ""))):
 				data["help_topic"] = str(event.get("help_topic", ""))
 			var execution := {"content": str(event.get("summary", "")), "outcome": outcome, "data": data}
-			if _tool_groups_by_call_id.has(call_id):
-				_tool_groups_by_call_id[call_id].complete_tool(call_id, execution, int(event.get("duration_ms", 0)))
+			if GROUPABLE_TOOL_NAMES.has(tool_name):
+				_active_tool_group.complete_tool(call_id, execution, int(event.get("duration_ms", 0)))
 			else:
 				card.complete(execution, int(event.get("duration_ms", 0)))
 		"change":
@@ -3051,14 +3064,15 @@ func _clear_chat_feed() -> void:
 
 
 func _add_grouped_tool_card(call_id: String, tool_name: String, arguments: Dictionary):
+	# Older saved sessions can contain consecutive calls with the same ID.
+	if is_instance_valid(_active_tool_group) and _active_tool_group.get_card(call_id) != null:
+		_close_active_tool_group()
 	if _active_tool_group == null or not is_instance_valid(_active_tool_group) or not _active_tool_group.can_append():
 		_active_tool_group = ToolActivityGroup.new()
 		chat_feed.add_child(_active_tool_group)
 		_active_tool_group.open_requested.connect(_on_open_file_requested)
 		_active_tool_group.help_requested.connect(_on_help_requested)
-	var card = _active_tool_group.add_tool(call_id, tool_name, arguments)
-	_tool_groups_by_call_id[call_id] = _active_tool_group
-	return card
+	return _active_tool_group.add_tool(call_id, tool_name, arguments)
 
 
 func _close_active_tool_group() -> void:
@@ -3224,7 +3238,7 @@ func _update_message_label(label: RichTextLabel, sender: String, message: String
 	if sender.is_empty():
 		Localization.bind(label, &"text", "[color=#%s]%s[/color]", [color.to_html(false), body])
 	else:
-		Localization.bind(label, &"text", "[b][color=#%s]%s:[/color][/b]\n%s", [color.to_html(false), Localization.source(_escape_bbcode(sender)) if sender in ["User", "System Error", "Storage Warning", "Recovery storage", "Recovery Ready", "History", "Change", "Script edits", "Orca (incomplete)"] else _escape_bbcode(sender), body])
+		Localization.bind(label, &"text", "[b][color=#%s]%s:[/color][/b]\n%s", [color.to_html(false), Localization.source(_escape_bbcode(sender)) if sender in ["User", "System Error", "Storage Warning", "Recovery storage", "Recovery Ready", "History", "Change", "Script edits", "Save outside project", "Project files", "Import local asset", "Orca (incomplete)"] else _escape_bbcode(sender), body])
 	_queue_message_label_fit(label)
 
 

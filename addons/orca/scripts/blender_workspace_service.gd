@@ -8,6 +8,8 @@ const Tools = preload("res://addons/orca/scripts/tools.gd")
 const Paths = preload("res://addons/orca/scripts/update_package.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const Validator = preload("res://addons/orca/scripts/blender_asset_validator.gd")
+const NativeHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
+const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const SETTING := "orca/blender/installation"
 const SCRIPT := "res://addons/orca/blender/workspace_connector.py"
 const COMMAND_CONTRACT_SHA256 := "5d762eff89ccfcded0d66bff22a5e0252fd5a730cc727004586b0b392b635b04"
@@ -256,7 +258,7 @@ func prepare(snapshot_value: Dictionary, arguments: Dictionary) -> Dictionary:
 		var destination: String = arguments["destination"]
 		var error: String = Tools._validate_path(destination, true)
 		if not error.is_empty() or destination.get_extension().to_lower() != "glb" or destination != Tools._canonical_project_path(destination) or Array(destination.trim_prefix("res://").split("/")).any(func(part): return part.begins_with(".")): return failure("Choose a canonical, non-hidden, unprotected project .glb destination: " + error)
-		if preload("res://addons/orca/scripts/editor_context.gd").has_unsaved_file(destination): return failure("The destination has unsaved editor changes.")
+		if EditorContext.has_unsaved_file(destination): return failure("The destination has unsaved editor changes.")
 		var artifact: Dictionary = artifacts[arguments["artifact_id"]]
 		if artifact["revision"] != current["revision"]: return failure("The exported asset is from an earlier revision. Export again.")
 		review["artifact"] = artifact.duplicate(true)
@@ -266,9 +268,8 @@ func prepare(snapshot_value: Dictionary, arguments: Dictionary) -> Dictionary:
 		if not _import_settings_error(destination).is_empty(): return failure(_import_settings_error(destination))
 		review["import_settings_hash"] = FileAccess.get_sha256(destination + ".import") if FileAccess.file_exists(destination + ".import") else ""
 		if FileAccess.file_exists(absolute):
-			var file := FileAccess.open(absolute, FileAccess.READ)
-			if file == null or file.get_length() > Validator.MAX_BYTES: return failure("Existing asset is unavailable or exceeds its backup budget.")
-			review["old_hash"] = FileAccess.get_sha256(absolute)
+			review["old_hash"] = Tools._disk_file_hash(absolute, Validator.MAX_BYTES)
+			if review["old_hash"].is_empty(): return failure("Existing asset is unavailable or exceeds its backup budget.")
 		else: review["old_hash"] = ""
 	var token := Crypto.new().generate_random_bytes(16).hex_encode()
 	review["review_id"] = token
@@ -326,10 +327,11 @@ func execute(review: Dictionary, authorized: Callable) -> Dictionary:
 	var arguments := {"revision": review["revision"], "sha256": review["sha256"]}
 	if operation == "edit": arguments["commands"] = review["commands"]
 	var result := await _request(operation, arguments)
-	if not authorized.is_valid() or not authorized.call() or review["generation"] != _generation:
+	var settled_failure: bool = not result.get("success", false) and result.get("data", {}).get("uncertain", true) == false
+	if not settled_failure and (not authorized.is_valid() or not authorized.call() or review["generation"] != _generation):
 		result = failure("Blender operation interrupted; inspect saved revisions after reconnecting. No operation was replayed.")
 	if not result.get("success", false):
-		result["data"]["uncertain"] = operation != "inspect"
+		if not result["data"].has("uncertain"): result["data"]["uncertain"] = operation != "inspect"
 		return result
 	var data: Dictionary = result["data"]
 	var preview_glb := PackedByteArray()
@@ -374,7 +376,11 @@ func _request(operation: String, arguments: Dictionary) -> Dictionary:
 	var result: Dictionary = response.get("result", {})
 	if result.get("isError", false):
 		var content: Array = result.get("content", [])
-		return failure(str(content[0].get("text", "Native Blender operation failed." )).left(256) if content.size() == 1 and content[0] is Dictionary else "Native Blender operation failed.")
+		var failed := failure(str(content[0].get("text", "Native Blender operation failed.")).left(256) if content.size() == 1 and content[0] is Dictionary else "Native Blender operation failed.")
+		var receipt = result.get("structuredContent")
+		if receipt is Dictionary and receipt.size() == 1 and typeof(receipt.get("uncertain")) == TYPE_BOOL:
+			failed["data"]["uncertain"] = receipt["uncertain"]
+		return failed
 	var normalized: Dictionary = preload("res://addons/orca/scripts/mcp_service.gd").normalize_result(result, "")
 	if not normalized.get("success", false): return failure("Blender returned unsupported or oversized text.")
 	var parser := JSON.new()
@@ -419,16 +425,19 @@ func _import_asset(review: Dictionary, authorized: Callable) -> Dictionary:
 	var source: String = artifact["file"]
 	var destination: String = review["destination"]
 	var absolute := ProjectSettings.globalize_path(destination)
-	if preload("res://addons/orca/scripts/editor_context.gd").has_unsaved_file(destination): return failure("The destination has unsaved editor changes.")
-	var import_hash := FileAccess.get_sha256(destination + ".import") if FileAccess.file_exists(destination + ".import") else ""
-	if import_hash != review.get("import_settings_hash", "") or not _import_settings_error(destination).is_empty(): return failure("Asset import settings changed or contain an unsupported custom import script.")
-	if not Paths.no_links(source) or FileAccess.get_sha256(source) != artifact["sha256"] or not Tools._validate_path(destination, true).is_empty(): return failure("The reviewed export or destination changed.")
-	var exists := FileAccess.file_exists(absolute)
-	if (exists and FileAccess.get_sha256(absolute) != review["old_hash"]) or (not exists and not review["old_hash"].is_empty()): return failure("The project asset changed after review.")
-	var bytes := _read_bytes(source, Validator.MAX_BYTES)
-	var validation := Validator.inspect(bytes)
-	if not validation.get("success", false): return failure("The reviewed GLB no longer validates.")
-	var old := _read_bytes(absolute, Validator.MAX_BYTES) if exists else PackedByteArray()
+	var helper := NativeHelper.installed_executable()
+	if helper.is_empty(): return failure("Blender asset writes require the matching verified Orca native helper.")
+	if not Tools._validate_path(destination, true).is_empty() or not Paths.no_links(source):
+		return failure("The reviewed export or destination changed.")
+	if not _import_target_matches(review):
+		return failure("The destination has unsaved changes or its import settings changed.")
+	var bytes = Tools._read_disk_bytes(source, Validator.MAX_BYTES)
+	if bytes == null or Tools._disk_bytes_hash(bytes) != artifact["sha256"] or not Validator.inspect(bytes).get("success", false):
+		return failure("The reviewed GLB changed or no longer validates.")
+	var exists: bool = not review["old_hash"].is_empty()
+	var old = Tools._read_disk_bytes(absolute, Validator.MAX_BYTES) if exists else PackedByteArray()
+	if (exists and (old == null or Tools._disk_bytes_hash(old) != review["old_hash"])) or (not exists and FileAccess.file_exists(absolute)):
+		return failure("The project asset changed after review.")
 	var backup := workspace.path_join("import-backup-" + Crypto.new().generate_random_bytes(16).hex_encode() + ".bin")
 	var saved := FileAccess.open(backup, FileAccess.WRITE)
 	if saved == null: return failure("The asset recovery checkpoint could not be written.")
@@ -436,7 +445,8 @@ func _import_asset(review: Dictionary, authorized: Callable) -> Dictionary:
 	saved.flush()
 	var saved_ok := saved.get_error() == OK
 	saved.close()
-	if not saved_ok: return failure("The asset recovery checkpoint failed.")
+	if not saved_ok or Tools._disk_file_hash(backup, Validator.MAX_BYTES) != Tools._disk_bytes_hash(old):
+		return failure("The asset recovery checkpoint failed.")
 	var receipt := {"destination": destination, "old_hash": review["old_hash"], "new_hash": artifact["sha256"], "backup": backup, "existed": exists}
 	var journal := FileAccess.open(backup + ".json", FileAccess.WRITE)
 	if journal == null: return failure("The asset recovery receipt could not be written.")
@@ -444,11 +454,10 @@ func _import_asset(review: Dictionary, authorized: Callable) -> Dictionary:
 	journal.flush()
 	var journal_ok := journal.get_error() == OK
 	journal.close()
-	if not journal_ok or not authorized.call(): return failure("The asset import was interrupted before writing.")
-	var write := _replace_bytes(absolute, bytes, review["old_hash"], exists)
-	if not write.get("success", false):
-		if FileAccess.get_sha256(absolute) == artifact["sha256"]: last_import = receipt
-		return write
+	if not journal_ok: return failure("The asset recovery receipt could not be written.")
+	var guard := func(): return authorized.is_valid() and authorized.call() and _import_target_matches(review)
+	var write := _replace_bytes(destination, bytes, review["old_hash"], helper, guard)
+	if not Tools._safe_write_committed(write): return _asset_write_failure(write)
 	last_import = receipt
 	var imported := false
 	if Engine.is_editor_hint():
@@ -469,7 +478,18 @@ func _import_asset(review: Dictionary, authorized: Callable) -> Dictionary:
 				imported = ResourceLoader.load(destination, "PackedScene", ResourceLoader.CACHE_MODE_REPLACE) is PackedScene
 	last_import["import_verified"] = imported
 	changed.emit()
-	return success("Saved GLB at " + destination + (". Godot imported it as a PackedScene. Rendering and animation behavior still need preview/runtime verification." if imported else ". Godot import was requested but not verified. Inspect the Import dock before placement or claiming success."), {"history_summary": "Reviewed Blender asset source saved; Godot import " + ("observed." if imported else "unverified."), "asset_path": destination, "import_verified": imported})
+	var result := success("Saved GLB at " + destination + (". Godot imported it as a PackedScene. Rendering and animation behavior still need preview/runtime verification." if imported else ". Godot import was requested but not verified. Inspect the Import dock before placement or claiming success."), {"history_summary": "Reviewed Blender asset source saved; Godot import " + ("observed." if imported else "unverified."), "asset_path": destination, "import_verified": imported})
+	var cleanup := Tools._safe_write_warning(write)
+	if not cleanup.is_empty(): result["content"] += "\nCleanup required: " + cleanup
+	return result
+
+static func _import_target_matches(review: Dictionary) -> bool:
+	var path: String = review["destination"]
+	var sidecar := path + ".import"
+	if EditorContext.has_unsaved_file(path) or not Tools._validate_path(sidecar, true).is_empty():
+		return false
+	var settings_hash := FileAccess.get_sha256(sidecar) if FileAccess.file_exists(sidecar) else ""
+	return settings_hash == review["import_settings_hash"] and _import_settings_error(path).is_empty()
 
 static func _import_settings_error(destination: String) -> String:
 	var settings := ConfigFile.new()
@@ -479,10 +499,11 @@ static func _import_settings_error(destination: String) -> String:
 	if typeof(defaults) != TYPE_DICTIONARY or not str(defaults.get("import_script/path", "")).is_empty(): return "Custom scene-import defaults require a separate script-trust workflow."
 	return ""
 
-static func _replace_bytes(path: String, bytes: PackedByteArray, old_hash: String, existed: bool) -> Dictionary:
+static func _replace_bytes(path: String, bytes, old_hash: String, helper: String, authorized: Callable) -> Dictionary:
 	var lock := _asset_lock()
-	if lock.is_empty(): return failure("Another asset replacement is active or its private lock needs recovery. No project bytes were written.")
-	var result := _replace_bytes_locked(path, bytes, old_hash, existed)
+	if lock.is_empty():
+		return Tools._safe_write_result(Tools.SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Another asset replacement is active or its private lock needs recovery. No project bytes were written.")
+	var result := Tools._commit_disk_file(path, bytes, old_hash, helper, Validator.MAX_BYTES, authorized, false, false)
 	DirAccess.remove_absolute(lock)
 	return result
 
@@ -492,50 +513,33 @@ static func _asset_lock() -> String:
 	if not Paths.no_links(lock) or DirAccess.make_dir_recursive_absolute(root) != OK or DirAccess.make_dir_absolute(lock) != OK: return ""
 	return lock
 
-static func _replace_bytes_locked(path: String, bytes: PackedByteArray, old_hash: String, existed: bool) -> Dictionary:
-	if not DirAccess.dir_exists_absolute(path.get_base_dir()): return failure("The destination folder must already exist.")
-	var scratch := path + ".orca_tmp_" + Crypto.new().generate_random_bytes(8).hex_encode()
-	var file := FileAccess.open(scratch, FileAccess.WRITE)
-	if file == null: return failure("Asset staging failed.")
-	file.store_buffer(bytes)
-	file.flush()
-	var ok := file.get_error() == OK
-	file.close()
-	if not ok or FileAccess.file_exists(path) != existed or (existed and FileAccess.get_sha256(path) != old_hash):
-		DirAccess.remove_absolute(scratch)
-		return failure("The asset changed before replacement.")
-	var backup := path + ".orca_backup_" + Crypto.new().generate_random_bytes(8).hex_encode()
-	if existed and DirAccess.rename_absolute(path, backup) != OK:
-		DirAccess.remove_absolute(scratch)
-		return failure("The previous asset could not be retained.")
-	if DirAccess.rename_absolute(scratch, path) != OK:
-		if existed and DirAccess.rename_absolute(backup, path) != OK: return failure("Replacement failed; preserve the recovery copy: " + backup)
-		DirAccess.remove_absolute(scratch)
-		return failure("Asset replacement failed; previous bytes restored.")
-	if existed and DirAccess.remove_absolute(backup) != OK: return failure("Asset saved, but a private recovery copy needs cleanup: " + backup)
-	return {"success": true}
+static func _asset_write_failure(write: Dictionary) -> Dictionary:
+	var result := failure(Tools._safe_write_blocking_result(write))
+	var uncertain := Tools._is_safe_write_recovery_failure(write)
+	result["data"]["uncertain"] = uncertain
+	result["model_content"] = "Blender asset write was not confirmed. Check the local recovery receipt." if uncertain else "Blender asset write was blocked. Check the reviewed destination."
+	return result
 
 func revert_import(work_mode: bool) -> Dictionary:
 	if not work_mode or busy() or last_import.is_empty(): return failure("Revert requires idle Work mode and a current-session import receipt.")
 	var receipt := last_import
 	var destination: String = receipt["destination"]
-	var path := ProjectSettings.globalize_path(destination)
-	if not Tools._validate_path(destination, true).is_empty() or FileAccess.get_sha256(path) != receipt["new_hash"] or not Paths.no_links(receipt["backup"]): return failure("A newer asset change prevents Revert.")
+	if not Tools._validate_path(destination, true).is_empty() or not Paths.no_links(receipt["backup"]):
+		return failure("A newer asset change prevents Revert.")
+	var bytes = null
 	if receipt["existed"]:
-		if FileAccess.get_sha256(receipt["backup"]) != receipt["old_hash"]: return failure("Recovery bytes changed.")
-		var result := _replace_bytes(path, _read_bytes(receipt["backup"], Validator.MAX_BYTES), receipt["new_hash"], true)
-		if not result.get("success", false): return result
-	else:
-		var lock := _asset_lock()
-		if lock.is_empty(): return failure("Another asset replacement is active. No project bytes were removed.")
-		var unchanged: bool = FileAccess.get_sha256(path) == receipt["new_hash"] and Paths.no_links(path)
-		var removed: bool = unchanged and DirAccess.remove_absolute(path) == OK
-		DirAccess.remove_absolute(lock)
-		if not removed: return failure("The created asset changed or could not be removed.")
+		bytes = Tools._read_disk_bytes(receipt["backup"], Validator.MAX_BYTES)
+		if bytes == null or Tools._disk_bytes_hash(bytes) != receipt["old_hash"]: return failure("Recovery bytes changed.")
+	var guard := func(): return not EditorContext.has_unsaved_file(destination) and _import_settings_error(destination).is_empty()
+	var write := _replace_bytes(destination, bytes, receipt["new_hash"], NativeHelper.installed_executable(), guard)
+	if not Tools._safe_write_committed(write): return _asset_write_failure(write)
 	last_import.clear()
 	if Engine.is_editor_hint(): EditorInterface.get_resource_filesystem().scan()
 	changed.emit()
-	return success("Reviewed asset source reverted. Godot reimport requested.", {})
+	var result := success("Reviewed asset source reverted. Godot reimport requested.", {})
+	var cleanup := Tools._safe_write_warning(write)
+	if not cleanup.is_empty(): result["content"] += "\nCleanup required: " + cleanup
+	return result
 
 func restore_previous(authorized: Callable) -> Dictionary:
 	if not authorized.is_valid() or not authorized.call() or busy() or state != "connected" or int(current.get("revision", 0)) <= 1: return failure("Restoring an asset revision requires idle Work mode.")

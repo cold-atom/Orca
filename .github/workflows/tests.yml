@@ -20,7 +20,7 @@ jobs:
       matrix:
         version: ["4.7.2", "4.8"]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       GODOT_VERSION: ${{ matrix.version }}
       GODOT_BIN: ${{ github.workspace }}/.ci/Godot_v${{ matrix.version }}-stable_linux.x86_64
@@ -47,6 +47,13 @@ jobs:
           sudo apt-get install -y libsecret-1-dev ffmpeg fonts-dejavu-core fonts-urw-base35
           python3 scripts/build_native_helper.py
 
+      - name: Isolate Godot test user state
+        shell: bash
+        run: |
+          for scope in CONFIG DATA CACHE; do
+            echo "XDG_${scope}_HOME=$RUNNER_TEMP/orca-test-user/${scope,,}" >> "$GITHUB_ENV"
+          done
+
       - name: Import project assets
         shell: bash
         run: |
@@ -55,71 +62,73 @@ jobs:
           import sys
           from pathlib import Path
           sys.path.insert(0, "tests")
-          from run_editor_test import import_ci_project
-          sys.exit(0 if import_ci_project(Path("."), os.environ["GODOT_BIN"], dict(os.environ)) else 1)
+          from run_editor_test import import_ci_project, prepare_cached_helper
+          project = Path(".")
+          imported = import_ci_project(project, os.environ["GODOT_BIN"], dict(os.environ))
+          sys.exit(0 if imported and prepare_cached_helper(project, Path(os.environ["XDG_DATA_HOME"]).parent) else 1)
           PY
 
       - name: Run unit and component tests
         shell: bash
         run: |
           python3 -m unittest discover -s tests -p translation_catalog_test.py -v
-          "$GODOT_BIN" --headless --path . --script res://tests/dedicated_provider_test.gd
+          python3 tests/run_component_test.py dedicated_provider_test.gd
           python3 -m unittest discover -s tests -p dedicated_provider_transport_test.py -v
-          "$GODOT_BIN" --headless --path . --script res://tests/blender_asset_validator_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/mcp_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/api_client_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/update_service_test.gd
+          python3 tests/run_component_test.py blender_asset_validator_test.gd
+          python3 tests/run_component_test.py mcp_test.gd
+          python3 tests/run_component_test.py api_client_test.gd
+          python3 tests/run_component_test.py update_service_test.gd
           python3 -m unittest discover -s tests -p update_package_test.py
           python3 -m unittest discover -s tests -p native_helper_packaging_test.py
-          "$GODOT_BIN" --headless --path . --script res://tests/native_helper_service_test.gd
+          python3 tests/run_component_test.py native_helper_service_test.gd
           python3 -m unittest discover -s tests -p native_helper_download_test.py
-          "$GODOT_BIN" --headless --path . --script res://tests/account_service_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/hosted_defaults_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/responses_protocol_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/deepseek_compatibility_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/provider_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/endpoint_policy_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/context_budget_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/image_attachments_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/image_model_switch_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/image_intake_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/script_references_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/patch_utils_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/tools_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/startup_verification_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_exploration_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/practical_authoring_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/auto_apply_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_change_journal_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/agent_compatibility_probe_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/session_store_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/history_view_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/settings_view_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/logo_asset_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/chat_window_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/response_attribution_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/mode_switch_card_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/tool_activity_group_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/task_list_panel_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/scene_inspector_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/animation_inspector_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/editor_scene_inspector_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_settings_inspector_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_instructions_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_skills_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/godot_api_inspector_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/gdscript_function_reader_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_code_navigation_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/dependency_inspector_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/tool_loop_guard_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/input_map_proposal_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/main_scene_proposal_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/project_settings_proposal_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/scene_proposal_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/game_process_service_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/diagnostics_service_test.gd
-          "$GODOT_BIN" --headless --path . --script res://tests/support_diagnostic_report_test.gd
+          python3 tests/run_component_test.py account_service_test.gd
+          python3 tests/run_component_test.py hosted_defaults_test.gd
+          python3 tests/run_component_test.py responses_protocol_test.gd
+          python3 tests/run_component_test.py deepseek_compatibility_test.gd
+          python3 tests/run_component_test.py provider_test.gd
+          python3 tests/run_component_test.py endpoint_policy_test.gd
+          python3 tests/run_component_test.py context_budget_test.gd
+          python3 tests/run_component_test.py image_attachments_test.gd
+          python3 tests/run_component_test.py image_model_switch_test.gd
+          python3 tests/run_component_test.py image_intake_test.gd
+          python3 tests/run_component_test.py script_references_test.gd
+          python3 tests/run_component_test.py patch_utils_test.gd
+          python3 tests/run_component_test.py tools_test.gd
+          python3 tests/run_component_test.py startup_verification_test.gd
+          python3 tests/run_component_test.py project_exploration_test.gd
+          python3 tests/run_component_test.py practical_authoring_test.gd
+          python3 tests/run_component_test.py agent_controller_test.gd
+          python3 tests/run_component_test.py auto_apply_test.gd
+          python3 tests/run_component_test.py project_change_journal_test.gd
+          python3 tests/run_component_test.py agent_compatibility_probe_test.gd
+          python3 tests/run_component_test.py session_store_test.gd
+          python3 tests/run_component_test.py history_view_test.gd
+          python3 tests/run_component_test.py settings_view_test.gd
+          python3 tests/run_component_test.py logo_asset_test.gd
+          python3 tests/run_component_test.py chat_window_test.gd
+          python3 tests/run_component_test.py response_attribution_test.gd
+          python3 tests/run_component_test.py mode_switch_card_test.gd
+          python3 tests/run_component_test.py tool_activity_group_test.gd
+          python3 tests/run_component_test.py task_list_panel_test.gd
+          python3 tests/run_component_test.py scene_inspector_test.gd
+          python3 tests/run_component_test.py animation_inspector_test.gd
+          python3 tests/run_component_test.py editor_scene_inspector_test.gd
+          python3 tests/run_component_test.py project_settings_inspector_test.gd
+          python3 tests/run_component_test.py project_instructions_test.gd
+          python3 tests/run_component_test.py project_skills_test.gd
+          python3 tests/run_component_test.py godot_api_inspector_test.gd
+          python3 tests/run_component_test.py gdscript_function_reader_test.gd
+          python3 tests/run_component_test.py project_code_navigation_test.gd
+          python3 tests/run_component_test.py dependency_inspector_test.gd
+          python3 tests/run_component_test.py tool_loop_guard_test.gd
+          python3 tests/run_component_test.py input_map_proposal_test.gd
+          python3 tests/run_component_test.py main_scene_proposal_test.gd
+          python3 tests/run_component_test.py project_settings_proposal_test.gd
+          python3 tests/run_component_test.py scene_proposal_test.gd
+          python3 tests/run_component_test.py game_process_service_test.gd
+          python3 tests/run_component_test.py diagnostics_service_test.gd
+          python3 tests/run_component_test.py support_diagnostic_report_test.gd
 
       - name: Run editor integration tests
         shell: bash
@@ -167,50 +176,50 @@ jobs:
           python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/api_client_integration_test.gd
+          python3 tests/run_component_test.py api_client_integration_test.gd
           kill "$server_pid" 2>/dev/null || true
           wait "$server_pid" 2>/dev/null || true
           trap - EXIT
           ORCA_TEST_REQUESTS=17 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/timeout_integration_test.gd
+          python3 tests/run_component_test.py timeout_integration_test.gd
           wait "$server_pid"
           trap - EXIT
           ORCA_TEST_REQUESTS=3 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/provider_model_service_integration_test.gd
+          python3 tests/run_component_test.py provider_model_service_integration_test.gd
           wait "$server_pid"
           trap - EXIT
           ORCA_TEST_REQUESTS=2 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/agent_compatibility_probe_integration_test.gd
+          python3 tests/run_component_test.py agent_compatibility_probe_integration_test.gd
           wait "$server_pid"
           trap - EXIT
           ORCA_TEST_REQUESTS=10 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/image_attachments_integration_test.gd
+          python3 tests/run_component_test.py image_attachments_integration_test.gd
           wait "$server_pid"
           trap - EXIT
           ORCA_TEST_REQUESTS=16 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/local_provider_integration_test.gd
+          python3 tests/run_component_test.py local_provider_integration_test.gd
           wait "$server_pid"
           trap - EXIT
           ORCA_TEST_REQUESTS=15 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/responses_integration_test.gd
+          python3 tests/run_component_test.py responses_integration_test.gd
           wait "$server_pid"
           trap - EXIT
           ORCA_TEST_REQUESTS=13 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
-          "$GODOT_BIN" --headless --path . --script res://tests/deepseek_compatibility_integration_test.gd
+          python3 tests/run_component_test.py deepseek_compatibility_integration_test.gd
           wait "$server_pid"
           trap - EXIT
 
@@ -229,7 +238,7 @@ jobs:
       - name: Check replacement artifact hygiene
         shell: bash
         run: |
-          if find . -type f \( -name '.orca_tmp_*' -o -name '.orca_backup_*' \) -print -quit | grep -q .; then
+          if find . \( -name '*.orca_tmp_*' -o -name '*.orca_backup_*' \) -print -quit | grep -q .; then
             echo "Orca replacement artifacts remain after tests."
             exit 1
           fi

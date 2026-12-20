@@ -114,6 +114,18 @@ func _test_anthropic() -> void:
 	var duplicated := messages.duplicate(true)
 	duplicated[5]["tool_call_id"] = "call_2"
 	_expect(not Anthropic.request_body(duplicated, schemas, config).get("success", true), "duplicate results fail closed")
+	var repeated := messages + [
+		message,
+		{"role": "tool", "tool_call_id": "call_1", "content": "second source"},
+		{"role": "tool", "tool_call_id": "call_2", "content": "second directory"},
+	]
+	var repeated_request := Anthropic.request_body(repeated, schemas, config)
+	_expect(repeated_request.get("success", false), "a settled Anthropic batch may reuse provider IDs in the next response")
+	if repeated_request.get("success", false):
+		var turns: Array = repeated_request["body"]["messages"]
+		_expect(turns[3]["content"] == blocks and turns[2]["content"][1]["content"] == "source"
+			and turns[4]["content"][0] == {"type": "tool_result", "tool_use_id": "call_1", "content": "second source"},
+			"reused IDs still attach to each batch's original result and signed thinking")
 	for reason in ["max_tokens", "refusal", "pause_turn", null, "end_turn"]:
 		var invalid := raw.duplicate(true)
 		invalid["stop_reason"] = reason

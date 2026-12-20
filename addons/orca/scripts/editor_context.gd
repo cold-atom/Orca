@@ -3,6 +3,7 @@ extends RefCounted
 
 const MAX_SELECTION_CHARS := 12000
 const CONTEXT_RADIUS := 30
+const MAX_EDITOR_PATH_CHECKS := 256
 const EditorSceneInspector = preload("res://addons/orca/scripts/editor_scene_inspector.gd")
 const DependencyInspector = preload("res://addons/orca/scripts/dependency_inspector.gd")
 
@@ -101,20 +102,30 @@ static func format_for_model(context: Dictionary) -> String:
 static func has_unsaved_file(filepath: String) -> bool:
 	if not Engine.is_editor_hint():
 		return false
-	return (
-		filepath in EditorInterface.get_script_editor().get_unsaved_files()
-		or filepath in EditorInterface.get_unsaved_scenes()
-	)
+	return contains_editor_file(filepath, EditorInterface.get_unsaved_scenes() + EditorInterface.get_script_editor().get_unsaved_files())
 
 
 static func is_scene_open(filepath: String) -> bool:
-	return Engine.is_editor_hint() and filepath in EditorInterface.get_open_scenes()
+	return Engine.is_editor_hint() and contains_editor_file(filepath, EditorInterface.get_open_scenes())
+
+
+static func contains_editor_file(filepath: String, editor_paths: PackedStringArray) -> bool:
+	if filepath in editor_paths: return true
+	if editor_paths.is_empty() or not DependencyInspector._validate_project_file(filepath).is_empty(): return false
+	var directory := DirAccess.open("res://")
+	# Fail closed if editor paths cannot be compared within the work limit.
+	if directory == null or editor_paths.size() > MAX_EDITOR_PATH_CHECKS: return true
+	for open_path in editor_paths:
+		if open_path.begins_with("res://") and directory.is_equivalent(filepath, open_path):
+			return true
+	return false
 
 
 static func focus_open_scene(filepath: String, expected_root: WeakRef = null) -> String:
 	# Reuse only a tab Godot already owns. Never load a closed scene, save, reload
 	# or close anything as a side effect of an agent proposal/approved action.
-	if not is_scene_open(filepath): return "The target editor scene is no longer open. Prepare a fresh proposal."
+	if not Engine.is_editor_hint() or not filepath in EditorInterface.get_open_scenes():
+		return "Use the exact path of an already-open scene tab. Prepare a fresh proposal."
 	var error := DependencyInspector._validate_project_file(filepath)
 	if not error.is_empty(): return error
 	var current := EditorInterface.get_edited_scene_root()

@@ -600,6 +600,10 @@ def preview_export():
     return {"file": path.name, "sha256": digest(path), "revision": REVISION}
 
 
+class EditRolledBack(Exception):
+    pass
+
+
 def run(operation, arguments):
     if operation == "help":
         if arguments: raise ValueError("Help takes no arguments")
@@ -636,16 +640,22 @@ def run(operation, arguments):
     if operation != "edit": raise ValueError("Unknown fixed workspace operation")
     commands = parse_commands(arguments.get("commands"))
     if REVISION >= 128: raise ValueError("Start a new asset after 128 immutable revisions")
-    before = CURRENT
+    before, before_hash = CURRENT, HASH
+    checkpoint_started = False
     try:
         for command in commands:
             apply_command(command)
             summary()
         if bpy.context.object is not None and bpy.context.object.mode != "OBJECT": bpy.ops.object.mode_set(mode="OBJECT")
+        checkpoint_started = True
         checkpoint()
         return summary()
-    except Exception:
-        bpy.ops.wm.open_mainfile(filepath=str(before), load_ui=False, use_scripts=False)
+    except Exception as error:
+        if CURRENT == before and digest(before) == before_hash:
+            restored = bpy.ops.wm.open_mainfile(filepath=str(before), load_ui=False, use_scripts=False)
+            if not checkpoint_started and "FINISHED" in restored:
+                detail = str(error) if isinstance(error, ValueError) else "Native Blender edit failed."
+                raise EditRolledBack(f"{detail[:180]} The prior revision was restored.") from error
         raise
 
 
@@ -682,9 +692,12 @@ def main():
             else: raise ValueError("Unsupported client capability")
             send({"jsonrpc": "2.0", "id": request_id, "result": result})
         except Exception as error:
-            text = str(error)[:256] if isinstance(error, ValueError) else "Native Blender operation failed; the prior revision was restored."
+            text = str(error)[:256] if isinstance(error, (ValueError, EditRolledBack)) else "Native Blender operation failed."
             if request_id is not None:
-                send({"jsonrpc": "2.0", "id": request_id, "result": {"isError": True, "content": [{"type": "text", "text": text}]}})
+                result = {"isError": True, "content": [{"type": "text", "text": text}]}
+                if isinstance(error, EditRolledBack):
+                    result["structuredContent"] = {"uncertain": False}
+                send({"jsonrpc": "2.0", "id": request_id, "result": result})
             else: break
 
 

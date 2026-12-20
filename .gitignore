@@ -16,8 +16,9 @@ export_credentials.cfg
 .DS_Store
 Thumbs.db
 
-# Internal handoff notes
+# Internal handoff and review notes
 HANDOVER.md
+/REVIEW.md
 
 # Release and local tooling output
 .ci/

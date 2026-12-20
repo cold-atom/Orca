@@ -70,6 +70,7 @@ func _run() -> void:
 	ds["model"] = "DeepSeek-V4-Pro"
 	ds["reasoning_effort"] = "default"
 	ds["continuation_style"] = "deepseek"
+	ds["_orca_chat_turn"] = "deepseek-chat-fixture"
 	var first := await _request(messages, tools, ds)
 	_expect(first.get("kind") == "completed", "Azure DeepSeek should return its synthetic tool call")
 	if first.get("kind") == "completed":

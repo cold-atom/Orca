@@ -108,7 +108,12 @@ func show_detail(message: String) -> void:
 
 
 func set_status(status: String, message: String) -> void:
-	CardHeader.set_status(_badge, "external_text_saved" if status == "applied" else status)
+	var caption: String = {
+		"applied": "external_text_saved",
+		"applied_recovery": "external_text_cleanup",
+		"apply_recovery_required": "external_text_unconfirmed",
+	}.get(status, status)
+	CardHeader.set_status(_badge, caption)
 	_choose.hide()
 	_save.hide()
 	_cancel.hide()

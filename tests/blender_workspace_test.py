@@ -176,7 +176,8 @@ class BlenderTest(unittest.TestCase):
         self.assertTrue(document.get("skins"), "Export must retain the native rig/skin")
         self.assertTrue(document.get("animations"), "Export must retain the authored animation")
         old = self.current.copy()
-        self.call("edit", {"revision": old["revision"], "sha256": old["sha256"], "commands": json.dumps([{"op": "delete", "name": "Body"}, {"op": "delete", "name": "Missing"}])}, expect_error=True)
+        failed_edit = self.call("edit", {"revision": old["revision"], "sha256": old["sha256"], "commands": json.dumps([{"op": "delete", "name": "Body"}, {"op": "delete", "name": "Missing"}])}, expect_error=True)
+        self.assertEqual(failed_edit["structuredContent"], {"uncertain": False})
         self.call("inspect")
         self.assertEqual(self.current, old)
         self.call("edit", {"revision": old["revision"], "sha256": "0" * 64, "commands": '[{"op":"reset"}]'}, expect_error=True)
@@ -214,7 +215,8 @@ class BlenderTest(unittest.TestCase):
         checksum = hashlib.sha256((self.path / before["blend_file"]).read_bytes()).hexdigest()
         # A failed durable receipt cannot be reported as a completed revision.
         (self.path / "revision-000002.json").mkdir()
-        self.call("edit", {"revision": before["revision"], "sha256": before["sha256"], "commands": '[{"op":"primitive","name":"Uncommitted","kind":"cube"}]'}, expect_error=True)
+        failed_edit = self.call("edit", {"revision": before["revision"], "sha256": before["sha256"], "commands": '[{"op":"primitive","name":"Uncommitted","kind":"cube"}]'}, expect_error=True)
+        self.assertNotIn("structuredContent", failed_edit, "A checkpoint failure does not confirm disk recovery")
         self.assertEqual(self.call("inspect"), before)
         self.assertEqual(hashlib.sha256((self.path / before["blend_file"]).read_bytes()).hexdigest(), checksum)
 

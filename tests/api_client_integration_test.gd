@@ -236,6 +236,7 @@ func _request(scenario: String, provider: String = "custom", model: String = "te
 			"api_key": api_key,
 			"model": model,
 			"reasoning_effort": effort,
+			"_orca_chat_turn": scenario,
 			"confirmed_origin": "http://127.0.0.1:18473"
 		},
 		request_options.merged({ApiClient.LIFECYCLE_REQUEST_ID_OPTION: lifecycle_request_id}, true)

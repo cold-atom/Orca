@@ -12,7 +12,7 @@ UI_FILES = (
     "bounded_confirmation", "extensions_view", "connector_card", "connector_dialog", "mcp_read_card", "blender_setup_panel", "blender_change_card", "blender_preview_view",
     "settings_view", "chat_window", "history_view", "change_card",
     "input_map_change_card", "main_scene_change_card", "project_settings_change_card",
-    "scene_change_card", "tool_activity_card", "tool_activity_group", "card_header", "task_list_panel",
+    "scene_change_card", "external_text_save_card", "tool_activity_card", "tool_activity_group", "card_header", "task_list_panel",
     "mode_switch_card", "image_attachment_window", "image_attachment_tray",
     "script_reference_tray", "connection_setup_panel", "update_panel", "support_card", "startup_check_card",
     "local_asset_import_card", "asset_reference_panel", "configured_commands_panel", "configured_command_card", "project_file_card",
@@ -95,6 +95,14 @@ class TranslationCatalogTest(unittest.TestCase):
     def test_duplicate_messages_are_rejected(self):
         with self.assertRaises(ValueError):
             parse_po('msgid "Apply"\nmsgstr "Aplicar"\n\nmsgid "Apply"\nmsgstr "Aplicar"\n')
+
+    def test_configured_command_settings_errors_have_translations(self):
+        catalog = parse_po((ROOT / "translations" / "es.po").read_text(encoding="utf-8"))
+        settings = (ROOT / "scripts" / "configured_commands.gd").read_text(encoding="utf-8")
+        settings = settings.split("static func remove(", 1)[1].split("static func run(", 1)[0]
+        errors = re.findall(r'(?:return|error =)\s+"([^"\n]+)"', settings)
+        self.assertTrue(errors)
+        self.assertEqual(sorted(set(errors) - catalog.keys()), [])
 
 
 if __name__ == "__main__":

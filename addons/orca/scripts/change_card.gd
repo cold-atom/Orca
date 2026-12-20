@@ -131,7 +131,7 @@ func configure(proposal: Dictionary) -> void:
 	_proposal = proposal
 	var diff: Dictionary = proposal.get("diff", {})
 	var filepath := str(proposal.get("filepath", ""))
-	Localization.bind(_title_label, &"text", "Modified · %s", [filepath.get_file()])
+	Localization.bind(_title_label, &"text", "Modified · %s" if proposal.get("existed", true) else "New file · %s", [filepath.get_file()])
 	_title_label.tooltip_text = filepath
 	_path_label.text = filepath
 	_path_label.tooltip_text = filepath

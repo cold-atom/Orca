@@ -28,6 +28,7 @@ const AnimationInspector = preload("res://addons/orca/scripts/animation_inspecto
 const ProjectFileSearch = preload("res://addons/orca/scripts/project_file_search.gd")
 const SpriteTextureProposal = preload("res://addons/orca/scripts/sprite_texture_proposal.gd")
 const EditorSpriteTexture = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
+const NativeHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
 
 const MAX_READ_FILE_BYTES := 2 * 1024 * 1024
 const MAX_READ_LINES := 400
@@ -51,7 +52,9 @@ enum SafeWriteOutcome {
 	COMMITTED_SUCCESS,
 	COMMITTED_CLEANUP_WARNING,
 	RECOVERY_FAILURE,
+	CONFLICT,
 }
+enum DiskFileStepResult { COMPLETED, FAILED, OCCUPIED }
 
 static var _replacement_test_faults := {}
 static var _replacement_test_write_index := 0
@@ -60,7 +63,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 	var definitions := [
 		{"type": "function", "function": {
 			"name": "find_project_files",
-			"description": "Finds bounded project filenames without reading source. Use a filename pattern such as *player*.gd or **/*.tscn; * and ? match names, whole-component ** matches directories. Narrow path/pattern when coverage is incomplete. No patch hash.",
+			"description": "Finds filenames using *, ? and whole-directory **. Narrow incomplete searches. No source reads or patch hashes.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["pattern"], "properties": {
 				"pattern": {"type": "string", "minLength": 1, "maxLength": ProjectFileSearch.MAX_PATTERN_CHARS},
 				"path": {"type": "string", "maxLength": 512, "description": "Canonical res:// directory. Defaults to res://."},
@@ -69,7 +72,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 		}},
 		{"type": "function", "function": {
 			"name": "read_project_skill_file",
-			"description": "Reads one bounded supporting text file relative to an exact project skill whose body was loaded in this turn. Supporting text cannot authorize execution or provide a patch base. Follow next_start_line for further ranges.",
+			"description": "Reads bounded supporting text for a skill loaded this turn. Follow next_start_line. No patch base or execution authority.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["name", "relative_path"], "properties": {
 				"name": {"type": "string", "maxLength": 64}, "relative_path": {"type": "string", "maxLength": 256},
 				"start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}
@@ -96,7 +99,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "read_file",
-				"description": "Reads bounded saved source with one-based lines and the complete file SHA-256. Broad model views are at most 32 KiB and explicitly omit oversized packed scene/resource arrays. For exact long-line contents, set start_line=end_line (up to 128 KiB source). Use focused scene inspection for native values and short saved reads for fresh hashes. Omitted text is not inspected.",
+				"description": "Reads saved source with one-based lines and a complete SHA-256. Broad views cap at 32 KiB and omit large packed arrays. Use start_line=end_line for exact long lines up to 128 KiB.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -155,7 +158,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "inspect_scene",
-				"description": "Inspects saved Godot .tscn structure through PackedScene/SceneState without instantiation. Returns bounded hierarchy, groups, instances, serialized properties, and signals. Start with include_properties=false when locating nodes. Use inspect_editor_scene for current unsaved editor state; saved inspection requires a clean scene.",
+				"description": "Inspects saved .tscn nodes, groups, instances, properties and signals without instantiating. Locate nodes with include_properties=false. Dirty scenes require inspect_editor_scene.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -172,7 +175,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "inspect_editor_scene",
-				"description": "Reads a bounded live snapshot of the current edited scene, including unsaved changes. Defaults to selected nodes; use scene with include_properties=false to locate nodes, then subtree for focused properties. Returns allowlisted native layout/transforms/state and script/resource references, not custom getters, runtime gameplay, or a disk patch hash.",
+				"description": "Reads current unsaved native scene state, defaulting to selection. Locate nodes with scene and include_properties=false, then focus with subtree. No custom getters, gameplay evidence or disk hash.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -192,7 +195,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "inspect_project_settings",
-				"description": "Reads either a bounded structured overview of important Godot project settings or one explicit setting. Omit setting_path for the overview. Sensitive-looking setting paths are blocked.",
+				"description": "Reads one explicit non-sensitive setting or a bounded overview. Omit setting_path for the overview.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -275,7 +278,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "find_project_symbols",
-				"description": "Finds lexical class, function, signal, member, constant and named enum declarations in saved standalone .gd scripts. Results include paths, lines, columns and excerpts. Omit query to inventory a focused file; partial names are case-sensitive. Dirty scripts are omitted. Narrow path when scans truncate; no result supplies an edit hash.",
+				"description": "Finds lexical declarations in saved .gd files. Omit query to list all; partial names are case-sensitive. Dirty scripts omitted; narrow truncated scans. No edit hashes.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -292,7 +295,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "find_symbol_references",
-				"description": "Finds case-sensitive whole-identifier lexical reference candidates in saved .gd source, ignoring comments and strings. Does not resolve ownership, locals/shadowing, dynamic calls or scene connections; never assume every match refers to the selected declaration. Dirty scripts are omitted. Narrow path when scans truncate.",
+				"description": "Finds case-sensitive whole-identifier matches in saved .gd files, excluding comments, strings and dirty scripts. No semantic, dynamic or scene-connection resolution.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -352,7 +355,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 				function["parameters"]["additionalProperties"] = false
 		definitions.append({"type": "function", "function": {
 			"name": "inspect_animation",
-			"description": "Reads saved .tscn AnimationPlayer libraries and native animation data without loading scenes/scripts or playback. Omit animation_name for overview; select its exact qualified name and optional player_path to inspect tracks/keyframes. Narrow track_index/time range/max_keys. Targets describe serialized node evidence, not runtime or semantic property validity. Instanced/inherited players are not expanded; no patch hash.",
+			"description": "Reads saved native animations without loading scenes/scripts or playback. Omit animation_name for overview; use its qualified name for tracks and keys. No expansion of instanced/inherited players or patch hashes.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["scene_path"], "properties": {
 				"scene_path": {"type": "string", "maxLength": 512},
 				"player_path": {"type": "string", "maxLength": 512},
@@ -398,7 +401,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 	if include_edit_tools:
 		definitions.append({"type": "function", "function": {
 			"name": "propose_sprite_texture_change",
-			"description": "Proposes one texture assignment under review or confirmed project Auto apply. The target is a local Sprite2D in a saved closed non-inherited scene. Read base_hash; choose a project PNG/JPEG/WebP. Text-only editing/native image validation never load scene scripts.",
+			"description": "Review one local Sprite2D texture reference in a saved closed non-inherited scene. Read base_hash and choose a project PNG/JPEG/WebP. Text-only editing never loads scene scripts.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["base_hash", "scene_path", "node_path", "texture_path"], "properties": {
 				"base_hash": {"type": "string", "maxLength": 64}, "scene_path": {"type": "string", "maxLength": 512},
 				"node_path": {"type": "string", "maxLength": 512, "description": "Canonical saved path such as ./Player/Sprite."},
@@ -422,7 +425,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "propose_scene_changes",
-				"description": "Proposes one scene operation under review or confirmed project Auto apply. Open Node2D position/rotation/scale/skew uses saved local/instance-root provenance and a live baseline, preserving earlier unsaved edits with native Undo; no saving between moves. Position/scale use Vector2; rotation/skew float radians; scale 0.001-1000, other components finite within +/-1000000. Control anchors (float 0-1)/offsets need a clean scriptless/resource-free/connection-free non-Container scene. Attachment needs clean state/exact script_hash. Script preparation uses exact Trust or the project grant. instantiate_child_scene places linked native 2D assets with bounded resources/non-@tool scripts in resource-bearing levels: read parent base_hash/child_hash, optional typed local position, local or instance-root parent. Focus existing tabs internally; open levels use Undo, closed levels text insertion. Eligible initially clean scenes may save under the project grant; report save state. Other structure retains closed-tab contracts. New unsaved targets/internal prefab nodes/@tool assets need dedicated support; no raw .tscn bypass.",
+				"description": "Review or auto-apply one native scene operation. Live Node2D transforms use saved local/instance-root provenance and Undo without saving earlier work. Position/scale: Vector2; rotation/skew: radians; scale 0.001–1000; other components within ±1000000. Control anchors (0–1)/offsets require a clean script/resource/connection-free non-Container scene. Script attachment requires clean state and exact script_hash; preparation needs Trust or project grant. Linked native 2D insertion binds base_hash/child_hash and optional local position; open levels use Undo, closed levels text insertion. Other structure needs closed tabs. Only eligible clean scenes can auto-save. No raw scene bypass.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -557,7 +560,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 						"base_hash": {"type": "string", "description": "SHA-256 from read_file, or an empty string only when creating a new file."},
 						"edits": {
 							"type": "array",
-							"description": "Non-overlapping one-based line replacements. Use end_line = start_line - 1 to insert before a line. replacement is exact text; Orca preserves the following line boundary when needed.",
+							"description": "Non-overlapping one-based line replacements. Use end_line = start_line - 1 to insert before a line. For a new empty file use start_line 1, end_line 0 and an empty replacement. Orca preserves the exact replacement text and adds a following line boundary when needed.",
 							"items": {
 								"type": "object",
 								"properties": {
@@ -1178,6 +1181,7 @@ static func prepare_file_patch(change_id: String, filepath: String, base_hash: S
 		"old_hash": old_content.sha256_text(),
 		"new_hash": new_content.sha256_text(),
 		"existed": existed,
+		"no_changes": existed and old_content == new_content,
 		"edits": edits,
 		"diff": diff,
 		"validation": validation,
@@ -1518,10 +1522,12 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 			return "Error: " + child_path_error
 	var state_error: String = validator.validate_current(proposal, false)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var candidate_error: String = validator.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
+	if EditorContext.has_unsaved_file(filepath) or EditorContext.is_scene_open(filepath):
+		return "Conflict: The scene was opened or changed in the editor during validation. Prepare a fresh proposal."
 	var existed := bool(proposal.get("existed", false))
 	var write_result := _write_file_safely(filepath, str(proposal.get("new_content", "")), str(proposal.get("old_hash", "")), existed, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
@@ -1535,19 +1541,15 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 	if not final_error.is_empty():
 		var current := _read_text_file(filepath)
 		if current.get("success", false) and str(current.get("content", "")).sha256_text() == str(proposal.get("new_hash", "")):
-			var rollback_error := ""
-			if existed:
-				var rollback_result := _write_file_safely(filepath, str(proposal.get("old_content", "")), str(proposal.get("new_hash", "")), true)
-				_record_write_cleanup(proposal, rollback_result)
-				if _is_safe_write_recovery_failure(rollback_result):
-					_mark_write_recovery(proposal, rollback_result)
-					_scan_filesystem()
-					return "Recovery required: Final scene validation failed, and rollback could not restore the destination. " + str(rollback_result.get("message", ""))
-				rollback_error = _safe_write_blocking_result(rollback_result)
-				if _safe_write_committed(rollback_result):
-					proposal["exact_applied_state"] = false
-			elif DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath)) != OK:
-				rollback_error = "Could not remove the created scene."
+			var rollback_result := _write_file_safely(filepath, proposal["old_content"], proposal["new_hash"], true) if existed else _remove_file_safely(filepath, proposal["new_hash"])
+			_record_write_cleanup(proposal, rollback_result)
+			if _is_safe_write_recovery_failure(rollback_result):
+				_mark_write_recovery(proposal, rollback_result)
+				_scan_filesystem()
+				return "Recovery required: Final scene validation failed, and rollback could not restore the destination. " + str(rollback_result.get("message", ""))
+			if _safe_write_committed(rollback_result):
+				proposal["exact_applied_state"] = false
+			var rollback_error := _safe_write_blocking_result(rollback_result)
 			var rollback_validation: String = validator.validate_current(proposal, false) if rollback_error.is_empty() else rollback_error
 			if rollback_validation.is_empty():
 				_scan_filesystem()
@@ -1592,6 +1594,8 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 		var state_error: String = validator.validate_current(proposal, true)
 		if not state_error.is_empty():
 			return "Conflict: " + state_error
+	if EditorContext.has_unsaved_file(filepath) or EditorContext.is_scene_open(filepath):
+		return "Conflict: The scene was opened or changed in the editor during validation."
 	var existed := bool(proposal.get("existed", false))
 	if existed:
 		var write_result := _write_file_safely(filepath, str(proposal.get("old_content", "")), str(proposal.get("new_hash", "")), true, proposal.get("_write_authorization", Callable()))
@@ -1622,11 +1626,12 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 			_scan_filesystem()
 			return "Cleanup required: Reverted the scene change, but cleanup requires attention. " + write_warning
 	else:
-		var authorization: Callable = proposal.get("_write_authorization", Callable())
-		if authorization.is_valid() and not authorization.call(): return "Error: Scene removal authorization ended."
-		var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath))
-		if remove_error != OK or FileAccess.file_exists(filepath) or DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(filepath)):
-			return "Error: Could not remove the scene created by Orca."
+		var removal := _remove_file_safely(filepath, proposal["new_hash"], proposal.get("_write_authorization", Callable()))
+		_record_write_cleanup(proposal, removal)
+		_mark_write_recovery(proposal, removal)
+		var removal_error := _safe_write_blocking_result(removal)
+		if not removal_error.is_empty():
+			return removal_error
 	_scan_filesystem()
 	return "Reverted scene change at " + filepath
 
@@ -1637,7 +1642,7 @@ static func _apply_input_map_change(proposal: Dictionary) -> String:
 		return "Error: " + project_path_error
 	var state_error := InputMapProposal.validate_current(proposal, false)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var candidate_error := InputMapProposal.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
@@ -1695,7 +1700,7 @@ static func _revert_input_map_change(proposal: Dictionary) -> String:
 		return "Error: " + candidate_error
 	var state_error := InputMapProposal.validate_current(proposal, true)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var write_result := _write_file_safely(InputMapProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
@@ -1748,7 +1753,7 @@ static func _apply_main_scene_change(proposal: Dictionary) -> String:
 		return "Error: " + scene_path_error
 	var state_error := MainSceneProposal.validate_current(proposal, false)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var candidate_error := MainSceneProposal.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
@@ -1803,7 +1808,7 @@ static func _revert_main_scene_change(proposal: Dictionary) -> String:
 		return "Error: " + candidate_error
 	var state_error := MainSceneProposal.validate_current(proposal, true)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var write_result := _write_file_safely(MainSceneProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
@@ -1850,7 +1855,7 @@ static func _apply_project_settings_change(proposal: Dictionary) -> String:
 		return "Error: " + project_path_error
 	var state_error := ProjectSettingsProposal.validate_current(proposal, false)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var candidate_error := ProjectSettingsProposal.validate_candidate(proposal)
 	if not candidate_error.is_empty():
 		return "Error: " + candidate_error
@@ -1905,7 +1910,7 @@ static func _revert_project_settings_change(proposal: Dictionary) -> String:
 		return "Error: " + candidate_error
 	var state_error := ProjectSettingsProposal.validate_current(proposal, true)
 	if not state_error.is_empty():
-		return "Error: " + state_error
+		return _edit_conflict(proposal, state_error)
 	var write_result := _write_file_safely(ProjectSettingsProposal.PROJECT_PATH, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
 	_record_write_cleanup(proposal, write_result)
 	var write_block := _safe_write_blocking_result(write_result)
@@ -1960,7 +1965,7 @@ static func _apply_file_edit(proposal: Dictionary) -> String:
 		return "Error: The retained file patch has invalid canonical proposal fields. Review a fresh proposal before applying it."
 	filepath = canonical_path
 	if EditorContext.has_unsaved_file(filepath):
-		return "Error: The file has unsaved changes in Godot. Save or discard them before applying this patch."
+		return _edit_conflict(proposal, "The file has unsaved changes in Godot. Save or discard them before applying this patch.")
 	if typeof(proposal.get("old_content")) != TYPE_STRING or typeof(proposal.get("new_content")) != TYPE_STRING or typeof(proposal.get("old_hash")) != TYPE_STRING or typeof(proposal.get("new_hash")) != TYPE_STRING or typeof(proposal.get("existed")) != TYPE_BOOL:
 		return "Error: The retained file patch content, hashes, or existence state are invalid. Review a fresh proposal before applying it."
 	var old_content: String = proposal["old_content"]
@@ -1980,7 +1985,7 @@ static func _apply_file_edit(proposal: Dictionary) -> String:
 	var current_content := ""
 	var current_exists := FileAccess.file_exists(filepath)
 	if current_exists != proposal["existed"]:
-		return "Error: The file's existence changed after this edit was proposed."
+		return _edit_conflict(proposal, "The file's existence changed after this edit was proposed.")
 	if current_exists:
 		var current_file := FileAccess.open(filepath, FileAccess.READ)
 		if current_file == null:
@@ -1990,9 +1995,9 @@ static func _apply_file_edit(proposal: Dictionary) -> String:
 		current_content = current_file.get_as_text()
 		current_file.close()
 	if current_content.sha256_text() != old_hash:
-		return "Error: The file changed after this edit was proposed. Review a fresh diff before applying it."
+		return _edit_conflict(proposal, "The file changed after this edit was proposed. Review a fresh diff before applying it.")
 	if current_content != old_content:
-		return "Error: The retained old content does not match the current file. Review a fresh diff before applying it."
+		return _edit_conflict(proposal, "The retained old content does not match the current file. Review a fresh diff before applying it.")
 	var source_validation := DiagnosticsService.validate_source(filepath, new_content)
 	if not source_validation.get("valid", false):
 		return "Error: Pre-write validation failed. " + _format_source_validation(source_validation)
@@ -2008,11 +2013,7 @@ static func _apply_file_edit(proposal: Dictionary) -> String:
 		return write_block
 	proposal["exact_applied_state"] = true
 	var post_write_warning := _safe_write_warning(write_result)
-	if _consume_replacement_test_fault("post_write_independent_change"):
-		var independent_file := FileAccess.open(filepath, FileAccess.WRITE)
-		if independent_file != null:
-			independent_file.store_string("independent fault-injected bytes\n")
-			independent_file.close()
+	_inject_competing_save(filepath, "post_write_independent_change")
 	var final_file := {"success": false, "error": "Could not reread the replaced file."} if _consume_replacement_test_fault("post_write_reread_failure") else _read_text_file(filepath)
 	var final_error := ""
 	if not final_file.get("success", false):
@@ -2032,21 +2033,15 @@ static func _apply_file_edit(proposal: Dictionary) -> String:
 		var recovered := false
 		var recovery_file := _read_text_file(filepath)
 		if recovery_file.get("success", false) and str(recovery_file.get("content", "")).sha256_text() == new_hash:
-			var rollback_error := ""
-			if proposal["existed"]:
-				var rollback_result := _write_file_safely(filepath, old_content, new_hash, true)
-				_record_write_cleanup(proposal, rollback_result)
-				if _is_safe_write_recovery_failure(rollback_result):
-					_mark_write_recovery(proposal, rollback_result)
-					_scan_filesystem()
-					return "Recovery required: Post-write verification failed, and rollback could not restore the destination. " + str(rollback_result.get("message", ""))
-				rollback_error = _safe_write_blocking_result(rollback_result)
-				if _safe_write_committed(rollback_result):
-					proposal["exact_applied_state"] = false
-			else:
-				var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath))
-				if remove_error != OK or FileAccess.file_exists(filepath):
-					rollback_error = "Could not remove the file created by Orca."
+			var rollback_result := _write_file_safely(filepath, old_content, new_hash, true) if proposal["existed"] else _remove_file_safely(filepath, new_hash)
+			_record_write_cleanup(proposal, rollback_result)
+			if _is_safe_write_recovery_failure(rollback_result):
+				_mark_write_recovery(proposal, rollback_result)
+				_scan_filesystem()
+				return "Recovery required: Post-write verification failed, and rollback could not restore the destination. " + str(rollback_result.get("message", ""))
+			if _safe_write_committed(rollback_result):
+				proposal["exact_applied_state"] = false
+			var rollback_error := _safe_write_blocking_result(rollback_result)
 			if rollback_error.is_empty():
 				var restored := _read_text_file(filepath) if proposal["existed"] else {"success": not FileAccess.file_exists(filepath), "content": ""}
 				if restored.get("success", false) and (not proposal["existed"] or str(restored.get("content", "")).sha256_text() == old_hash):
@@ -2079,9 +2074,9 @@ static func _revert_file_edit(proposal: Dictionary) -> String:
 		return "Error: " + validation_error
 	filepath = _canonical_project_path(filepath)
 	if EditorContext.has_unsaved_file(filepath):
-		return "Error: The file has unsaved changes in Godot. Save or discard them before reverting this patch."
+		return _edit_conflict(proposal, "The file has unsaved changes in Godot. Save or discard them before reverting this patch.")
 	if not FileAccess.file_exists(filepath):
-		return "Error: The edited file no longer exists."
+		return _edit_conflict(proposal, "The edited file no longer exists.")
 
 	var current_file := FileAccess.open(filepath, FileAccess.READ)
 	if current_file == null:
@@ -2091,26 +2086,20 @@ static func _revert_file_edit(proposal: Dictionary) -> String:
 	var current_content := current_file.get_as_text()
 	current_file.close()
 	if current_content.sha256_text() != proposal.get("new_hash", ""):
-		return "Error: The file changed after Orca applied it. Revert was blocked to protect those changes."
+		return _edit_conflict(proposal, "The file changed after Orca applied it. Revert was blocked to protect those changes.")
 
-	if not proposal.get("existed", false):
-		var authorization: Callable = proposal.get("_write_authorization", Callable())
-		if authorization.is_valid() and not authorization.call(): return "Error: File removal authorization ended."
-		var remove_error := DirAccess.remove_absolute(ProjectSettings.globalize_path(filepath))
-		if remove_error != OK:
-			return "Error: Could not remove the file created by Orca."
-	else:
-		var write_result := _write_file_safely(filepath, proposal.get("old_content", ""), proposal.get("new_hash", ""), true, proposal.get("_write_authorization", Callable()))
-		_record_write_cleanup(proposal, write_result)
-		var write_block := _safe_write_blocking_result(write_result)
-		if not write_block.is_empty():
-			_mark_write_recovery(proposal, write_result)
-			return write_block
-		var write_warning := _safe_write_warning(write_result)
-		if not write_warning.is_empty():
-			proposal["cleanup_required"] = true
-			_scan_filesystem()
-			return "Cleanup required: Reverted the changes, but cleanup requires attention. " + write_warning
+	var authorization: Callable = proposal.get("_write_authorization", Callable())
+	var new_hash: String = proposal.get("new_hash", "")
+	var write_result := _write_file_safely(filepath, proposal.get("old_content", ""), new_hash, true, authorization) if proposal.get("existed", false) else _remove_file_safely(filepath, new_hash, authorization)
+	_record_write_cleanup(proposal, write_result)
+	var write_block := _safe_write_blocking_result(write_result)
+	if not write_block.is_empty():
+		_mark_write_recovery(proposal, write_result)
+		return write_block
+	var write_warning := _safe_write_warning(write_result)
+	if not write_warning.is_empty():
+		_scan_filesystem()
+		return "Cleanup required: Reverted the changes, but cleanup requires attention. " + write_warning
 	_scan_filesystem()
 	return "Reverted changes to " + filepath
 
@@ -2125,7 +2114,10 @@ static func _validate_path(filepath: String, for_writing: bool) -> String:
 	var relative_path := "" if absolute_path == project_root else absolute_path.trim_prefix(project_root + "/")
 	if _path_contains_symlink(project_root, relative_path):
 		return "Paths containing symbolic links are blocked."
-	if relative_path == "addons/orca" or relative_path.begins_with("addons/orca/") or relative_path == ".orca-update" or relative_path.begins_with(".orca-update/"):
+	for component in relative_path.to_lower().split("/", false):
+		if component.begins_with(".orca_tmp_") or component.begins_with(".orca_backup_"):
+			return "Orca staging and recovery paths are reserved."
+	if DependencyInspector._is_protected_path("res://" + relative_path):
 		return "Access to Orca's own plugin files is blocked."
 	if for_writing and relative_path.is_empty():
 		return "The project root cannot be written as a file."
@@ -2137,71 +2129,180 @@ static func _canonical_project_path(filepath: String) -> String:
 
 
 static func _read_text_file(filepath: String) -> Dictionary:
-	var file := FileAccess.open(filepath, FileAccess.READ)
-	if file == null:
+	if not _validate_path(filepath, true).is_empty():
 		return {"success": false, "error": "Could not read " + filepath}
-	var content := file.get_as_text()
-	file.close()
-	return {"success": true, "content": content}
+	var bytes = _read_disk_bytes(ProjectSettings.globalize_path(filepath), MAX_READ_FILE_BYTES)
+	if bytes == null:
+		return {"success": false, "error": "Could not read " + filepath}
+	return {"success": true, "content": bytes.get_string_from_utf8()}
 
 
 static func _write_file_safely(filepath: String, content: String, expected_hash: String, expected_exists: bool, authorization: Callable = Callable()) -> Dictionary:
+	if expected_exists and expected_hash.is_empty():
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Existing files require a reviewed hash.")
+	return _commit_disk_file(filepath, content.to_utf8_buffer(), expected_hash if expected_exists else "",
+		NativeHelper.installed_executable(), MAX_READ_FILE_BYTES, authorization, true)
+
+
+static func _remove_file_safely(filepath: String, expected_hash: String, authorization: Callable = Callable()) -> Dictionary:
+	if expected_hash.is_empty():
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Existing files require a reviewed hash.")
+	return _commit_disk_file(filepath, null, expected_hash, NativeHelper.installed_executable(),
+		MAX_READ_FILE_BYTES, authorization, true)
+
+
+static func _commit_disk_file(filepath: String, candidate, expected_hash: String, helper: String, byte_limit: int,
+		authorization: Callable = Callable(), text_hash: bool = false, create_parents: bool = true) -> Dictionary:
+	if helper.is_empty():
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Safe disk edits require the matching verified Orca native helper.")
+	var path_error := _validate_path(filepath, true)
+	if not path_error.is_empty():
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, path_error)
 	var test_write_index := 0
 	if OS.get_environment("ORCA_TEST_FAULT_INJECTION") == "1":
 		_replacement_test_write_index += 1
 		test_write_index = _replacement_test_write_index
 	var absolute_path := ProjectSettings.globalize_path(filepath)
 	var parent_path := absolute_path.get_base_dir()
-	if not DirAccess.dir_exists_absolute(parent_path):
-		var directory_error := DirAccess.make_dir_recursive_absolute(parent_path)
-		if directory_error != OK:
+	var expected_exists := not expected_hash.is_empty()
+	if not expected_exists and candidate != null and not DirAccess.dir_exists_absolute(parent_path):
+		if not create_parents or DirAccess.make_dir_recursive_absolute(parent_path) != OK:
 			return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not create the destination directory.")
 
-	var temporary_path := absolute_path + ".orca_tmp_" + str(Time.get_ticks_usec())
-	var temporary_file := FileAccess.open(temporary_path, FileAccess.WRITE)
-	if temporary_file == null:
-		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not create a temporary file.")
-	temporary_file.store_string(content)
-	temporary_file.close()
+	var token := Crypto.new().generate_random_bytes(16).hex_encode()
+	var temporary_path := ""
+	var candidate_hash := ""
+	if candidate != null:
+		temporary_path = parent_path.path_join(".orca_tmp_" + token)
+		var temporary_file := FileAccess.open(temporary_path, FileAccess.WRITE)
+		if temporary_file == null:
+			return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not create a temporary file.")
+		temporary_file.store_buffer(candidate)
+		temporary_file.flush()
+		temporary_file.close()
+		candidate_hash = _disk_bytes_hash(candidate)
+		if _disk_file_hash(temporary_path, byte_limit) != candidate_hash or _consume_replacement_test_fault("temporary_verification_failure"):
+			return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Temporary file verification failed." + _cleanup_temporary_file(temporary_path))
 
-	var verify_file := FileAccess.open(temporary_path, FileAccess.READ)
-	if verify_file == null or verify_file.get_as_text().sha256_text() != content.sha256_text() or _consume_replacement_test_fault("temporary_verification_failure"):
-		if verify_file != null:
-			verify_file.close()
-		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Temporary file verification failed." + _cleanup_temporary_file(temporary_path))
-	verify_file.close()
-	var current_exists := FileAccess.file_exists(absolute_path)
-	if current_exists != expected_exists:
-		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "The destination changed while the replacement was being prepared." + _cleanup_temporary_file(temporary_path))
-	if current_exists:
-		var current_file := FileAccess.open(absolute_path, FileAccess.READ)
-		if current_file == null or current_file.get_length() > MAX_READ_FILE_BYTES or current_file.get_as_text().sha256_text() != expected_hash:
-			if current_file != null:
-				current_file.close()
-			return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "The destination changed while the replacement was being prepared." + _cleanup_temporary_file(temporary_path))
-		current_file.close()
+	var original_hash := ""
+	var conflict := "The destination changed while the replacement was being prepared."
+	if expected_exists:
+		var current = _read_disk_bytes(absolute_path, byte_limit)
+		if current != null:
+			original_hash = _disk_bytes_hash(current)
+		var compared: String = current.get_string_from_utf8().sha256_text() if text_hash and current != null else original_hash
+		if compared != expected_hash:
+			return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + _cleanup_temporary_file(temporary_path))
+	elif FileAccess.file_exists(absolute_path) or DirAccess.dir_exists_absolute(absolute_path):
+		return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + _cleanup_temporary_file(temporary_path))
 
 	if authorization.is_valid() and authorization.call() != true:
-		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Automatic edit authorization was revoked before replacement." + _cleanup_temporary_file(temporary_path))
-	var backup_path := absolute_path + ".orca_backup_" + str(Time.get_ticks_usec())
-	var target_exists := FileAccess.file_exists(absolute_path)
-	if target_exists:
-		var backup_error := DirAccess.rename_absolute(absolute_path, backup_path)
-		if backup_error != OK:
-			return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not prepare the existing file for replacement." + _cleanup_temporary_file(temporary_path))
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Edit authorization ended before replacement." + _cleanup_temporary_file(temporary_path))
+	if not _validate_path(filepath, true).is_empty():
+		return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + _cleanup_temporary_file(temporary_path))
 
-	var replace_error := ERR_CANT_CREATE if _consume_replacement_test_fault("replacement_failure") or _consume_replacement_test_fault("replacement_failure_on_write_" + str(test_write_index)) else DirAccess.rename_absolute(temporary_path, absolute_path)
-	if replace_error != OK:
-		if target_exists:
-			var restore_error := ERR_CANT_CREATE if _consume_replacement_test_fault("restore_failure") else DirAccess.rename_absolute(backup_path, absolute_path)
-			if restore_error != OK:
-				return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "Replacement failed and the original could not be restored. Recovery copy: " + backup_path + _cleanup_temporary_file(temporary_path))
-		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not replace the destination file." + _cleanup_temporary_file(temporary_path))
-	if target_exists:
+	var backup_path := ""
+	if expected_exists:
+		# Verify the actual entry taken off the destination, not the entry
+		# seen before rename. These can differ when another editor saves.
+		_inject_competing_save(absolute_path, "competing_save_before_capture")
+		backup_path = parent_path.path_join(".orca_backup_" + token)
+		var capture := _native_disk_step(helper, "--capture-project-file-v1", absolute_path, token)
+		if capture in [DiskFileStepResult.FAILED, DiskFileStepResult.OCCUPIED]:
+			return _safe_write_result(SafeWriteOutcome.CONFLICT, "Could not take the existing file for replacement." + _cleanup_temporary_file(temporary_path))
+		if capture != DiskFileStepResult.COMPLETED:
+			return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "Could not confirm that the original file was captured." + _retained_recovery_copy(backup_path) + _cleanup_temporary_file(temporary_path))
+		var captured_hash := _disk_file_hash(backup_path, byte_limit)
+		if captured_hash != original_hash:
+			var cleanup := _cleanup_temporary_file(temporary_path)
+			if _restore_captured_file(helper, absolute_path, token, captured_hash, byte_limit):
+				return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + " The competing save was restored." + cleanup)
+			return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE,
+				"The destination changed and restoration could not be confirmed." + _retained_recovery_copy(backup_path) + cleanup)
+
+	# Capture through publication is one synchronous authorized step. In
+	# particular, legacy Auto apply's guard requires the original pathname.
+	_inject_competing_save(absolute_path, "competing_save_before_publish")
+	var publication: int = DiskFileStepResult.COMPLETED
+	if candidate != null:
+		if _consume_replacement_test_fault("replacement_failure") or _consume_replacement_test_fault("replacement_failure_on_write_" + str(test_write_index)):
+			publication = DiskFileStepResult.FAILED
+		else:
+			publication = _native_disk_step(helper, "--publish-project-file-v1", absolute_path, token)
+	elif FileAccess.file_exists(absolute_path) or DirAccess.dir_exists_absolute(absolute_path):
+		publication = DiskFileStepResult.OCCUPIED
+
+	if publication == DiskFileStepResult.OCCUPIED:
+		var cleanup := _cleanup_temporary_file(temporary_path)
+		if not expected_exists:
+			return _safe_write_result(SafeWriteOutcome.CONFLICT, "A new entry occupies the destination." + cleanup)
+		return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "A competing save occupies the destination and was preserved." + _retained_recovery_copy(backup_path) + cleanup)
+	if publication == DiskFileStepResult.FAILED:
+		var cleanup := _cleanup_temporary_file(temporary_path)
+		if expected_exists and not _restore_captured_file(helper, absolute_path, token, original_hash, byte_limit):
+			return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "Replacement failed and the original could not be restored." + _retained_recovery_copy(backup_path) + cleanup)
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not replace the destination file." + cleanup)
+	if publication != DiskFileStepResult.COMPLETED or (candidate != null and _disk_file_hash(absolute_path, byte_limit) != candidate_hash):
+		var retained := _retained_recovery_copy(backup_path)
+		if FileAccess.file_exists(temporary_path):
+			retained += " Retained temporary copy: " + temporary_path
+		return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "File publication could not be confirmed." + retained)
+	if expected_exists:
+		# On POSIX, an outside writer that held the displaced file open can
+		# still finish its save to the captured file while publication runs.
+		if _disk_file_hash(backup_path, byte_limit) != original_hash:
+			return _safe_write_result(SafeWriteOutcome.COMMITTED_CLEANUP_WARNING, "The captured file could not be reverified for cleanup." + _retained_recovery_copy(backup_path))
 		var cleanup_error := ERR_CANT_CREATE if _consume_replacement_test_fault("backup_cleanup_failure") else DirAccess.remove_absolute(backup_path)
 		if cleanup_error != OK:
 			return _safe_write_result(SafeWriteOutcome.COMMITTED_CLEANUP_WARNING, "Replacement succeeded, but the private backup could not be removed. Recovery copy: " + backup_path)
 	return _safe_write_result(SafeWriteOutcome.COMMITTED_SUCCESS)
+
+
+static func _native_disk_step(helper: String, operation: String, path: String, token: String) -> int:
+	return OS.execute(helper, [operation, path.to_utf8_buffer().hex_encode(), token])
+
+
+static func _restore_captured_file(helper: String, path: String, token: String, captured_hash: String, byte_limit: int) -> bool:
+	if captured_hash.is_empty() or _consume_replacement_test_fault("restore_failure"):
+		return false
+	_inject_competing_save(path, "competing_save_before_restore")
+	return _native_disk_step(helper, "--restore-project-file-v1", path, token) == DiskFileStepResult.COMPLETED and _disk_file_hash(path, byte_limit) == captured_hash
+
+
+static func _retained_recovery_copy(path: String) -> String:
+	if not path.is_empty():
+		var parent := DirAccess.open(path.get_base_dir())
+		var name := path.get_file()
+		if parent != null and (parent.is_link(name) or parent.file_exists(name) or parent.dir_exists(name)):
+			return " Recovery copy: " + path
+	return ""
+
+
+static func _read_disk_bytes(path: String, byte_limit: int):
+	var parent := DirAccess.open(path.get_base_dir())
+	if parent == null or parent.is_link(path.get_file()) or not parent.file_exists(path.get_file()):
+		return null
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		return null
+	var size := file.get_length()
+	if size > byte_limit:
+		return null
+	var bytes := file.get_buffer(size)
+	return bytes if bytes.size() == size and file.get_length() == size else null
+
+
+static func _disk_file_hash(path: String, byte_limit: int) -> String:
+	var bytes = _read_disk_bytes(path, byte_limit)
+	return "" if bytes == null else _disk_bytes_hash(bytes)
+
+
+static func _disk_bytes_hash(bytes: PackedByteArray) -> String:
+	var hasher := HashingContext.new()
+	hasher.start(HashingContext.HASH_SHA256)
+	if not bytes.is_empty():
+		hasher.update(bytes)
+	return hasher.finish().hex_encode()
 
 
 static func _safe_write_result(outcome: SafeWriteOutcome, message: String = "") -> Dictionary:
@@ -2227,7 +2328,14 @@ static func _is_safe_write_recovery_failure(result: Dictionary) -> bool:
 	return int(result.get("outcome", -1)) == SafeWriteOutcome.RECOVERY_FAILURE
 
 
+static func _edit_conflict(proposal: Dictionary, reason: String) -> String:
+	proposal["_write_conflict"] = true
+	return "Error: " + reason
+
+
 static func _mark_write_recovery(proposal: Dictionary, result: Dictionary) -> void:
+	if result.get("outcome") == SafeWriteOutcome.CONFLICT:
+		proposal["_write_conflict"] = true
 	if not _is_safe_write_recovery_failure(result):
 		return
 	proposal["recovery_required"] = true
@@ -2260,9 +2368,20 @@ static func _append_recorded_cleanup(result: String, proposal: Dictionary) -> St
 
 
 static func _cleanup_temporary_file(path: String) -> String:
+	if path.is_empty():
+		return ""
 	if _consume_replacement_test_fault("temporary_cleanup_failure") or DirAccess.remove_absolute(path) != OK:
 		return " Temporary cleanup required. Retained temporary copy: " + path
 	return ""
+
+
+static func _inject_competing_save(path: String, fault: String) -> void:
+	if not _consume_replacement_test_fault(fault):
+		return
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file != null:
+		file.store_string("independent fault-injected bytes\n")
+		file.close()
 
 
 static func _set_replacement_test_faults(faults: Dictionary) -> void:

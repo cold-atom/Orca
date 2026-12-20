@@ -22,6 +22,10 @@ Automatic cards show compact outcomes, **Details** and **Undo/Revert**. The head
 edit icon revokes automation. Source validation, stale-state checks and checkpoints
 remain active. Existing tool eligibility still applies.
 
+Starting in 1.13.0, Apply and Revert for regular files on disk require the
+matching verified Orca native helper. If an outside save arrives during
+replacement, Orca preserves it and reports any recovery copy that needs attention.
+
 Project Auto apply can save eligible editor scenes that were clean before Orca's
 action and use those saved results for startup testing. Earlier unsaved user work
 stays unsaved and intact. Unproven native resource/serialization cases show Save
@@ -41,8 +45,10 @@ Work-mode review.
 In Work mode, ask Orca to copy a file into an existing folder, for example:
 “Bring `/home/me/Downloads/test.jpg` into `res://assets/images/`.”
 Check the two paths on the card and select **Import**. With a folder as the
-destination, **Choose files…** lets you select up to four assets, and a review
-shows where each will go. A specific destination filename supports one source.
+destination, **Choose files…** lets you select up to four assets. Check the
+exact filenames and select **Import** even if you picked just one file.
+When the card already shows a specific destination filename, **Choose & Import…**
+copies the one file you select.
 Confirmation is required even with Auto apply. Each batch item reports its own
 result so a failed item does not hide earlier successes.
 
@@ -63,14 +69,15 @@ to a specific existing Sprite2D, or name a supported image already imported in
 the project. After import, review the node and image and choose **Apply**. The
 scene stays open; Godot Undo restores the previous texture and preserves earlier
 edits. Save the scene in Godot when ready. The target must be local and scriptless;
-PNG, JPEG and WebP use a regular Godot texture import. This applies to texture
+PNG, JPEG and WebP up to 10 MiB use a regular Godot texture import. This applies to texture
 assignment on existing nodes; closed scenes keep their file review workflow.
 
 ## Save a text note outside the project
 
 In Work, ask “Write a handover note and save it to `~/Desktop/.handover`.”
-The card shows the complete text and resolved path. If you omit the path, choose
-**Save As…** and select an existing folder. Review the result and choose **Save**,
+Quote the full path if it contains spaces or is followed by other instructions.
+The card shows the complete text and resolved path. With **Save As…**, choose
+a new filename in an existing folder. Review the result and choose **Save**,
 including when Auto apply is on. Orca can create one new `.txt`, `.md`, or
 extensionless UTF-8 file of up to 32 KiB and leaves existing files intact. This
 workflow requires the matching verified native helper.
@@ -125,8 +132,8 @@ Reviewed child creation supports a small native set of 2D/3D physics, camera, sp
 and UI nodes. Root creation retains Node, Node2D, Node3D and Control. Existing
 scene-state, dependency/trust and closed-tab restrictions still apply.
 
-Ask Orca to assign an existing PNG, JPEG or WebP image to a local Sprite2D in a saved
-closed scene. Details show the target, previous/new image and dimensions. Original
+Ask Orca to assign an existing PNG, JPEG or WebP image up to 10 MiB to a local
+Sprite2D in a saved closed scene. Details show the target, previous/new image and dimensions. Original
 Apply or project Auto apply authorizes the change. It validates a native image and edits one
 saved texture reference without loading scene scripts or unrelated resources.
 Revert checks the exact applied scene and image identity before restoring source.

@@ -172,6 +172,7 @@ func request(scenario: String, messages: Array, tools: Array, cancel: String = "
 		visible["text"] += text
 		if cancel == "text": client.cancel_request())
 	var config := profile(scenario)
+	config["_orca_chat_turn"] = scenario
 	if scenario == "image": config["image_input_override"] = {"binding": Capability.binding(config), "enabled": true}
 	var original := messages.duplicate(true)
 	client.send_chat_completion(messages, tools, config, {Client.LIFECYCLE_REQUEST_ID_OPTION: id})

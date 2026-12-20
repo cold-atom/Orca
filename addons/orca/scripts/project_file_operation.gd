@@ -3,7 +3,9 @@ extends RefCounted
 
 const Paths = preload("res://addons/orca/scripts/tools.gd")
 const Diagnostics = preload("res://addons/orca/scripts/diagnostics_service.gd")
+const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const References = preload("res://addons/orca/scripts/project_file_references.gd")
+const SpriteTransaction = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
 const NAME := "propose_file_operation"
 const OPERATIONS := ["create_folder", "move", "rename", "duplicate", "delete"]
 const IMPORTED := ["png", "jpg", "jpeg", "webp", "wav", "ogg", "mp3", "ttf", "otf", "svg"]
@@ -34,6 +36,7 @@ var _deadline: int
 var _project := ProjectSettings.globalize_path("res://")
 var _reviewed_references := {}
 var _recovery_id := ""
+var revert_conflict := false
 
 
 static func definition() -> Dictionary:
@@ -147,10 +150,20 @@ func _collect(path: String) -> String:
 	if ext in ["tscn", "tres"]:
 		var text: String = bytes.get_string_from_utf8()
 		if text.to_utf8_buffer() != bytes or not text.begins_with("[gd_scene " if ext == "tscn" else "[gd_resource "): return "Invalid resource header: " + path
-		uid = _uid(text.get_slice("\n", 0))
-		if _operation == "duplicate" and not uid.is_empty():
-			var header := text.get_slice("\n", 0)
-			candidate = (header.replace(uid, _fresh_uid()) + text.substr(header.length())).to_utf8_buffer()
+		var header := text.get_slice("\n", 0)
+		var terminator := header.rstrip(" \t\r").length() - 1
+		if header.length() > 16384 or header[terminator] != "]": return "Invalid or oversized resource header: " + path
+		var identity := References.serialized_field(header, "uid")
+		if not identity.is_empty():
+			if not identity.get("valid", false) or not References.valid_uid(identity["value"]):
+				return "Ambiguous resource UID: " + path
+			uid = identity["value"]
+		if _operation == "duplicate":
+			var fresh := _fresh_uid()
+			if fresh == uid: return "Could not mint a distinct resource UID: " + path
+			var start: int = identity.get("start", terminator)
+			var replacement := ' uid="%s"' % fresh if uid.is_empty() else fresh
+			candidate = (text.left(start) + replacement + text.substr(start + uid.length())).to_utf8_buffer()
 	if ext == "gd":
 		if bytes.size() > References.MAX_TEXT: return "Script exceeds the 2 MiB limit."
 		var script_text: String = bytes.get_string_from_utf8()
@@ -172,8 +185,11 @@ func _collect(path: String) -> String:
 		_remaining -= data.size()
 		var content: String = data.get_string_from_utf8()
 		uid = content.strip_edges() if suffix == ".uid" else _uid(content)
-		if uid.is_empty() or content.to_utf8_buffer() != data: return "Cannot preserve sidecar identity: " + side
-		if _operation == "duplicate": content = content.replace(uid, _fresh_uid())
+		if not References.valid_uid(uid) or content.to_utf8_buffer() != data: return "Cannot preserve sidecar identity: " + side
+		if _operation == "duplicate":
+			var fresh := _fresh_uid()
+			if fresh == uid: return "Could not mint a distinct resource UID: " + path
+			content = content.replace(uid, fresh)
 		if suffix == ".import":
 			_import_count += 1
 			if _import_count > 4: return "Organize at most four imported assets at once."
@@ -184,7 +200,7 @@ func _collect(path: String) -> String:
 			if importer not in ["texture", "wav", "oggvorbisstr", "mp3", "font_data_dynamic"] or content.count(marker) != 1 or not content.contains(_cache_prefix(path)) or content.contains("import_script/"):
 				return "Unsupported or stale import metadata: " + side
 			if not target.is_empty():
-				# Preserve the usable remap until the scan generates the new artifact.
+				# This is a permitted Godot rewrite, not the committed disk state.
 				var imported := content.replace(marker, 'source_file="' + target + '"').replace(_cache_prefix(path), _cache_prefix(target))
 				_reimport_hashes[target + suffix] = imported.sha256_text()
 		_record(side, "" if target.is_empty() else target + suffix, data, content.to_utf8_buffer())
@@ -192,7 +208,9 @@ func _collect(path: String) -> String:
 		var number := ResourceUID.text_to_id(uid)
 		if number == ResourceUID.INVALID_ID or _uids.has(uid) or (ResourceUID.has_id(number) and ResourceUID.get_id_path(number) != path): return "Ambiguous resource UID: " + path
 		_uids[uid] = path
-		if _operation == "duplicate": _review.append(uid + " → " + _identity(target, _after))
+	if _operation == "duplicate":
+		var new_uid := _identity(target, _after)
+		if not new_uid.is_empty(): _review.append((uid + " → " if not uid.is_empty() else "New UID: ") + new_uid)
 	return ""
 
 
@@ -218,10 +236,8 @@ static func _identity(path: String, state: Dictionary) -> String:
 
 
 static func _uid(text: String) -> String:
-	var pattern := RegEx.new()
-	pattern.compile('\\buid="(uid://[a-z0-9]+)"')
-	var found := pattern.search(text)
-	return found.get_string(1) if found != null else ""
+	var field := References.serialized_field(text, "uid")
+	return field["value"] if field.get("valid", false) else ""
 
 
 static func _fresh_uid() -> String:
@@ -238,21 +254,13 @@ func _record(path: String, target: String, original, candidate) -> void:
 
 
 static func _read(path: String, limit: int):
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null: return null
-	var size := file.get_length()
-	if size > limit: return null
-	var bytes := file.get_buffer(size)
-	return bytes if bytes.size() == size and file.get_length() == size else null
+	return Paths._read_disk_bytes(ProjectSettings.globalize_path(path), limit)
 
 
 static func _digest(value) -> String:
 	if value == null: return ""
 	if value is String: return FOLDER
-	var hash := HashingContext.new()
-	hash.start(HashingContext.HASH_SHA256)
-	if not value.is_empty(): hash.update(value)
-	return hash.finish().hex_encode()
+	return Paths._disk_bytes_hash(value)
 
 
 static func _hashes(state: Dictionary) -> Dictionary:
@@ -275,15 +283,18 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 	if fs.is_scanning() or fs.is_importing(): return "Wait for the editor filesystem to settle."
 	var editor := EditorInterface.get_script_editor()
 	if not editor.get_unsaved_files().is_empty() or not EditorInterface.get_unsaved_scenes().is_empty(): return "Save unsaved scripts and scenes before organizing project files."
-	var open := Array(EditorInterface.get_open_scenes())
+	var open := EditorInterface.get_open_scenes()
 	for script in editor.get_open_scripts(): open.append(script.resource_path)
+	var undo_textures := SpriteTransaction.retained_texture_paths()
 	var total := 0
 	var output := 0
 	for path: String in current:
 		if current[path] is PackedByteArray: total += current[path].size()
 		if desired[path] is PackedByteArray: output += desired[path].size()
 		if maxi(total, output) > MAX_BYTES or current.size() > MAX_ITEMS or Time.get_ticks_msec() >= _deadline: return "Project file operation exceeded its byte, item or time bound."
-		if path in open: return "Close the open resource first: " + path
+		if EditorContext.contains_editor_file(path, open): return "Close the open resource first: " + path
+		if current[path] != desired[path] and EditorContext.contains_editor_file(path, undo_textures):
+			return "Texture is still retained by an editor scene or Undo history: " + path
 		if ResourceLoader.has_cached(path):
 			# The graphical editor caches scripts for documentation even when
 			# no tab is open. Only a byte-identical, closed GDScript may follow.
@@ -320,7 +331,7 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 	return ""
 
 
-func apply(authorized: Callable) -> String:
+func apply(authorized: Callable, helper: String = "") -> String:
 	if not _prepared or not authorized.is_valid() or not authorized.call(): return "Error: File review is no longer active."
 	_prepared = false
 	_deadline = Time.get_ticks_msec() + MAX_MS
@@ -331,16 +342,19 @@ func apply(authorized: Callable) -> String:
 		error = references.scan(_mapping, _uids, _deadline)
 		if not error.is_empty(): return "Conflict: " + error
 		if references.replacements != _reviewed_references: return "Conflict: The reviewed dependency edits changed."
+	if helper.is_empty() and _needs_file_helper(_before, _after):
+		return "Error: This file operation requires the matching verified Orca native helper."
 	_original_hashes = _hashes(_before)
 	if not _save_originals(): return "Error: Could not verify the recovery copy. No project files changed."
-	var result := _commit(_before, _after, authorized)
-	if result.is_empty():
+	var result := _commit(_before, _after, authorized, helper)
+	if result.is_empty() or result.begins_with("Cleanup required:"):
+		var cleanup := result
 		_applied_hashes = _hashes(_after)
-		_applied_hashes.merge(_reimport_hashes, true)
 		result = "Applied %s: %s%s." % [_operation, _source, " → " + _destination if not _destination.is_empty() else ""]
 		if not _reviewed_references.is_empty(): result += " Updated references in %d saved files." % _reviewed_references.size()
 		if _operation != "create_folder": result += " Dynamic paths are not verified."
 		if not _reimport_hashes.is_empty(): result += " Godot import requested; wait for it to finish."
+		if not cleanup.is_empty(): result = "Cleanup required: " + result + " " + cleanup.trim_prefix("Cleanup required: ")
 	_before.clear()
 	_after.clear()
 	_reviewed_references.clear()
@@ -355,14 +369,27 @@ func evidence() -> Dictionary:
 	return paths
 
 
+func expected_reimports() -> Dictionary:
+	return _reimport_hashes.duplicate()
+
+
 func recovery_location() -> String:
 	if _backup.is_empty() or not _valid_backup_path(_backup) or not DirAccess.dir_exists_absolute(_backup): return ""
 	return "Orca/file-recovery/" + _recovery_id
 
 
-func revert(authorized: Callable) -> String:
+func revert(authorized: Callable, helper: String = "") -> String:
+	revert_conflict = false
 	if not authorized.is_valid() or not authorized.call() or _applied_hashes.is_empty(): return "Error: No live file recovery is available."
 	_deadline = Time.get_ticks_msec() + MAX_MS
+	if EditorInterface.get_resource_filesystem().is_scanning() or EditorInterface.get_resource_filesystem().is_importing():
+		return "Error: Wait for the editor filesystem to settle."
+	# An ignored or skipped import can leave exactly what Apply wrote. Once
+	# Godot's exact expected rewrite is observed, bind it for subsequent attempts.
+	for sidecar: String in _reimport_hashes.keys():
+		if _matches(sidecar, _reimport_hashes[sidecar]):
+			_applied_hashes[sidecar] = _reimport_hashes[sidecar]
+			_reimport_hashes.erase(sidecar)
 	var current := {}
 	var original := {}
 	var budget := MAX_BYTES * 2
@@ -380,11 +407,11 @@ func revert(authorized: Callable) -> String:
 			var source := _backup_path(path) if restoring else path
 			if restoring and not _valid_backup_path(source): return "Error: Invalid recovery location."
 			var bytes = _read(source, budget)
-			if bytes == null or _digest(bytes) != expected: return "Error: File or recovery data changed: " + path
+			if bytes == null or _digest(bytes) != expected: return _block_revert("File or recovery data changed: " + path)
 			budget -= bytes.size()
 			state[path] = bytes
 	var error := _check(current, original)
-	if not error.is_empty(): return "Error: " + error
+	if not error.is_empty(): return _block_revert(error)
 	# Do not undo a move or remove a duplicate beneath a new dependent.
 	if not _destination.is_empty():
 		var inverse := {}
@@ -397,13 +424,20 @@ func revert(authorized: Callable) -> String:
 			if not uid.is_empty(): ids[uid] = target
 		var references := References.new()
 		error = references.scan(inverse, ids, _deadline)
-		if not error.is_empty(): return "Error: " + error
+		if not error.is_empty(): return _block_revert(error)
 		for path in references.replacements:
-			if original.get(inverse.get(path, path)) != references.replacements[path]: return "Error: A new dependency prevents Revert: " + path
-	var result := _commit(current, original, authorized)
-	if not result.is_empty(): return result
+			if original.get(inverse.get(path, path)) != references.replacements[path]: return _block_revert("A new dependency prevents Revert: " + path)
+	if helper.is_empty() and _needs_file_helper(current, original):
+		return "Error: Revert requires the matching verified Orca native helper."
+	var result := _commit(current, original, authorized, helper)
+	if not result.is_empty() and not result.begins_with("Cleanup required:"): return result
 	_applied_hashes.clear()
-	return "Reverted %s: %s" % [_operation, _source]
+	return "Reverted %s: %s" % [_operation, _source] if result.is_empty() else result + " Reverted %s: %s" % [_operation, _source]
+
+
+func _block_revert(reason: String) -> String:
+	revert_conflict = true
+	return "Error: " + reason
 
 
 func _backup_path(path: String) -> String:
@@ -439,7 +473,14 @@ static func _store(path: String, bytes: PackedByteArray) -> bool:
 	return _read(path, bytes.size()) == bytes
 
 
-func _commit(current: Dictionary, desired: Dictionary, authorized: Callable) -> String:
+static func _needs_file_helper(current: Dictionary, desired: Dictionary) -> bool:
+	for path in current:
+		if current[path] != desired[path] and (current[path] is PackedByteArray or desired[path] is PackedByteArray):
+			return true
+	return false
+
+
+func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, helper: String) -> String:
 	# Publish parents and candidates before removing sources. Recheck every path
 	# at the write boundary; undo only steps whose exact outputs still match.
 	var create := []
@@ -457,28 +498,44 @@ func _commit(current: Dictionary, desired: Dictionary, authorized: Callable) -> 
 	folders.reverse()
 	var completed := []
 	var failure := ""
+	var failed_step := {}
+	var details := PackedStringArray()
 	for path in create + write + remove + folders:
-		if Time.get_ticks_msec() >= _deadline or not authorized.call() or not _replace(path, current[path], desired[path]):
+		if Time.get_ticks_msec() >= _deadline or not authorized.call():
 			failure = path
 			break
+		var step := _replace(path, current[path], desired[path], helper)
+		if not Paths._safe_write_committed(step):
+			failure = path
+			failed_step = step
+			details.append(step["message"])
+			break
 		completed.append(path)
+		var warning := Paths._safe_write_warning(step)
+		if not warning.is_empty(): details.append(warning)
 	if failure.is_empty():
 		for path in desired:
 			if not _matches(path, _digest(desired[path])):
 				failure = path
 				break
-	var restored := true
+	var restored := not Paths._is_safe_write_recovery_failure(failed_step)
+	var conflict: bool = failed_step.get("outcome") == Paths.SafeWriteOutcome.CONFLICT
 	if not failure.is_empty():
 		completed.reverse()
 		for path in completed:
-			if not _replace(path, desired[path], current[path]): restored = false
+			var rollback := _replace(path, desired[path], current[path], helper)
+			if not Paths._safe_write_committed(rollback): restored = false
+			if not rollback["message"].is_empty(): details.append(rollback["message"])
 		for path in current:
+			if path == failure and conflict: continue
 			if not _matches(path, _digest(current[path])): restored = false
 	if failure.is_empty(): _sync_editor_paths(current, desired)
 	EditorInterface.get_resource_filesystem().scan()
-	if not restored: return "Recovery required: Check the project files before continuing."
-	if not failure.is_empty(): return "Error: Operation stopped and rolled back at " + failure
-	return ""
+	var extra := " " + " ".join(details) if not details.is_empty() else ""
+	if not restored: return "Recovery required: Check the project files before continuing." + extra
+	if conflict: return "Conflict: " + failure + ". Any completed Orca writes were rolled back." + extra
+	if not failure.is_empty(): return "Error: Operation stopped and rolled back at " + failure + "." + extra
+	return "" if details.is_empty() else "Cleanup required:" + extra
 
 
 func _sync_editor_paths(current: Dictionary, desired: Dictionary) -> void:
@@ -503,13 +560,15 @@ func _sync_editor_paths(current: Dictionary, desired: Dictionary) -> void:
 				ResourceUID.set_id(number, path)
 
 
-static func _replace(path: String, original, candidate) -> bool:
+static func _replace(path: String, original, candidate, helper: String) -> Dictionary:
 	var expected := _digest(original)
-	if not _matches(path, expected): return false
-	if candidate == null: return DirAccess.remove_absolute(path) == OK
-	if candidate is String: return DirAccess.make_dir_absolute(path) == OK
-	var temporary := path.get_base_dir().path_join(".orca_tmp_" + Crypto.new().generate_random_bytes(16).hex_encode())
-	if not _store(temporary, candidate) or not _matches(path, expected) or DirAccess.rename_absolute(temporary, path) != OK:
-		if FileAccess.file_exists(temporary): DirAccess.remove_absolute(temporary)
-		return false
-	return true
+	if not _safe(path):
+		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The project path is now unsafe.")
+	if candidate is PackedByteArray or original is PackedByteArray:
+		return Paths._commit_disk_file(path, candidate, expected, helper, MAX_BYTES)
+	if not _matches(path, expected):
+		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The directory state changed.")
+	var error := DirAccess.remove_absolute(path) if candidate == null else DirAccess.make_dir_absolute(path)
+	if error != OK:
+		return Paths._safe_write_result(Paths.SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not change the directory.")
+	return Paths._safe_write_result(Paths.SafeWriteOutcome.COMMITTED_SUCCESS)

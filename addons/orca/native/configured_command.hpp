@@ -233,25 +233,37 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     for (const auto &arg : argv) arguments.push_back(const_cast<char *>(arg.c_str()));
     arguments.push_back(nullptr);
     int stream[2];
+    int launch[2];
     if (client_stopped()) { out.send("stopped"); return; }
     if (pipe(stream)) { out.send("failed"); return; }
-    if (fcntl(stream[0], F_SETFL, O_NONBLOCK)) {
+    if (pipe(launch)) {
         close(stream[0]); close(stream[1]); out.send("failed"); return;
+    }
+    if (fcntl(stream[0], F_SETFL, O_NONBLOCK) || fcntl(launch[1], F_SETFD, FD_CLOEXEC)) {
+        close(stream[0]); close(stream[1]); close(launch[0]); close(launch[1]);
+        out.send("failed"); return;
     }
     const auto child = fork();
     if (!child) {
+        close(launch[0]);
+        const auto launch_failed = [&] {
+            const char marker = 1;
+            while (write(launch[1], &marker, 1) < 0 && errno == EINTR) {}
+            _exit(126);
+        };
         const int null_input = open("/dev/null", O_RDONLY);
         if (setpgid(0, 0) || fchdir(work.parent) || null_input < 0 ||
             dup2(null_input, STDIN_FILENO) < 0 || dup2(stream[1], STDOUT_FILENO) < 0 ||
-            dup2(stream[1], STDERR_FILENO) < 0) _exit(126);
+            dup2(stream[1], STDERR_FILENO) < 0) launch_failed();
         close(null_input);
         close(stream[0]);
         close(stream[1]);
         execv(arguments[0], arguments.data());
-        _exit(127);
+        launch_failed();
     }
     close(stream[1]);
-    if (child < 0) { close(stream[0]); out.send("failed"); return; }
+    close(launch[1]);
+    if (child < 0) { close(stream[0]); close(launch[0]); out.send("failed"); return; }
     setpgid(child, child); // The child repeats this before it can execute.
     const auto drain = [&] {
         char buffer[8192];
@@ -290,8 +302,18 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     } while (std::chrono::steady_clock::now() < settle_deadline);
     drain();
     close(stream[0]);
+    // A successful exec closes the writer. After reaping the leader the pipe
+    // contains either the launch-failure marker or EOF, even if it forked later.
+    ssize_t launch_status = 0;
+    if (reaped == child) {
+        char marker;
+        do { launch_status = read(launch[0], &marker, 1); } while (launch_status < 0 && errno == EINTR);
+    }
+    close(launch[0]);
     if (reaped != child) out.send("unconfirmed");
     else if (std::string(state) != "exited") out.send(state);
+    else if (launch_status > 0) out.send("failed");
+    else if (launch_status < 0) out.send("unconfirmed");
     else if (WIFEXITED(status)) out.send("exited", WEXITSTATUS(status));
     else out.send("signalled");
 }

@@ -7,6 +7,7 @@ const Localization = preload("res://addons/orca/scripts/localization.gd")
 const Metrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Preview = preload("res://addons/orca/scripts/blender_preview_view.gd")
+const Tools = preload("res://addons/orca/scripts/tools.gd")
 var failures: Array[String] = []
 
 class Peer extends "res://addons/orca/scripts/mcp_stdio_client.gd":
@@ -30,6 +31,76 @@ class FixtureService extends "res://addons/orca/scripts/blender_workspace_servic
 
 func _ready() -> void:
 	call_deferred("_run")
+
+func _exercise_competing_imports(service, artifact_id: String) -> void:
+	var directory := "res://handoff_faults"
+	DirAccess.make_dir_absolute(directory)
+	FileAccess.open(directory + "/.gdignore", FileAccess.WRITE).close()
+	var destination := directory + "/reviewed.glb"
+	var args := {"operation": "import", "artifact_id": artifact_id, "destination": destination}
+	var original := "original GLB bytes"
+	var competing := "independent fault-injected bytes\n"
+	OS.set_environment("ORCA_TEST_FAULT_INJECTION", "1")
+	for test_case in [
+		{"existing": false, "faults": {"competing_save_before_publish": 1}, "retains_backup": false},
+		{"existing": true, "faults": {"competing_save_before_capture": 1}, "retains_backup": false},
+		{"existing": true, "faults": {"competing_save_before_publish": 1}, "retains_backup": true},
+		{"existing": true, "faults": {"replacement_failure": 1, "competing_save_before_restore": 1}, "retains_backup": true},
+	]:
+		if test_case.existing: _write_handoff_fixture(destination, original)
+		var review: Dictionary = service.prepare(service.snapshot(), args)
+		_check(review.get("success", false), "prepare GLB contention fixture: " + str(review.get("error", "")))
+		if not review.get("success", false): continue
+		Tools._set_replacement_test_faults(test_case.faults)
+		# Avoid waiting for reimport in the intentionally unindexed fixture.
+		var result: Dictionary = await service.execute(review["review"], func(): return FileAccess.get_sha256(destination) != artifact_id)
+		_check(not result.get("success", false) and service.last_import.is_empty() and FileAccess.get_file_as_string(destination) == competing,
+			"GLB contention keeps independent bytes and mints no receipt: " + str(test_case.faults))
+		_check_handoff_backup(directory, original, test_case.retains_backup)
+		DirAccess.remove_absolute(destination)
+		service.last_import.clear()
+		Tools._clear_replacement_test_faults()
+
+	for existed in [false, true]:
+		if existed: _write_handoff_fixture(destination, original)
+		var review: Dictionary = service.prepare(service.snapshot(), args)
+		if not review.get("success", false):
+			_check(false, "review GLB for Revert contention: " + str(review.get("error", "")))
+			continue
+		var written: Dictionary = await service.execute(review["review"], func(): return FileAccess.get_sha256(destination) != artifact_id)
+		_check(written.get("success", false) and FileAccess.get_sha256(destination) == artifact_id, "reviewed GLB source was published")
+		Tools._set_replacement_test_faults({"competing_save_before_publish": 1})
+		var result: Dictionary = service.revert_import(true)
+		_check(not result.get("success", false) and result.get("data", {}).get("uncertain", false)
+			and not service.last_import.is_empty() and FileAccess.get_file_as_string(destination) == competing, "GLB Revert preserves a competing save (previously existed: %s)" % existed)
+		_check_handoff_backup(directory, "", true, artifact_id)
+		DirAccess.remove_absolute(destination)
+		service.last_import.clear()
+		Tools._clear_replacement_test_faults()
+	OS.unset_environment("ORCA_TEST_FAULT_INJECTION")
+	var fs := EditorInterface.get_resource_filesystem()
+	var idle_frames := 0
+	while idle_frames < 8:
+		await process_frame
+		idle_frames = 0 if fs.is_scanning() or fs.is_importing() else idle_frames + 1
+
+
+func _check_handoff_backup(directory: String, original: String, retained: bool, sha256: String = "") -> void:
+	var dir := DirAccess.open(directory)
+	dir.include_hidden = true
+	var backups := Array(dir.get_files()).filter(func(name): return name.begins_with(".orca_backup_"))
+	_check(backups.size() == int(retained), "exact retained GLB backup count after contention")
+	for name in backups:
+		var path: String = directory.path_join(name)
+		_check(FileAccess.get_sha256(path) == (original.sha256_text() if sha256.is_empty() else sha256), "the displaced GLB backup retains its exact bytes")
+		dir.remove(name)
+
+
+func _write_handoff_fixture(path: String, bytes: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(bytes)
+	file.close()
+
 
 func _run() -> void:
 	for frame in 60: await process_frame
@@ -200,12 +271,18 @@ func _run() -> void:
 	client.complete({"role": "assistant", "content": "Import rejected."})
 	for frame in 4: await process_frame
 	controller.send_user_message("Fail an automatic operation safely.")
+	var failures := []
+	var record_failure := func(_turn, id, _name, result, _duration):
+		if id == "studio_auto_failure": failures.append(result.get("data", {}).get("uncertain"))
+	controller.tool_execution_completed.connect(record_failure)
 	call = {"id": "studio_auto_failure", "type": "function", "function": {"name": "blender_workspace", "arguments": JSON.stringify({"operation": "edit", "commands": '[{"op":"delete","name":"MissingAutomaticObject"}]'})}}
 	client.complete({"role": "assistant", "content": "", "tool_calls": [call]})
 	for frame in 600:
 		if not controller._executing_tool_call: break
 		await process_frame
 	_check(not controller.blender_auto_apply_enabled() and service.current == before_reject and _receipts(controller, "studio_auto_failure").size() == 1, "failure pauses automatic operations, preserves baseline and settles one receipt")
+	controller.tool_execution_completed.disconnect(record_failure)
+	_check(failures == [false], "a confirmed rollback retains its known failure certainty through the Work receipt")
 	_check(client.requests.back()["tools"].is_empty() and controller._pending_mcp_read.is_empty() and controller._loop_final_trigger_reason == controller.LOOP_TRIGGER_BLENDER_PAUSE, "automatic workspace failure ends with one no-tools summary instead of repeated approvals")
 	var pause_caption: String = Localization.message("Workspace Auto apply paused: %s") % controller.blender_auto_apply_pause_reason()
 	_check(view._tool_cards["studio_auto_failure"]._pause_note.visible and view._tool_cards["studio_auto_failure"]._pause_note.text == pause_caption and view._edit_permission_status.tooltip_text.contains(pause_caption), "failed card and header make the workspace pause explicit in the current locale")
@@ -279,6 +356,7 @@ func _run() -> void:
 	var result: Dictionary = await service.execute(exported["review"], func(): return true)
 	_check(result.get("success", false), "bounded staged GLB export: " + str(result.get("error", "")))
 	var id: String = service.artifacts.keys()[0] if not service.artifacts.is_empty() else ""
+	if not id.is_empty(): await _exercise_competing_imports(service, id)
 	var prepared := service.prepare(service.snapshot(), {"operation": "import", "artifact_id": id, "destination": "res://game_prop.glb"})
 	_check(prepared.get("success", false), "typed import review")
 	if prepared.get("success", false):

@@ -111,6 +111,9 @@ msgstr "Sprite2D 텍스처 지정"
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "대상      %s\n노드      %s\n이전      %s\n텍스처    %s\n크기      %s × %s\n\n저장된 텍스처 참조 하나만 변경합니다. 씬 스크립트와 관련 없는 리소스는 로드하거나 실행하지 않습니다."
 
+msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges the live texture with Godot Undo. Earlier edits are preserved. Save the scene when ready."
+msgstr "대상      %s\n노드      %s\n이전      %s\n텍스처    %s\n크기      %s × %s\n\n열려 있는 씬의 텍스처를 변경합니다. 이전 편집은 유지되며, 이번 변경은 Godot에서 실행 취소할 수 있습니다. 준비가 되면 씬을 저장하세요."
+
 msgid "Find project files"
 msgstr "프로젝트 파일 찾기"
 
@@ -1409,6 +1412,9 @@ msgstr "에디터에서 되돌렸습니다. 실행 전에 씬을 저장하세요
 
 msgid "Editor state changed."
 msgstr "에디터 상태가 변경되었습니다."
+
+msgid "New file · %s"
+msgstr "새 파일 · %s"
 
 msgid "Modified · %s"
 msgstr "수정됨 · %s"
@@ -2907,6 +2913,30 @@ msgstr "가져온 에셋을 이 경로에서 더 이상 찾을 수 없습니다.
 msgid "Choose a local asset to import"
 msgstr "가져올 로컬 에셋 선택"
 
+msgid "Choose where to save this text"
+msgstr "텍스트를 저장할 위치 선택"
+
+msgid "Choose where to save this text."
+msgstr "이 텍스트를 저장할 위치를 선택하세요."
+
+msgid "Save outside project"
+msgstr "프로젝트 외부에 저장"
+
+msgid "Save As…"
+msgstr "다른 이름으로 저장…"
+
+msgid "Save"
+msgstr "저장"
+
+msgid "Saved; check cleanup"
+msgstr "저장됨. 임시 파일이 남아 있는지 확인하세요"
+
+msgid "Save not confirmed"
+msgstr "저장 여부 미확인"
+
+msgid "Preview: \\r marks a carriage return; \\\\ marks a literal backslash."
+msgstr "미리 보기: \\r은 캐리지 리턴을, \\\\는 백슬래시 문자 자체를 나타냅니다."
+
 msgid "Images and audio"
 msgstr "이미지 및 오디오"
 
@@ -3038,3 +3068,45 @@ msgstr "설정된 명령 실행"
 
 msgid "The configured command is no longer available."
 msgstr "설정된 명령을 더 이상 사용할 수 없습니다."
+
+msgid "Configured commands are available only in the editor."
+msgstr "설정된 명령은 에디터에서만 사용할 수 있습니다."
+
+msgid "Command settings are unavailable or another editor is changing them."
+msgstr "명령 설정을 사용할 수 없거나 다른 에디터에서 변경 중입니다."
+
+msgid "That command already exists or changed in another editor."
+msgstr "해당 명령이 이미 있거나 다른 에디터에서 변경되었습니다."
+
+msgid "This project already has eight configured commands."
+msgstr "이 프로젝트에는 이미 명령 8개가 설정되어 있습니다."
+
+msgid "Could not save the command settings."
+msgstr "명령 설정을 저장하지 못했습니다."
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the command name."
+msgstr "명령 이름에는 영문 소문자, 숫자, 하이픈 또는 밑줄을 1~32자 사용하세요."
+
+msgid "Use an absolute local path for the executable and working directory."
+msgstr "실행 파일과 작업 디렉터리에 로컬 절대 경로를 사용하세요."
+
+msgid "Choose a direct executable rather than a shell or shell script."
+msgstr "셸이나 셸 스크립트 대신 직접 실행할 수 있는 파일을 선택하세요."
+
+msgid "The command time limit must be between 5 and 300 seconds."
+msgstr "명령 시간 제한은 5초에서 300초 사이여야 합니다."
+
+msgid "Configure at most 32 literal arguments."
+msgstr "리터럴 인수는 최대 32개까지 설정하세요."
+
+msgid "Each argument must be one line of at most 2048 bytes."
+msgstr "각 인수는 한 줄로, 최대 2048바이트여야 합니다."
+
+msgid "The combined arguments must be at most 8192 bytes."
+msgstr "인수의 전체 크기는 8192바이트를 넘을 수 없습니다."
+
+msgid "The configured executable is missing or uses a linked path."
+msgstr "설정된 실행 파일이 없거나 경로에 링크가 포함되어 있습니다."
+
+msgid "The working directory is missing or uses a linked path."
+msgstr "작업 디렉터리가 없거나 경로에 링크가 포함되어 있습니다."

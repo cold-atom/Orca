@@ -42,6 +42,9 @@ msgstr "为 Sprite2D 指定纹理"
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "目标    %s\n节点    %s\n原纹理  %s\n新纹理  %s\n尺寸    %s × %s\n\n只修改一个已保存的纹理引用。不会加载或执行场景脚本及无关资源。"
 
+msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges the live texture with Godot Undo. Earlier edits are preserved. Save the scene when ready."
+msgstr "目标    %s\n节点    %s\n原纹理  %s\n新纹理  %s\n尺寸    %s × %s\n\n更改当前打开场景中的纹理。可通过 Godot 撤销此次更改，之前的编辑会保留。准备好后请保存场景。"
+
 msgid "Find project files"
 msgstr "查找项目文件"
 
@@ -1409,6 +1412,9 @@ msgstr "已在编辑器中还原；运行前请保存场景。"
 
 msgid "Editor state changed."
 msgstr "编辑器状态已更改。"
+
+msgid "New file · %s"
+msgstr "新文件 · %s"
 
 msgid "Modified · %s"
 msgstr "已修改 · %s"
@@ -2907,6 +2913,30 @@ msgstr "此路径下已找不到导入的资产。"
 msgid "Choose a local asset to import"
 msgstr "选择要导入的本地资产"
 
+msgid "Choose where to save this text"
+msgstr "选择文本保存位置"
+
+msgid "Choose where to save this text."
+msgstr "请选择此文本的保存位置。"
+
+msgid "Save outside project"
+msgstr "保存到项目外"
+
+msgid "Save As…"
+msgstr "另存为…"
+
+msgid "Save"
+msgstr "保存"
+
+msgid "Saved; check cleanup"
+msgstr "已保存；请检查是否有残留的临时文件"
+
+msgid "Save not confirmed"
+msgstr "未能确认保存结果"
+
+msgid "Preview: \\r marks a carriage return; \\\\ marks a literal backslash."
+msgstr "预览：\\r 表示回车符，\\\\ 表示反斜杠字符本身。"
+
 msgid "Images and audio"
 msgstr "图像和音频"
 
@@ -3038,3 +3068,45 @@ msgstr "运行已配置的命令"
 
 msgid "The configured command is no longer available."
 msgstr "此已配置的命令不再可用。"
+
+msgid "Configured commands are available only in the editor."
+msgstr "已配置的命令只能在编辑器中使用。"
+
+msgid "Command settings are unavailable or another editor is changing them."
+msgstr "命令设置不可用，或另一个编辑器正在修改这些设置。"
+
+msgid "That command already exists or changed in another editor."
+msgstr "该命令已存在，或已在另一个编辑器中更改。"
+
+msgid "This project already has eight configured commands."
+msgstr "此项目已配置八条命令。"
+
+msgid "Could not save the command settings."
+msgstr "无法保存命令设置。"
+
+msgid "Use 1–32 lowercase letters, digits, hyphens or underscores for the command name."
+msgstr "命令名须为 1–32 个小写字母、数字、连字符或下划线。"
+
+msgid "Use an absolute local path for the executable and working directory."
+msgstr "请为可执行文件和工作目录使用本地绝对路径。"
+
+msgid "Choose a direct executable rather than a shell or shell script."
+msgstr "请选择可直接运行的程序，而不是 Shell 或 Shell 脚本。"
+
+msgid "The command time limit must be between 5 and 300 seconds."
+msgstr "命令的时间限制必须在 5 至 300 秒之间。"
+
+msgid "Configure at most 32 literal arguments."
+msgstr "最多可配置 32 个字面参数。"
+
+msgid "Each argument must be one line of at most 2048 bytes."
+msgstr "每个参数必须为单行，且不超过 2048 字节。"
+
+msgid "The combined arguments must be at most 8192 bytes."
+msgstr "所有参数合计不得超过 8192 字节。"
+
+msgid "The configured executable is missing or uses a linked path."
+msgstr "配置的可执行文件不存在，或路径包含链接。"
+
+msgid "The working directory is missing or uses a linked path."
+msgstr "工作目录不存在，或路径包含链接。"

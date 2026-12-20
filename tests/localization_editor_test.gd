@@ -107,6 +107,7 @@ func _run() -> void:
 	var user_label: RichTextLabel = view._add_message("User", "Settings", Color.WHITE, "user")
 	var answer: RichTextLabel = view._add_message("Orca", "Settings", Color.WHITE, "assistant")
 	var notice: RichTextLabel = view._add_message("History", "Response stopped.", Color.WHITE, "status")
+	var save_notice: RichTextLabel = view._add_message("Save outside project", "Save not confirmed", Color.WHITE, "status")
 	var long_notice: RichTextLabel = view._add_message("History", "This interrupted or truncated session is view-only. Start a new chat to continue.", Color.WHITE, "status")
 	view.task_list_panel.set_tasks([{"content": "Settings", "status": "in_progress"}])
 	var card := ChangeCard.new()
@@ -134,6 +135,7 @@ func _run() -> void:
 		check(user_label.get_parsed_text().ends_with("Settings") and answer.get_parsed_text().ends_with("Settings"), "user and assistant text are not translated even when equal to a catalog key")
 		check(view.task_list_panel.get_tasks()[0]["content"] == "Settings", "model-generated task content remains canonical")
 		check(notice.get_parsed_text().contains(Localization.message("Response stopped.")), "Orca-owned notices refresh without rewriting history")
+		check(save_notice.get_parsed_text() == Localization.message("Save outside project") + ":\n" + Localization.message("Save not confirmed"), "the external save outcome and heading refresh without rebuilding history")
 		check(long_notice.custom_minimum_size.y >= ceilf(long_notice.get_content_height()), "translated multi-line notices refit their height without clipping")
 		check(card._proposal == proposal and card._apply_button.visible and expanded.visible, "open review and proposal identity survive switching without authorization")
 		check(card._title_label.text.contains(path.get_file()) and card._path_label.text == path and card._title_label.tooltip_text == path and card._validation_label.text.contains(Localization.message("Passed")), "formatted review labels refresh and preserve basename/full path")
@@ -190,6 +192,12 @@ func _presentation_surfaces() -> void:
 	view.main_content.hide()
 	var reference_panel = view.settings_view.find_child("AssetReferenceFolders", true, false)
 	var command_panel = view.settings_view.find_child("ConfiguredCommands", true, false)
+	command_panel._id.text = "Invalid Name"
+	command_panel._save()
+	var invalid_name := "Use 1–32 lowercase letters, digits, hyphens or underscores for the command name."
+	check(command_panel._status.text == Localization.message(invalid_name) and command_panel._status.text != invalid_name,
+		"configured command validation is localized in System Settings")
+	command_panel._reset()
 	var local_path := OS.get_data_dir().path_join("assets-" + "w".repeat(90))
 	check(DirAccess.make_dir_recursive_absolute(local_path) == OK, "create a long local path in isolated editor data")
 	check(References.add(LONG_ALIAS, local_path).is_empty(), "save a reference with a full-length alias and long path")
@@ -225,6 +233,10 @@ func _presentation_surfaces() -> void:
 	scene.configure({"id": "scene", "filepath": "res://target.tscn", "approval_stage": "script_trust", "validation": {"message": "Passed"}, "scene_summary": {"operation": "attach_script", "node_path": "Settings", "script_path": path}})
 	var history = view.history_view
 	history.set_sessions([{"id": "historical", "title": "Settings", "last_prompt": "Settings", "mode": 0, "model": "Settings", "changed_file_count": 2, "clean": false}], "")
+	var history_headings := {}
+	for kind in ["project_files", "local_asset"]:
+		view._render_session_event({"type": "change", "kind": kind, "filepath": "res://Settings.txt", "status": "applied"})
+		history_headings[kind] = view.chat_feed.get_child(-1).get_child(0)
 	var group = preload("res://addons/orca/scripts/tool_activity_group.gd").new()
 	view.chat_feed.add_child(group)
 	var activity = group.add_tool("api", "inspect_godot_api", {"class_name": "Node"})
@@ -243,6 +255,9 @@ func _presentation_surfaces() -> void:
 			await settle()
 			check(scene.get_combined_minimum_size().x <= Metrics.scaled(280) + 1 and group.get_combined_minimum_size().x <= Metrics.scaled(280) + 1 and history.get_combined_minimum_size().x <= Metrics.scaled(300) + 1, "review/activity/History fit translated larger-font layouts (%s %.1fx; scene %.1f, activity %.1f, history %.1f)" % [locale, multiplier, scene.get_combined_minimum_size().x / Metrics.editor_scale(), group.get_combined_minimum_size().x / Metrics.editor_scale(), history.get_combined_minimum_size().x / Metrics.editor_scale()])
 		check(scene._find_details(scene).text.contains("Settings") and scene._find_details(scene).text.contains(path) and scene._apply_button.visible, "translated execution-trust review preserves exact node/script identities and approval")
+		check(history_headings["project_files"].text.contains(Localization.message("Project files"))
+			and history_headings["local_asset"].text.contains(Localization.message("Import local asset"))
+			and history_headings["local_asset"].text.contains("res://Settings.txt"), "History translates feature titles without changing project paths")
 		check(activity._details.text == "Settings" and not activity._details.can_auto_translate(), "raw diagnostic/tool evidence is not translated")
 		check(activity._header_button.text.contains(Localization.message("Inspect Godot API")), "tool activity heading refreshes")
 		check(subtree._header_button.text.ends_with("  Selected nodes"), "a subtree path equal to a scope caption is still an original path")

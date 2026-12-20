@@ -23,7 +23,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
     "configured_command_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/configured_command_fixture.py"],
-    "project_files_editor_test.gd": ["startup_verification_editor_test.gd"],
+    "project_files_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/project_file_uid_probe.gd"],
     "local_asset_import_editor_test.gd": ["startup_verification_editor_test.gd"],
     "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -59,22 +59,60 @@ CASES = {
     "onboarding_editor_test.gd": [],
     "native_helper_editor_test.gd": [],
 }
+HELPER_CASES = {
+    "analytics_editor_test.gd",
+    "auto_apply_editor_test.gd",
+    "blender_session_editor_test.gd",
+    "blender_workspace_editor_test.gd",
+    "cloud_context_editor_test.gd",
+    "configured_command_editor_test.gd",
+    "editor_scene_inspector_editor_test.gd",
+    "editor_unsaved_state_test.gd",
+    "localization_editor_test.gd",
+    "platformer_exit_editor_test.gd",
+    "practical_authoring_editor_test.gd",
+    "project_auto_apply_editor_test.gd",
+    "project_files_editor_test.gd",
+    "remembered_edit_editor_test.gd",
+    "scene_instance_editor_test.gd",
+    "startup_verification_editor_test.gd",
+}
 ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
-DIAGNOSTIC = re.compile(r"(?m)^(?:ERROR:|SCRIPT ERROR:|WARNING:|handle_crash:)")
+DIAGNOSTIC = re.compile(r"^(?:ERROR:|SCRIPT ERROR:|WARNING:|handle_crash:)")
 
 
-def failure_reason(code: int, output: str, marker: str = "") -> str:
-    output = ANSI_ESCAPE.sub("", output)
+def failure_reason(code: int, output: str, marker: str = "", *,
+                   expected_diagnostics: tuple[re.Pattern[str], ...] = (),
+                   exact_marker: bool = False) -> str:
     if code != 0:
         return f"Godot exited with code {code}"
-    if DIAGNOSTIC.search(output):
-        return "Godot emitted an error or warning, including during shutdown"
-    if marker and marker not in output:
-        return "The editor case did not report successful completion"
+    output = ANSI_ESCAPE.sub("", output)
+    lines = output.splitlines()
+    remaining = list(expected_diagnostics)
+    completed = False
+    for index, line in enumerate(lines):
+        if exact_marker and line == marker:
+            completed = True
+        if not DIAGNOSTIC.match(line.lstrip()):
+            continue
+        location = lines[index + 1].strip() if index + 1 < len(lines) else ""
+        diagnostic = line.lstrip() + "\n" + location
+        for expected in remaining:
+            if not completed and expected.fullmatch(diagnostic):
+                remaining.remove(expected)
+                break
+        else:
+            return "Godot emitted an unexpected error or warning: " + line.lstrip()
+    if remaining:
+        return "Godot did not emit the expected fixture diagnostics"
+    if marker and not (completed if exact_marker else marker in output):
+        return "The Godot case did not report successful completion"
     return ""
 
 
-def execute(command: list[str], env: dict[str, str], marker: str = "") -> bool:
+def execute(command: list[str], env: dict[str, str], marker: str = "", *,
+            expected_diagnostics: tuple[re.Pattern[str], ...] = (),
+            exact_marker: bool = False, label: str = "run_editor_test") -> bool:
     try:
         result = subprocess.run(
             command,
@@ -85,13 +123,14 @@ def execute(command: list[str], env: dict[str, str], marker: str = "") -> bool:
             timeout=120,
         )
     except subprocess.TimeoutExpired:
-        print("run_editor_test: FAIL: Godot exceeded the process deadline", file=sys.stderr)
+        print(f"{label}: FAIL: Godot exceeded the process deadline", file=sys.stderr)
         return False
-    reason = failure_reason(result.returncode, result.stdout, marker)
+    reason = failure_reason(result.returncode, result.stdout, marker,
+                            expected_diagnostics=expected_diagnostics, exact_marker=exact_marker)
     if result.stdout.strip():
         print(result.stdout.rstrip())
     if reason:
-        print(f"run_editor_test: FAIL: {reason}", file=sys.stderr)
+        print(f"{label}: FAIL: {reason}", file=sys.stderr)
         return False
     return True
 
@@ -116,7 +155,7 @@ def prepare_project(project: Path, case: str, addon_archive: Path | None = None)
     # dependencies, not every unrelated suite in Godot's script-doc generator.
     if addon_archive is None:
         shutil.copytree(ROOT / "addons" / "orca", project / "addons" / "orca",
-                        ignore=shutil.ignore_patterns("*.import", "__pycache__", "*.pyc"))
+                        ignore=shutil.ignore_patterns("*.import", "__pycache__", "*.pyc", "native_helpers.json"))
     else:
         # This is a trusted archive freshly produced from the local source by
         # the release packager, not an arbitrary ZIP supplied to this runner.
@@ -168,10 +207,15 @@ def prepare_cached_helper(project: Path, state: Path) -> bool:
         return False
     version = configparser.ConfigParser(interpolation=None)
     version.read(addon / "plugin.cfg", encoding="utf-8")
-    digest = hashlib.sha256(helper.read_bytes()).hexdigest()
+    data = helper.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
     cache = state / "data" / "Orca" / "native" / digest / helper.name
-    cache.parent.mkdir(parents=True)
-    shutil.copy2(helper, cache)
+    cache.parent.mkdir(parents=True, exist_ok=True)
+    if cache.is_symlink() or (cache.exists() and (not cache.is_file() or cache.read_bytes() != data)):
+        print("The native helper fixture cache contains an unexpected entry.", file=sys.stderr)
+        return False
+    if not cache.exists():
+        shutil.copy2(helper, cache)
     manifest = {"format": "orca-native-helpers-v1", "version": version["plugin"]["version"].strip('"'),
                 "helpers": [{"asset": helper.name, "platform": "linux", "architecture": "x86_64",
                              "size": cache.stat().st_size, "sha256": digest}]}
@@ -186,6 +230,9 @@ def prepare_asset_import(project: Path, state: Path) -> bool:
         return False
     sources = state / "Downloads with spaces"
     sources.mkdir()
+    helper_fixture = sources / ".text_save_helper_fixture"
+    shutil.copyfile(ROOT / "tests" / "fixtures" / "text_save_helper_fixture.py", helper_fixture)
+    helper_fixture.chmod(0o700)
     fonts = (
         ("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "library.ttf"),
         ("/usr/share/fonts/opentype/urw-base35/NimbusSans-Regular.otf", "library.otf"),
@@ -264,7 +311,7 @@ def main() -> int:
         prepare_project(project, args.case, addon_archive)
         if args.case == "local_asset_import_editor_test.gd" and not prepare_asset_import(project, state):
             return 1
-        if args.case == "configured_command_editor_test.gd" and not prepare_cached_helper(project, state):
+        if args.case in HELPER_CASES and not args.ui_only and not prepare_cached_helper(project, state):
             return 1
         if args.platformer_source is not None:
             for directory in ("assets", "scripts", "scenes"):
@@ -297,6 +344,11 @@ def main() -> int:
             working_directory.mkdir()
             env["ORCA_COMMAND_TEST_CWD"] = str(working_directory)
             env["ORCA_COMMAND_TEST_EXE"] = str(Path(sys.executable).resolve())
+        if args.case == "project_files_editor_test.gd":
+            library = state / "project_file_faults.so"
+            subprocess.run(["cc", "-shared", "-fPIC", str(ROOT / "tests/fixtures/project_file_syscall_fixture.c"),
+                            "-o", str(library), "-ldl"], check=True, timeout=15)
+            env["ORCA_TEST_FILE_SYSCALL_LIBRARY"] = str(library)
         env.pop("ORCA_BLENDER_LAB_LIVE_EXECUTABLE", None)
         env.pop("ORCA_BLENDER_WORKSPACE_LIVE_EXECUTABLE", None)
         env.pop("ORCA_BLENDER_SESSION_LIVE_EXECUTABLE", None)
@@ -395,6 +447,8 @@ def main() -> int:
             other_project = state / "other-project"
             other_project.mkdir()
             prepare_project(other_project, args.case)
+            if not prepare_cached_helper(other_project, state):
+                return 1
             import_env = dict(env)
             import_env.pop("ORCA_EDITOR_TEST_CASE", None)
             other_common = [binary, "--editor", "--path", str(other_project), "--no-header", "--audio-driver", "Dummy"]
