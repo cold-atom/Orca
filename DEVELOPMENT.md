@@ -39,12 +39,15 @@ Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the cur
   cleanup. After commit, bounded asset/text receipt handling may finish without
   the controller, and scoped import observers disconnect. An unsafe Stop or
   provider failure uses the view-only restoration reset for project and Blender
-  grants, preserving user-owned remembered preferences. Startup History
-  updates match a stable receipt ID and exact turn across count/byte trimming.
+  grants, preserving user-owned remembered preferences. New Session and History
+  recompute composer and mode availability from the selected chat. Startup
+  History updates match a stable receipt ID and exact turn across count/byte trimming.
 - Reference removal checks the displayed grant under the settings writer lock.
   The panel refreshes on visibility. Windows excludes Hidden files and folders
   before matching or descending. POSIX existing directory chains use native
-  names without weakening link checks or portable asset destination names.
+  names without weakening link checks or portable asset destination names. On
+  Linux, held `O_PATH` directory descriptors permit lookup through search-only
+  ancestors; directory enumeration still requires read access.
   The native command supervisor keeps the 48 KiB output tail and drains promptly
   under sustained output, checking Stop and the deadline between bounded batches.
 - A failed known-window budget can omit optional automatic editor and integration
@@ -52,7 +55,8 @@ Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the cur
   User content, root guidance, active call/result pairs and reserves are retained.
   The no-tools attempt budgets the compact prompt before dispatch. Local discovery
   limits stay endpoint-scoped; an unrecognized reported alias can inherit the
-  selected model's discovery limit at the same endpoint.
+  selected model's discovery limit at the same endpoint. History restoration
+  displays the restored usage and clears estimates from the previous session.
 - Older Cloud catalogs receive receipts for unsupported historical function names
   or argument combinations. Mapping only affects complete exchanges on outgoing
   copies. Anthropic maps incompatible historical Chat IDs and their matching
@@ -94,6 +98,20 @@ Godot's own editing controls. Unrelated Undo
 steps and unrelated helper I/O don't invalidate that saved-reference evidence.
 Review and Revert still bind the exact Undo history. Startup verification also
 checks the reviewed import revision and respects no-run.
+
+When Godot reimports an image, Orca checks the existing assignment cards through
+the deferred editor observation queue. A card for the still-assigned local
+texture shows stale import evidence if the bounded import metadata or digests
+no longer match. **Review texture refresh…** in idle Work opens a fresh local
+review for that exact sprite and image path, with the current saved scene and
+verified cache bound to Apply. It needs a separate Apply, even with Auto apply
+enabled. Apply adds one native Undo action; Godot Undo/Redo retain the two
+local texture objects. Other sprites and shared cached resources stay in place.
+This user action makes no provider request, saves no scene and restores no
+authority through History. Leaving the conversation, switching to Plan or
+starting a provider turn discards a pending refresh. Startup evidence remains
+bound to the originally reviewed import.
+
 Strict authenticated Cloud `live_sprite_texture` plus `scene_authoring` enable
 the current-tab variant. Older catalogs can still offer their closed-file route.
 In the editor, a closed-file texture assignment also requires the source's
@@ -101,9 +119,9 @@ own native import remap and canonical cache paths at review and Apply.
 
 `save_external_text(text, destination?)` is a singleton Work tool. A user-named
 absolute or `~/` path can populate the exact review. Match a complete quoted
-path or an unambiguous unquoted suffix; otherwise use Save As. Selecting a path
-updates the review; **Save**
-authorizes only the shown path and text. Project Auto apply does not apply.
+path (including inline CJK quoting) or an unambiguous unquoted suffix;
+otherwise use Save As. Selecting a path updates the review; **Save** authorizes
+only the shown path and text. Project Auto apply does not apply.
 Supports one new UTF-8 `.txt`, `.md` or extensionless file (including dotfiles)
 up to 32 KiB in an existing folder. Native Save As uses Godot's file dialog fallback
 where native dialogs are unavailable. The preview shows carriage returns
@@ -228,7 +246,8 @@ be in the bounded, turn-fixed alias vocabulary. A fresh explicit review shows th
 exact settings for every run, including under project Auto apply. Editing or
 removing a definition invalidates older reviews. A turn can launch up to four
 commands, one at a time. History, project instructions and model output cannot
-grant or restore command authority.
+grant or restore command authority. The approval and completion card keeps the
+alias and wrapping executable path above its scrollable command details.
 
 The verified native helper has a separate fixed command entry point. It sets the
 child working directory without changing the editor process, launches directly
@@ -244,7 +263,8 @@ search replies after helper exit. On POSIX a close-on-exec pipe distinguishes a
 failed launch from a successfully launched process returning 126 or 127.
 When the retained output starts inside a
 UTF-8 character, the dock counts its remaining bytes as dropped and decodes
-the following text normally. The dock keeps raw output in memory; model
+the following text normally. NUL separators display as visible `\0` without
+changing the raw dropped-byte count. The dock keeps output in memory; model
 continuations and persisted history receive outcome and exit status only, not
 output, arguments or private paths. Game startup evidence and project edit
 receipts are unaffected.
@@ -282,7 +302,8 @@ filename is already visible. Batch destinations
 are preflighted together, then each copy and import settles independently, with
 per-file status. Stop leaves already committed items in place. The picker is bound
 to the pending card and turn; project Auto apply cannot authorize an import.
-Quoted source hints match the complete path. History preserves the individual
+Quoted source hints match the complete path, including next to CJK prose
+and punctuation. History preserves the individual
 batch outcomes and counts only confirmed project file changes.
 
 Only after approval, the verified packaged native helper opens a bounded regular
@@ -300,9 +321,11 @@ enter the credential protocol, use a vault, or launch a shell.
 
 Godot's normal editor import pipeline runs after the copy. The controller waits
 for the exact resource reimport signal and checks matching source bytes, native
-importer/type and cache evidence. **Copied** means import is unverified; Stop
-after final commit can leave the copy in place. The resolved card offers project
-FileSystem navigation; removal stays user-owned in Godot. Tool results and
+importer/type and cache evidence. **Copied** means import is unverified;
+**Partial import** means only some selected files were copied. Staging cleanup
+has a separate receipt, and Stop after final commit can leave a copy in place.
+The resolved card's **Show in FileSystem** selects the first confirmed copy
+indexed by Godot and rechecks the path when clicked. Tool results and
 actionless historical receipts carry only project path and status, not the
 picker path or bytes. Separately, paths entered into chat are ordinary prompt
 text. No startup run is necessary for a standalone import.
@@ -831,7 +854,9 @@ See [workflow guide](docs/PROJECT_WORKFLOW.md).
 - Skill discovery bounds enumeration separately from frontmatter reads. Loading
   a body lists at most 24 supporting text paths, 16 directories/256 entries/depth 4.
   `read_project_skill_file(name, relative_path, start_line?, end_line?)` requires
-  that exact body's current-turn identity and rechecks it. Reads are bounded to
+  that exact body's current-turn identity and rechecks it. Send one supporting-file
+  read by itself per response; a rejected batch's correction names this rule.
+  Reads are bounded to
   64 KiB/file, 200 lines and 32 KiB output; paths remain inside the selected skill,
   links fail, and no source hash is supplied as an edit base. No supporting file is
   automatically read or executed. The full Skills library remains deferred.
@@ -3411,6 +3436,18 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-21 — 1.13.0 low-severity release review (unreleased)
+
+- Reproduced and fixed stale composer controls and context metrics, misleading
+  asset receipts, missing CJK quoted paths, and command identity/output
+  presentation. Linux search-only ancestors work with the existing guarded
+  writer. Supporting-file read guidance now matches the singleton runtime rule.
+- Reproduced the split between Godot's shared texture and the separately
+  assigned Sprite2D after reimport. The existing card warns about stale
+  evidence and offers a local, exactly reviewed refresh with native Undo.
+  [Permanent regressions](tests/README.md#1130-review-regressions) exercise
+  these workflows with Godot 4.7.2 and 4.8.
 
 ### 2026-12-21 — 1.13.0 medium-severity release review (unreleased)
 

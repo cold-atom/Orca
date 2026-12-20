@@ -111,6 +111,15 @@ msgstr "Tras cambios en modo Trabajo que afecten a la ejecución, comprueba una 
 msgid "Assign Sprite2D Texture"
 msgstr "Asignar textura a Sprite2D"
 
+msgid "Refresh Sprite2D Texture"
+msgstr "Actualizar textura de Sprite2D"
+
+msgid "Review texture refresh…"
+msgstr "Revisar la actualización de la textura…"
+
+msgid "The image import changed. This Sprite2D may show older pixels."
+msgstr "La importación de la imagen cambió. Este Sprite2D podría mostrar los píxeles anteriores."
+
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "Destino   %s\nNodo      %s\nAnterior  %s\nTextura   %s\nTamaño    %s × %s\n\nCambia una sola referencia de textura guardada. No se cargan ni ejecutan scripts de escena ni recursos ajenos."
 
@@ -2946,6 +2955,9 @@ msgstr "Importado"
 msgid "Copied"
 msgstr "Copiado"
 
+msgid "Partial import"
+msgstr "Importación parcial"
+
 msgid "Asset reference folders"
 msgstr "Carpetas de recursos de referencia"
 
@@ -3024,8 +3036,8 @@ msgstr "Editar comando"
 msgid "Remove command"
 msgstr "Quitar comando"
 
-msgid "Run configured command?"
-msgstr "¿Ejecutar el comando configurado?"
+msgid "Configured command: %s"
+msgstr "Comando configurado: %s"
 
 msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
 msgstr "Se ejecuta con los permisos de tu cuenta del equipo. Solo se comparte el estado de salida con el modelo."

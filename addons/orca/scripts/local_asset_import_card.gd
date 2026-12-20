@@ -17,6 +17,7 @@ var _detail: Label
 var _approve: Button
 var _reject: Button
 var _reveal: Button
+var _reveal_path := ""
 
 
 func _enter_tree() -> void:
@@ -102,25 +103,34 @@ func show_detail(message: String) -> void:
 	_detail.show()
 
 
-func set_status(status: String, message: String) -> void:
-	var badge := "asset_imported" if status == "applied" else "asset_copied" if status == "applied_recovery" else status
-	CardHeader.set_status(_badge, badge)
+func set_status(status: String, message: String, copied_paths: Array = []) -> void:
+	CardHeader.set_status(_badge, "asset_imported" if status == "applied" else status)
 	_approve.hide()
 	_reject.hide()
 	_source.hide()
 	Localization.bind(_source, &"text", "")
 	_proposal.erase("source_path")
 	_proposal.erase("asset_selection")
-	_reveal.visible = status in ["applied", "applied_recovery"]
+	_reveal_path = ""
+	for path: String in copied_paths:
+		if _can_reveal(path):
+			_reveal_path = path
+			break
+	_reveal.tooltip_text = _reveal_path
+	_reveal.visible = not _reveal_path.is_empty()
 	show_detail(message)
 
 
 func _reveal_file() -> void:
-	var path: String = _proposal["filepath"]
-	if not Engine.is_editor_hint() or not Paths._validate_path(path, false).is_empty() or not (FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path)):
-		show_detail("The imported asset is no longer available at this path.")
+	if not _can_reveal(_reveal_path):
+		_reveal.hide()
 		return
-	EditorInterface.select_file(path)
+	EditorInterface.select_file(_reveal_path)
+
+
+func _can_reveal(path: String) -> bool:
+	return Engine.is_editor_hint() and not path.is_empty() and Paths._validate_path(path, false).is_empty() \
+		and FileAccess.file_exists(path) and not EditorInterface.get_resource_filesystem().get_file_type(path).is_empty()
 
 
 func _add_wrapping_label(parent: VBoxContainer) -> Label:

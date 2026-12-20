@@ -9,6 +9,7 @@ import time
 
 source = sys.stdin.buffer
 marker = os.environ.get("ORCA_TEST_HELPER_UNLOAD_MARKER")
+asset_cleanup = os.environ.get("ORCA_TEST_ASSET_CLEANUP")
 
 
 def signal_unload_ready(path: str) -> None:
@@ -38,7 +39,7 @@ if marker and sys.argv[1] == "--asset-reference-v1":
     signal_unload_ready(marker)
     source.read()
     raise SystemExit(0)
-if marker and sys.argv[1] == "--asset-import-v1":
+if (marker or asset_cleanup) and sys.argv[1] == "--asset-import-v1":
     data = Path(source.readline().decode().rstrip("\n")).read_bytes()
     target = Path(source.readline().decode().rstrip("\n"))
     source.readline()
@@ -52,7 +53,11 @@ if marker and sys.argv[1] == "--asset-import-v1":
         sys.stdout.buffer.write(data)
         sys.stdout.buffer.flush()
         if source.readline() == b"commit\n":
-            target.write_bytes(data)
+            with target.open("xb") as file:
+                file.write(data)
+            if asset_cleanup:
+                print("OK_CLEANUP", flush=True)
+                raise SystemExit(0)
             finish_committed_unload(marker)
     raise SystemExit(0)
 

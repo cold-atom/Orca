@@ -247,6 +247,16 @@ static func _unconfirmed_result() -> Dictionary:
 
 
 static func _display_output(bytes: PackedByteArray) -> String:
+	# Render separators before either decoder can treat a NUL as end of text.
+	if bytes.has(0):
+		var escaped := PackedByteArray()
+		for byte in bytes:
+			if byte == 0:
+				escaped.append(92) # Backslash
+				escaped.append(48) # 0
+			else:
+				escaped.append(byte)
+		bytes = escaped
 	var text := bytes.get_string_from_utf8() if Utf8._valid_utf8(bytes) else bytes.get_string_from_ascii()
 	text = text.replace("\r\n", "\n").replace("\r", "\n")
 	var parts := PackedStringArray()

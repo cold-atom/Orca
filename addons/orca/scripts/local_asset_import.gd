@@ -18,6 +18,10 @@ const PICKER_FILTER := "*.png,*.jpg,*.jpeg,*.webp,*.wav,*.ogg,*.mp3,*.ttf,*.otf,
 const MAX_PATH := 1024
 const TRANSFER_MS := 15000
 const IMPORT_MS := 10000
+const PATH_QUOTES := {"`": "`", "'": "'", '"': '"', "‘": "’", "“": "”"}
+const PATH_TOKEN_BEFORE := " \r\n\t([{=:"
+const PATH_TOKEN_AFTER := " \r\n\t)]},;:!?"
+const CJK_PUNCTUATION := "、。〈〉《》「」『』【】〔〕！？（），．：；［］｛｝"
 
 
 static func definition() -> Dictionary:
@@ -138,28 +142,38 @@ static func _user_named_source(text: String, source: String) -> bool:
 
 static func _has_path_token(text: String, value: String) -> bool:
 	if value.is_empty(): return false
-	const QUOTES := {"`": "`", "'": "'", '"': '"', "‘": "’", "“": "”"}
-	const BEFORE := " \r\n\t([{=:"
-	const AFTER := " \r\n\t)]},;:!?"
 	var index := 0
 	while index < text.length():
-		if index > 0 and text[index - 1] not in BEFORE:
-			index += 1
-			continue
-		if QUOTES.has(text[index]):
-			var close := text.find(QUOTES[text[index]], index + 1)
+		if PATH_QUOTES.has(text[index]) and _can_open_path_quote(text, index):
+			var close := text.find(PATH_QUOTES[text[index]], index + 1)
 			if close < 0: return false
 			if close - index - 1 == value.length() and text.substr(index + 1, value.length()) == value \
-				and (close + 1 == text.length() or text[close + 1] in AFTER or text[close + 1] == "."):
+				and _has_path_end_boundary(text, close + 1, PATH_TOKEN_AFTER + CJK_PUNCTUATION):
 				return true
 			index = close + 1
 			continue
 		var end := index + value.length()
-		if end <= text.length() and text[index] == value[0] and text.substr(index, value.length()) == value \
-			and (end == text.length() or text[end] in AFTER or (text[end] == "." and (end + 1 == text.length() or text[end + 1] in AFTER))):
+		if (index == 0 or text[index - 1] in PATH_TOKEN_BEFORE) and end <= text.length() \
+			and text[index] == value[0] and text.substr(index, value.length()) == value \
+			and _has_path_end_boundary(text, end, PATH_TOKEN_AFTER):
 			return true
 		index += 1
 	return false
+
+
+static func _can_open_path_quote(text: String, index: int) -> bool:
+	if index == 0 or text[index - 1] in PATH_TOKEN_BEFORE + CJK_PUNCTUATION:
+		return true
+	# CJK prose commonly places the opening quote directly after a word.
+	var before := text.unicode_at(index - 1)
+	return (before >= 0x3400 and before <= 0x9fff) or (before >= 0xf900 and before <= 0xfaff) \
+		or (before >= 0x20000 and before <= 0x323af) or (before >= 0x3041 and before <= 0x30ff) \
+		or (before >= 0xac00 and before <= 0xd7a3)
+
+
+static func _has_path_end_boundary(text: String, end: int, punctuation: String) -> bool:
+	return end == text.length() or text[end] in punctuation \
+		or (text[end] == "." and (end + 1 == text.length() or text[end + 1] in punctuation))
 
 
 static func _has_controls(text: String) -> bool:
@@ -323,7 +337,8 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	var imported: bool = _still_authorized(authorized) and observation["seen"] and _verified_import(target, hash, count)
 	var message := ("Godot imported " if imported else "Copied; Godot import was not verified for ") + target + "."
 	if reply == "OK_CLEANUP": message += " The hidden staging file needs cleanup."
-	return {"status": "imported" if imported else "copied", "message": message, "sha256": hash, "size": count}
+	return {"status": "imported" if imported else "copied", "cleanup_required": reply == "OK_CLEANUP",
+		"message": message, "sha256": hash, "size": count}
 
 
 static func _verified_import(path: String, hash: String, size: int) -> bool:

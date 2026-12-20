@@ -124,6 +124,46 @@ class NativeAssetImportTest(unittest.TestCase):
         self.assertFalse(target.exists())
         self.assertEqual(recovery.read_bytes(), b"saved bytes")
 
+    @unittest.skipUnless(sys.platform == "linux", "Linux search-only directory handles")
+    def test_project_write_through_search_only_ancestor(self) -> None:
+        ancestor = self.parent.parent / "search-only"
+        writable = ancestor / "project"
+        writable.mkdir(parents=True)
+        linked = self.parent.parent / "linked"
+        linked.symlink_to(ancestor, target_is_directory=True)
+        target = writable / "notes.txt"
+        target.write_bytes(b"original")
+        token = uuid.uuid4().hex
+        stage = writable / (".orca_tmp_" + token)
+        backup = writable / (".orca_backup_" + token)
+        stage.write_bytes(b"replacement")
+        self.addCleanup(ancestor.chmod, 0o700)
+        ancestor.chmod(0o111)
+        if os.access(ancestor, os.R_OK):
+            self.skipTest("This user can read the search-only ancestor")
+
+        def step(operation: str, path: Path = target) -> int:
+            return subprocess.run(
+                [str(self.helper), f"--{operation}-project-file-v1", path.as_posix().encode().hex(), token],
+                check=False, timeout=5,
+            ).returncode
+
+        self.assertEqual(step("capture", linked / "project" / target.name), 1)
+        self.assertEqual(target.read_bytes(), b"original")
+        self.assertEqual(step("capture"), 0)
+        self.assertEqual(backup.read_bytes(), b"original")
+        self.assertEqual(step("publish"), 0)
+        self.assertEqual(target.read_bytes(), b"replacement")
+        self.assertFalse(stage.exists())
+        target.unlink()
+        self.assertEqual(step("restore"), 0)
+        self.assertFalse(backup.exists())
+        ancestor.chmod(0)
+        self.assertEqual(step("capture"), 1)
+        ancestor.chmod(0o111)
+        self.assertEqual(target.read_bytes(), b"original")
+        self.assertFalse(backup.exists())
+
     @unittest.skipUnless(sys.platform == "linux", "Linux syscall fault fixture")
     def test_project_replacement_preserves_original_without_hard_links(self) -> None:
         library = self.parent.parent / "project_file_faults.so"

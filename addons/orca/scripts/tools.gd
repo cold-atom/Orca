@@ -72,7 +72,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 		}},
 		{"type": "function", "function": {
 			"name": "read_project_skill_file",
-			"description": "Reads bounded supporting text for a skill loaded this turn. Follow next_start_line. No patch base or execution authority.",
+			"description": "Send alone. Reads bounded supporting text for a skill loaded this turn. Follow next_start_line. No patch base or execution authority.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["name", "relative_path"], "properties": {
 				"name": {"type": "string", "maxLength": 64}, "relative_path": {"type": "string", "maxLength": 256},
 				"start_line": {"type": "integer", "minimum": 1}, "end_line": {"type": "integer", "minimum": 1}

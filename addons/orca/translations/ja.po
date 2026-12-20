@@ -108,6 +108,15 @@ msgstr "作業モードで実行に影響する変更を行った後、完了前
 msgid "Assign Sprite2D Texture"
 msgstr "Sprite2D にテクスチャを割り当て"
 
+msgid "Refresh Sprite2D Texture"
+msgstr "Sprite2D のテクスチャを更新"
+
+msgid "Review texture refresh…"
+msgstr "テクスチャの更新を確認…"
+
+msgid "The image import changed. This Sprite2D may show older pixels."
+msgstr "画像のインポートが変わりました。この Sprite2D には以前の画像が表示されている可能性があります。"
+
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "対象          %s\nノード        %s\n変更前        %s\nテクスチャ    %s\nサイズ        %s × %s\n\n保存済みテクスチャ参照を一つだけ変更します。シーンスクリプトや無関係なリソースの読み込み・実行は行いません。"
 
@@ -2946,6 +2955,9 @@ msgstr "インポート済み"
 msgid "Copied"
 msgstr "コピー済み"
 
+msgid "Partial import"
+msgstr "一部インポート"
+
 msgid "Asset reference folders"
 msgstr "アセット参照フォルダー"
 
@@ -3024,8 +3036,8 @@ msgstr "コマンドを編集"
 msgid "Remove command"
 msgstr "コマンドを削除"
 
-msgid "Run configured command?"
-msgstr "設定済みコマンドを実行しますか？"
+msgid "Configured command: %s"
+msgstr "設定済みコマンド: %s"
 
 msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
 msgstr "OS アカウントの権限で実行されます。モデルには終了ステータスのみ送信されます。"

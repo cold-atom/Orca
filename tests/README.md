@@ -49,6 +49,20 @@ checks, run `python3 tests/release_test_gate_test.py`; it does not contact
 GitHub or dispatch a workflow. The Windows Hidden-attribute case runs in the
 native helper suite only on Windows.
 
+The low-severity pass extends the same suites: `local_asset_import_editor_test.gd`
+checks the mode selector after an unsafe interruption, saved partial/cleanup
+receipts, indexed navigation, CJK path reviews and a local texture refresh after
+real reimport. It compares the independently assigned texture with a second
+sprite's shared cache resource and verifies rejection, stale Apply and native
+Undo/Redo. `configured_command_editor_test.gd` checks command identity above
+scrollable output at a 300-unit width and NUL-separated Unicode filenames.
+`editor_ui_scale_test.gd` switches directly from a blocked 32K preflight to a
+healthy History session. Run these three editor cases with `--graphical` for
+Linux X11/OpenGL coverage as well as headlessly. `project_exploration_test.gd`
+checks the singleton correction after loading a real skill. The project files
+editor and Linux native asset suites exercise reviewed replacement through an
+actual search-only directory.
+
 ### Project files and engine compatibility
 
 Run `python3 tests/run_editor_test.py project_files_editor_test.gd` once per

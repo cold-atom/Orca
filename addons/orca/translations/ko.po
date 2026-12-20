@@ -108,6 +108,15 @@ msgstr "작업 모드에서 실행에 영향을 주는 변경을 마친 후, 완
 msgid "Assign Sprite2D Texture"
 msgstr "Sprite2D 텍스처 지정"
 
+msgid "Refresh Sprite2D Texture"
+msgstr "Sprite2D 텍스처 새로 고침"
+
+msgid "Review texture refresh…"
+msgstr "텍스처 새로 고침 검토…"
+
+msgid "The image import changed. This Sprite2D may show older pixels."
+msgstr "이미지 가져오기 결과가 변경되었습니다. 이 Sprite2D에 이전 이미지가 표시될 수 있습니다."
+
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "대상      %s\n노드      %s\n이전      %s\n텍스처    %s\n크기      %s × %s\n\n저장된 텍스처 참조 하나만 변경합니다. 씬 스크립트와 관련 없는 리소스는 로드하거나 실행하지 않습니다."
 
@@ -2946,6 +2955,9 @@ msgstr "가져옴"
 msgid "Copied"
 msgstr "복사됨"
 
+msgid "Partial import"
+msgstr "일부 가져옴"
+
 msgid "Asset reference folders"
 msgstr "에셋 참조 폴더"
 
@@ -3024,8 +3036,8 @@ msgstr "명령 편집"
 msgid "Remove command"
 msgstr "명령 제거"
 
-msgid "Run configured command?"
-msgstr "설정된 명령을 실행할까요?"
+msgid "Configured command: %s"
+msgstr "설정된 명령: %s"
 
 msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
 msgstr "컴퓨터 계정의 권한으로 실행됩니다. 모델에는 종료 상태만 공유됩니다."

@@ -17,6 +17,9 @@ def main() -> int:
     if mode == "flood":
         print("discard-this-start" + "x" * 60000 + "retain-this-end")
         return 0
+    if mode == "records":
+        sys.stdout.buffer.write("雪.txt".encode("utf-8") + b"\0end.txt\0")
+        return 0
     if mode in ("sustained", "stream_until_stop"):
         Path("streaming.txt").touch()
         block = b"x" * 65536

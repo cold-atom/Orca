@@ -39,7 +39,7 @@ func _run() -> void:
 	_expect(image.save_png(source_folder.path_join("test.png")) == OK, "the PNG fixture was written")
 	_expect(image.save_webp(source_folder.path_join("test.webp")) == OK, "the WebP fixture was written")
 	var scene := FileAccess.open(SCENE, FileAccess.WRITE)
-	scene.store_string('[gd_scene format=3]\n\n[node name="Root" type="Node2D"]\n\n[node name="Sprite" type="Sprite2D" parent="."]\n')
+	scene.store_string('[gd_scene format=3]\n\n[node name="Root" type="Node2D"]\n\n[node name="Sprite" type="Sprite2D" parent="."]\n\n[node name="SharedSprite" type="Sprite2D" parent="."]\n')
 	scene.close()
 	var settings := EditorInterface.get_editor_settings()
 	settings.set_setting(Config.SETTING_PROVIDER, "openai")
@@ -166,6 +166,10 @@ func _run() -> void:
 	_expect(_tool_result("unverified").contains("Copied; Godot import was not verified") and FileAccess.file_exists(ignored_folder + "test.jpg"),
 		"an exact copy outside Godot's import scan is not reported as an import")
 	await _finish_turn()
+	_expect(not view._change_cards["unverified"]._reveal.visible,
+		"L02: an unindexed copy must not offer FileSystem navigation")
+	_check_import_history("unverified", "asset_copied", "import was not verified")
+	await _test_asset_cleanup(jpeg)
 
 	_send("Import a song")
 	_call("stop", {"destination": FOLDER + "stopped.mp3"})
@@ -195,11 +199,12 @@ func _run() -> void:
 	_expect(Import.destination_error("res://.godot/image.png") != "", "hidden project settings/cache paths are blocked")
 	_expect(Import.destination_error("res://assets/../sprite.png") != "", "noncanonical project paths are blocked")
 	_expect(Import.source_error(ProjectSettings.globalize_path("res://addons/orca/assets/image.png")) != "", "external intake cannot bypass protected project reads")
-	for quote in ['"', "'", "`", "“"]:
-		var closing: String = "”" if quote == "“" else quote
+	for quote in ['"', "'", "`", "“", "‘"]:
+		var closing: String = {"“": "”", "‘": "’"}.get(quote, quote)
 		_expect(not Import._user_named_source("Import " + quote + jpeg + " revised.jpg" + closing, jpeg)
 			and Import._user_named_source("Import " + quote + jpeg + closing + " please.", jpeg),
 			"a quoted path must match the exact full name: " + quote)
+	await _test_cjk_path_reviews(image)
 	await _test_stop_after_commit()
 	await _test_disable_during_native_transfer()
 	view.queue_free()
@@ -207,6 +212,57 @@ func _run() -> void:
 	for failure in failures: print("FAIL: ", failure)
 	print("local_asset_import_editor_test: " + ("PASS" if failures.is_empty() else "FAIL"))
 	quit(0 if failures.is_empty() else 1)
+
+
+func _test_asset_cleanup(source: String) -> void:
+	var helper := FixtureHelper.new()
+	helper.path = source_folder.path_join(".text_save_helper_fixture")
+	root.add_child(helper)
+	var original = controller.account_service.native_helper
+	controller.account_service.native_helper = helper
+	var destination := FOLDER + "asset-cleanup.jpg"
+	OS.set_environment("ORCA_TEST_ASSET_CLEANUP", "1")
+	_send("Import " + source)
+	_call("asset_cleanup", {"destination": destination, "source_path": source})
+	view._change_cards["asset_cleanup"]._approve.pressed.emit()
+	await _await_result("asset_cleanup")
+	OS.unset_environment("ORCA_TEST_ASSET_CLEANUP")
+	controller.account_service.native_helper = original
+	helper.queue_free()
+	_check_import("asset_cleanup", source, destination, "Texture2D")
+	_expect(_tool_result("asset_cleanup").contains("staging file needs cleanup"), "the confirmed import retains its cleanup qualification")
+	await _finish_turn()
+	_check_import_history("asset_cleanup", "applied_recovery", "cleanup")
+
+
+func _test_cjk_path_reviews(image: Image) -> void:
+	var asset := source_folder.path_join("场景图.png")
+	_expect(image.save_png(asset) == OK, "save the named PNG fixture")
+	var note := source_folder.path_join("笔记.md")
+	for quotes: String in ["“”", "‘’", '""', "``"]:
+		for entry in [[asset, Import._user_named_source], [note, TextSave._user_named_destination]]:
+			var path: String = entry[0]
+			var matches: Callable = entry[1]
+			var prefix := "请使用" + quotes[0] + path
+			_expect(matches.call(prefix + quotes[1] + "。", path), "L03: match a complete CJK-quoted path: " + quotes)
+			_expect(not matches.call(prefix + ".old" + quotes[1] + "。", path)
+				and not matches.call(prefix + quotes[1] + ".old", path)
+				and not matches.call(prefix + quotes[1] + "备份" + quotes[1] + "。", path),
+				"a quoted path cannot authorize a shorter prefix: " + quotes)
+	_send("请导入“" + asset + "”。")
+	_call("cjk_asset", {"destination": FOLDER + "cjk.png", "source_path": asset})
+	var card = view._change_cards["cjk_asset"]
+	_expect(card._proposal["source_path"] == asset and not FileAccess.file_exists(FOLDER + "cjk.png"),
+		"L03: the real import card preselects the exact source and still waits for approval")
+	card._reject.pressed.emit()
+	await _finish_turn()
+	_send("请保存到“" + note + "”。")
+	_call("cjk_note", {"destination": note, "text": "笔记"}, TextSave.NAME)
+	card = view._change_cards["cjk_note"]
+	_expect(card._save.visible and card._destination.text.contains(note) and not FileAccess.file_exists(note),
+		"L03: the real Save As review shows the quoted destination and still waits for approval")
+	card._cancel.pressed.emit()
+	await _finish_turn()
 
 
 func _test_live_sprite(source: String) -> void:
@@ -234,6 +290,12 @@ func _test_live_sprite(source: String) -> void:
 	view._change_cards["live_import"]._approve.pressed.emit()
 	await _await_result("live_import")
 	_check_import("live_import", source, imported, "Texture2D")
+	var shared := scene.get_node("SharedSprite") as Sprite2D
+	var shared_texture := ResourceLoader.load(imported, "Texture2D") as Texture2D
+	manager.create_action("Share the imported texture", UndoRedo.MERGE_DISABLE, scene)
+	manager.add_do_property(shared, "texture", shared_texture)
+	manager.add_undo_property(shared, "texture", null)
+	manager.commit_action()
 	_call("stale_sprite", arguments, "propose_sprite_texture_change")
 	var review = view._change_cards.get("stale_sprite")
 	_expect(is_instance_valid(review), "the current sprite opens an exact review")
@@ -261,21 +323,42 @@ func _test_live_sprite(source: String) -> void:
 	_call("sprite_noop", arguments, "propose_sprite_texture_change")
 	await _await_result("sprite_noop")
 	_expect(_tool_result("sprite_noop").contains("No changes") and not view._change_cards.has("sprite_noop"), "assigning the same verified imported texture does not add an Undo action")
+	await _finish_turn()
 
 	var old_texture := sprite.texture
+	var old_size := old_texture.get_size()
+	var prior_count := history.get_history_count()
+	var prior_version := history.get_version()
+	var requests := api.requests.size()
+	var filesystem := EditorInterface.get_resource_filesystem()
+	filesystem.reimport_files(PackedStringArray([imported]))
+	for frame in 8: await process_frame
+	var refresh: Button = card.find_child("ReviewTextureRefresh", true, false)
+	_expect(refresh == null or not refresh.visible, "an identical reimport does not make the assigned texture stale")
 	var image := Image.create(8, 8, false, Image.FORMAT_RGB8)
 	image.fill(Color.GOLD)
 	_expect(image.save_png(imported) == OK, "changed pixels were saved to the same source path")
-	var filesystem := EditorInterface.get_resource_filesystem()
 	filesystem.reimport_files(PackedStringArray([imported]))
-	for frame in 4: await process_frame
-	_call("sprite_reimport", arguments, "propose_sprite_texture_change")
-	review = view._change_cards.get("sprite_reimport")
-	_expect(is_instance_valid(review) and sprite.texture == old_texture, "reimported pixels at the same path require a fresh review")
-	if is_instance_valid(review): review._apply_button.pressed.emit()
-	await _await_result("sprite_reimport")
+	for frame in 12: await process_frame
+	_expect(shared.texture == shared_texture and shared.texture.get_size() == Vector2(8, 8)
+		and sprite.texture == old_texture and sprite.texture.get_size() == old_size and old_size != Vector2(8, 8),
+		"the shared import updates while the separately assigned texture retains its earlier pixels")
+	_expect(history.get_history_count() == prior_count and history.get_version() == prior_version,
+		"reimport creates no new Orca Undo action")
+	_expect(refresh != null and refresh.visible and not refresh.disabled,
+		"L09: the original card visibly offers a reviewed refresh after the import changes")
+	var refresh_id := "sprite_reimport"
+	if refresh != null and refresh.visible:
+		refresh_id = await _test_reviewed_refresh(refresh, sprite, shared, history, imported, original, prior_count, requests)
+	else:
+		# Keep the downstream save control usable against the pre-fix addon.
+		_send("Review a refresh of the same image. Do not run the game.")
+		_call("sprite_reimport", arguments, "propose_sprite_texture_change")
+		review = view._change_cards.get("sprite_reimport")
+		if is_instance_valid(review): review._apply_button.pressed.emit()
+		await _await_result("sprite_reimport")
+		await _finish_turn()
 	_expect(sprite.texture != null and sprite.texture != old_texture and sprite.texture.resource_path == imported, "refresh assigns the new native texture")
-	await _finish_turn()
 
 	manager.create_action("Unrelated edit after assignment", UndoRedo.MERGE_DISABLE, scene)
 	manager.add_do_property(scene, "rotation", 0.5)
@@ -295,11 +378,11 @@ func _test_live_sprite(source: String) -> void:
 	await _await_result("text_concurrent")
 	await _finish_turn()
 	var deadline := Time.get_ticks_msec() + 2000
-	while controller._proposals.get("sprite_reimport", {}).get("status") != "saved_editor" and Time.get_ticks_msec() < deadline:
+	while controller._proposals.get(refresh_id, {}).get("status") != "saved_editor" and Time.get_ticks_msec() < deadline:
 		await process_frame
 	var saved := FileAccess.get_file_as_string(SCENE)
 	_expect(saved.contains(imported) and not saved.contains(".godot/imported/"), "normal saving serializes the project image reference")
-	var refreshed: Dictionary = controller._proposals.get("sprite_reimport", {})
+	var refreshed: Dictionary = controller._proposals.get(refresh_id, {})
 	_expect(refreshed.get("status") == "saved_editor", "the save receipt survives unrelated Undo and concurrent helper I/O")
 	if refreshed.has("_editor_transaction"):
 		transaction = refreshed["_editor_transaction"]
@@ -311,6 +394,61 @@ func _test_live_sprite(source: String) -> void:
 	var reopened_sprite := reopened.get_node("Sprite") as Sprite2D
 	_expect(reopened.scene_file_path == SCENE and reopened.position == Vector2(23, 17) and reopened.rotation == 0.5 and reopened_sprite.texture != null
 		and reopened_sprite.texture.resource_path == imported, "reopening the saved scene resolves the imported texture and preserves the earlier move")
+
+
+func _test_reviewed_refresh(button: Button, sprite: Sprite2D, shared: Sprite2D, history: UndoRedo,
+		path: String, scene_hash: String, prior_count: int, requests: int) -> String:
+	var old := sprite.texture
+	var shared_texture := shared.texture
+	var card_count: int = view._change_cards.size()
+	controller.set_mode(Controller.AgentMode.PLAN)
+	_expect(button.disabled, "the refresh control is disabled in Plan")
+	button.pressed.emit()
+	_expect(view._change_cards.size() == card_count and history.get_history_count() == prior_count
+		and sprite.texture == old, "direct Plan activation cannot open a review or change the scene")
+	controller.set_mode(Controller.AgentMode.BUILD)
+	_expect(controller.set_project_auto_apply_enabled(true), "enable project Auto apply independently of the local refresh review")
+	button.pressed.emit()
+	var review = view._change_cards.values().back()
+	_expect(review.has_method("set_status") and review._apply_button.visible and review._title_label.text.contains("Refresh")
+		and sprite.texture == old and api.requests.size() == requests,
+		"one user click opens an explicit local refresh review without provider inference or texture changes")
+	if not review._apply_button.visible: return ""
+	review._reject_button.pressed.emit()
+	_expect(controller._pending_texture_refresh.is_empty() and history.get_history_count() == prior_count and sprite.texture == old,
+		"Reject leaves the original action and stale texture intact")
+	button.pressed.emit()
+	review = view._change_cards.values().back()
+	controller.set_mode(Controller.AgentMode.PLAN)
+	controller.set_mode(Controller.AgentMode.BUILD)
+	review._apply_button.pressed.emit()
+	_expect(controller._pending_texture_refresh.is_empty() and history.get_history_count() == prior_count and sprite.texture == old,
+		"a mode change discards the review and its old Apply cannot commit")
+	button.pressed.emit()
+	review = view._change_cards.values().back()
+	var image := Image.create(9, 9, false, Image.FORMAT_RGB8)
+	image.fill(Color.TOMATO)
+	_expect(image.save_png(path) == OK, "change import evidence during the review")
+	EditorInterface.get_resource_filesystem().reimport_files(PackedStringArray([path]))
+	for frame in 8: await process_frame
+	review._apply_button.pressed.emit()
+	_expect(review._proposal.get("status") == "failed" and history.get_history_count() == prior_count and sprite.texture == old,
+		"a second reimport invalidates the exact pending refresh")
+	button.pressed.emit()
+	review = view._change_cards.values().back()
+	review._apply_button.pressed.emit()
+	for frame in 12: await process_frame
+	var updated := sprite.texture
+	_expect(updated != null and updated != old and updated.get_size() == Vector2(9, 9) and shared.texture == shared_texture
+		and shared.texture.get_size() == Vector2(9, 9) and FileAccess.get_sha256(SCENE) == scene_hash
+		and history.get_history_count() == prior_count + 1 and not button.visible,
+		"Apply makes one native action for the current sprite, without saving or replacing the shared resource")
+	_expect(history.undo() and sprite.texture == old and shared.texture == shared_texture,
+		"Godot Undo restores the exact earlier local texture without touching the shared resource")
+	_expect(history.redo() and sprite.texture == updated and shared.texture == shared_texture,
+		"Godot Redo restores the refreshed texture without branching the previous history")
+	_expect(api.requests.size() == requests, "the refresh workflow makes no provider requests")
+	return review._proposal["id"]
 
 
 func _test_external_save() -> void:
@@ -414,6 +552,7 @@ func _test_stop_after_commit() -> void:
 	var cancellation := {"recovery": -1}
 	var observed := func(_turn: int, recovery: int): cancellation["recovery"] = recovery
 	controller.request_cancelled.connect(observed)
+	var healthy_session := ""
 	for id in ["confirmed", "no_receipt", "no_receipt_failure"]:
 		if not view._session_resumable: view._start_new_session()
 		_expect(Config.set_project_edit_default(true) and controller.set_project_auto_apply_enabled(true, true)
@@ -444,15 +583,54 @@ func _test_stop_after_commit() -> void:
 		if confirmed:
 			_expect(view._session_resumable and controller.project_auto_apply_enabled() and view.mcp_service.live_work_allowed.call(),
 				"a safe Stop retains authorized Work access")
+			healthy_session = view._session["id"]
+			view._start_new_session()
 		else:
 			_expect(not view._session_resumable and not view.prompt_input.editable and not controller.project_auto_apply_enabled()
 				and not controller.blender_auto_apply_enabled() and not view.mcp_service.live_work_allowed.call()
 				and not controller.set_project_auto_apply_enabled(true), "unsafe Stop/provider failure disables every runtime edit scope: " + id)
 			_expect(Config.project_edit_preference()["enabled"], "becoming view-only preserves the user's saved preference")
+			_expect(view.mode_button.disabled, "view-only interruption locks the mode selector")
+			if provider_failure:
+				view.history_button.pressed.emit()
+				_expect(view.history_view.visible, "open the real History view")
+				view.history_view.session_requested.emit(healthy_session)
+				_expect(view._session["id"] == healthy_session and not view.history_view.visible, "History restored the saved healthy session")
+			else:
+				view.new_session_button.pressed.emit()
+				_expect(view._new_session_dialog.visible, "New Session opens its confirmation")
+				view._new_session_dialog.hide()
+				view._new_session_dialog.confirmed.emit()
+			await _check_composer_mode_after_interruption(id)
 	Config.set_project_edit_default(false)
 	controller.request_cancelled.disconnect(observed)
 	controller.account_service.native_helper = original
 	helper.queue_free()
+
+
+func _check_composer_mode_after_interruption(phase: String) -> void:
+	await process_frame
+	_expect(view.prompt_input.editable and not view.mode_button.disabled,
+		"L01: the composer and mode selector unlock before the first message: " + phase)
+	if not view.mode_button.disabled:
+		view.mode_button.pressed.emit()
+		_expect(view.mode_overlay.visible, "the mode selector opens after " + phase)
+		view.plan_mode_button.pressed.emit()
+		_expect(controller.get_mode() == Controller.AgentMode.PLAN, "the menu can select Plan after " + phase)
+	else:
+		controller.set_mode(Controller.AgentMode.PLAN)
+	view.prompt_input.grab_focus()
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.physical_keycode = KEY_TAB
+	tab.unicode = 9
+	tab.pressed = true
+	root.push_input(tab, true)
+	tab.pressed = false
+	root.push_input(tab, true)
+	_expect(controller.get_mode() == Controller.AgentMode.BUILD and view.prompt_input.has_focus(),
+		"L01: focused Tab can select Work before sending a message: " + phase)
+	controller.set_mode(Controller.AgentMode.BUILD)
 
 
 func _test_disable_during_native_transfer() -> void:
@@ -673,6 +851,14 @@ func _test_reference_workflows() -> void:
 		and str(partial_event.get("resolution_message", "")).contains(partial_folder + "invalid.jpg"),
 		"History keeps each long batch outcome and counts only the confirmed copy")
 	await _finish_turn()
+	_check_import_history("partial_batch", "asset_partial", "Some selected assets were not copied")
+	EditorInterface.select_file(FOLDER + "test.jpg")
+	await process_frame
+	_expect(card._reveal.visible, "an indexed result in a partial batch offers navigation")
+	card._reveal.pressed.emit()
+	await process_frame
+	_expect(partial_folder + "test.jpg" in EditorInterface.get_selected_paths(),
+		"L02: navigation selects an exact indexed copy from the partial batch")
 	panel._remove_folder("art-library", References.records()["art-library"]["grant"])
 	_expect(References.records().is_empty(), "removing via Settings clears the remembered folder")
 	panel.queue_free()
@@ -709,6 +895,14 @@ func _check_import(id: String, source: String, destination: String, type: String
 	_expect(_tool_result(id).contains("Godot imported " + destination), id + " reports observed Godot import: " + _tool_result(id))
 	_expect(FileAccess.file_exists(destination) and FileAccess.get_sha256(destination) == FileAccess.get_sha256(source), id + " retains exact source bytes")
 	_expect(ResourceLoader.exists(destination, type) and ResourceLoader.load(destination, type).is_class(type), id + " must be immediately usable in Godot")
+
+
+func _check_import_history(id: String, outcome: String, summary: String) -> void:
+	var saved: Dictionary = view.session_store.load_session(view._session["id"])
+	var history: Array = saved.get("events", []).filter(func(event): return event.get("id") == id and event.get("type") == "tool")
+	var receipt: Dictionary = history[0] if history.size() == 1 else {}
+	_expect(receipt.get("outcome") == outcome and str(receipt.get("summary", "")).contains(summary),
+		"L02: persisted import activity distinguishes %s (%s)" % [id, receipt.get("summary", "<missing>")])
 
 
 func _finish_turn() -> void:

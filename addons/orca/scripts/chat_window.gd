@@ -327,6 +327,7 @@ func _ready() -> void:
 	agent_controller.command_review_requested.connect(_on_command_review_requested)
 	agent_controller.edit_proposed.connect(_on_turn_edit_proposed)
 	agent_controller.edit_resolved.connect(_on_edit_resolved)
+	agent_controller.texture_import_stale_changed.connect(_on_texture_import_stale_changed)
 	agent_controller.message_stream_started.connect(_on_turn_message_stream_started)
 	agent_controller.message_stream_delta.connect(_on_turn_message_stream_delta)
 	agent_controller.request_state_changed.connect(_on_turn_request_state_changed)
@@ -1028,6 +1029,12 @@ func _sync_send_availability() -> void:
 	_sync_send_icon_tint(_request_active)
 
 
+func _sync_composer_availability() -> void:
+	mode_button.disabled = _request_active or not _session_resumable
+	prompt_input.editable = _session_resumable
+	_sync_send_availability()
+
+
 func _sync_image_button(capability: String) -> void:
 	image_button.disabled = not _session_resumable or capability != "supported" or _draft_images.size() >= ImageAttachments.MAX_IMAGES
 	image_icon_view.self_modulate = Color(0.34, 0.36, 0.39, 0.55) if image_button.disabled else Color(0.8, 0.82, 0.85)
@@ -1644,9 +1651,13 @@ func _on_edit_resolved(change_id: String, status: String, message: String) -> vo
 	if _external_text_picker != null and change_id == _external_text_picker_change_id:
 		_close_external_text_picker(_external_text_picker)
 	if _change_cards.has(change_id) and is_instance_valid(_change_cards[change_id]):
-		_change_cards[change_id].set_status(status, message)
-		if _change_cards[change_id].has_method("set_revert_available"):
-			_change_cards[change_id].set_revert_available(not _request_active and agent_controller.get_mode() == AgentController.AgentMode.BUILD)
+		var card = _change_cards[change_id]
+		if card is LocalAssetImportCard:
+			var copied_paths: Array = agent_controller._proposals.get(change_id, {}).get("changed_file_paths", []) if agent_controller is AgentController else []
+			card.set_status(status, message, copied_paths)
+		else:
+			card.set_status(status, message)
+		_sync_change_card_actions(card)
 	_update_change_event(change_id, status, message)
 	_change_origin_turns.erase(change_id)
 	_recount_changed_files()
@@ -1658,10 +1669,16 @@ func _on_edit_resolved(change_id: String, status: String, message: String) -> vo
 
 func _on_change_action_requested(change_id: String, action: String, origin_turn_id: int = -1) -> void:
 	match action:
-		"apply":
-			agent_controller.resolve_edit(change_id, origin_turn_id, true)
-		"reject":
-			agent_controller.resolve_edit(change_id, origin_turn_id, false)
+		"apply", "reject":
+			if origin_turn_id == 0:
+				agent_controller.resolve_texture_refresh(change_id, action == "apply")
+			else:
+				agent_controller.resolve_edit(change_id, origin_turn_id, action == "apply")
+		"review_texture_refresh":
+			var error: String = agent_controller.review_texture_refresh(change_id)
+			if not error.is_empty():
+				_add_message("Scene Change", error, Color(0.78, 0.64, 0.36), "status")
+				_scroll_to_bottom()
 		"revert":
 			agent_controller.revert_edit(change_id)
 		"choose_asset":
@@ -1672,6 +1689,20 @@ func _on_change_action_requested(change_id: String, action: String, origin_turn_
 			agent_controller.inspect_script_change(change_id)
 		"auto_apply":
 			if change_id == agent_controller._pending_change_id and origin_turn_id == agent_controller._active_turn_id and agent_controller.can_authorize_pending_project_edits(): _show_edit_permission_confirmation(false, false)
+
+
+func _on_texture_import_stale_changed(change_id: String, stale: bool) -> void:
+	var card = _change_cards.get(change_id)
+	if is_instance_valid(card) and card is SceneChangeCard:
+		card.set_texture_import_stale(stale)
+		_sync_change_card_actions(card)
+
+
+func _sync_change_card_actions(card) -> void:
+	if not is_instance_valid(card) or not card.has_method("set_revert_available"): return
+	var idle_work: bool = not _request_active and agent_controller != null and agent_controller.get_mode() == AgentController.AgentMode.BUILD
+	card.set_revert_available(idle_work)
+	if card is SceneChangeCard: card.set_texture_refresh_available(idle_work and _session_resumable)
 
 
 func _choose_asset_source(change_id: String, turn_id: int) -> void:
@@ -1837,10 +1868,9 @@ func _set_interrupted_turn_resumability(recovered: bool) -> void:
 	_session_resume_tainted = not recovered
 	_session["resumable"] = recovered
 	_session_resumable = recovered
-	prompt_input.editable = recovered
 	prompt_input.placeholder_text = "Describe unfinished work from the recovery checkpoint..." if recovered else "Start a new chat to continue after this interrupted tool turn"
-	mode_button.disabled = _request_active or not recovered
-	_sync_send_availability()
+	_sync_composer_availability()
+	for card in _change_cards.values(): _sync_change_card_actions(card)
 	_sync_edit_permission_ui()
 
 
@@ -1902,19 +1932,15 @@ func _set_request_active(active: bool) -> void:
 	_request_active = active
 	send_icon_view.texture = _stop_icon if active else _send_icon
 	send_button.tooltip_text = "Stop response (draft text is kept)" if active else "Send message"
-	_sync_send_availability()
-	mode_button.disabled = active or not _session_resumable
+	_sync_composer_availability()
 	new_session_button.disabled = active
 	history_button.disabled = active
 	settings_button.disabled = active
 	model_label.disabled = active
-	prompt_input.editable = _session_resumable
 	mode_label.modulate = Color(1, 1, 1, 0.5) if active else Color.WHITE
 	_refresh_connection_setup()
 	_sync_edit_permission_ui()
-	for card in _change_cards.values():
-		if is_instance_valid(card) and card.has_method("set_revert_available"):
-			card.set_revert_available(not active and agent_controller != null and agent_controller.get_mode() == AgentController.AgentMode.BUILD)
+	for card in _change_cards.values(): _sync_change_card_actions(card)
 
 
 func _setup_edit_permission_control() -> void:
@@ -2388,9 +2414,7 @@ func _sync_mode_ui(mode: int) -> void:
 	_sync_edit_permission_ui()
 	if settings_view != null and settings_view.extensions_view != null:
 		settings_view.extensions_view.refresh_blender_setup()
-	for card in _change_cards.values():
-		if is_instance_valid(card) and card.has_method("set_revert_available"):
-			card.set_revert_available(not _request_active and is_build)
+	for card in _change_cards.values(): _sync_change_card_actions(card)
 
 
 func _on_settings_saved(_provider_id: String, _model: String) -> void:
@@ -2456,6 +2480,7 @@ func _start_new_session() -> void:
 	if _edit_permission_dialog != null:
 		_edit_permission_dialog.hide()
 	_close_image_attachment_window()
+	if agent_controller is AgentController: agent_controller.cancel_texture_refresh()
 	if not _save_current_session():
 		return
 	if not session_store.set_active_session(""):
@@ -2482,7 +2507,6 @@ func _start_new_session() -> void:
 	if task_list_panel != null:
 		task_list_panel.clear()
 	_clear_prompt_input()
-	prompt_input.editable = true
 	_draft_images.clear()
 	_draft_script_paths.clear()
 	_refresh_script_reference_tray()
@@ -2497,8 +2521,8 @@ func _start_new_session() -> void:
 		history_view.hide()
 	main_content.show()
 	chat_scroll.scroll_vertical = 0
+	_sync_composer_availability()
 	prompt_input.grab_focus()
-	_sync_send_availability()
 	_sync_edit_permission_ui()
 
 
@@ -2562,9 +2586,8 @@ func _restore_session(session: Dictionary) -> bool:
 	_sync_metrics_visibility()
 	if not _session_resumable:
 		_add_message("History", "This interrupted or truncated session is view-only. Start a new chat to continue.", Color(0.78, 0.64, 0.36), "status")
-	prompt_input.editable = _session_resumable
 	prompt_input.placeholder_text = "Describe what you want to build or fix..." if _session_resumable else "This saved session is view-only"
-	_sync_send_availability()
+	_sync_composer_availability()
 	_sync_edit_permission_ui()
 	_scroll_to_bottom()
 	return true
@@ -2573,6 +2596,7 @@ func _restore_session(session: Dictionary) -> bool:
 func _on_history_button_pressed() -> void:
 	if agent_controller == null or agent_controller.is_busy():
 		return
+	if agent_controller is AgentController: agent_controller.cancel_texture_refresh()
 	if not _save_current_session():
 		return
 	if mode_overlay.visible:
@@ -2838,6 +2862,12 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 		event["summary"] = str(data.get("history_summary", "Reference folders checked." if outcome == "completed" else "Reference search did not complete."))
 	elif str(event.get("name", "")) == "run_configured_command":
 		event["summary"] = str(execution.get("content", "The configured command did not complete."))
+	elif str(event.get("name", "")) == LocalAssetImport.NAME and outcome in ["asset_copied", "asset_partial", "applied_recovery"]:
+		event["summary"] = {
+			"asset_copied": "Copied; Godot import was not verified.",
+			"asset_partial": "Some selected assets were not copied. See the import receipt.",
+			"applied_recovery": "Asset copy completed with staging cleanup required.",
+		}[outcome]
 	elif str(event.get("name", "")) == "read_project_skill_file" and outcome == "completed":
 		event["summary"] = "Historical skill supporting-file read. Load the skill again for current reference text."
 	elif str(event.get("name", "")) == "verify_game_run" and outcome == "completed":
@@ -2993,6 +3023,12 @@ func _render_session_event(event: Dictionary) -> void:
 			var outcome := str(event.get("outcome", "interrupted"))
 			if outcome == "running":
 				outcome = "interrupted"
+			var summary := str(event.get("summary", ""))
+			# Older imports used this generic receipt for unverified and partial
+			# copies as well. Their per-file evidence remains on the change record.
+			if tool_name == LocalAssetImport.NAME and outcome == "applied_recovery" and summary == "Completed with cleanup required.":
+				outcome = "asset_copied"
+				summary = "See the associated import receipt for per-file details."
 			var data := {}
 			if tool_name == "verify_game_run" and event.get("verification_status") in ["passed", "failed", "pending", "inconclusive", "unverified"]:
 				data["status"] = event["verification_status"]
@@ -3000,7 +3036,7 @@ func _render_session_event(event: Dictionary) -> void:
 				data = {"open_path": str(event.get("open_path", "")), "open_line": int(event.get("open_line", 1)), "open_column": int(event.get("open_column", 1))}
 			if ToolActivityCard.is_safe_help_topic(str(event.get("help_topic", ""))):
 				data["help_topic"] = str(event.get("help_topic", ""))
-			var execution := {"content": str(event.get("summary", "")), "outcome": outcome, "data": data}
+			var execution := {"content": summary, "outcome": outcome, "data": data}
 			if GROUPABLE_TOOL_NAMES.has(tool_name):
 				_active_tool_group.complete_tool(call_id, execution, int(event.get("duration_ms", 0)))
 			else:

@@ -224,6 +224,28 @@ func applied_texture_target_id() -> int:
 	return node.get_instance_id() if _applied and is_instance_valid(node) else 0
 
 
+func refresh_arguments() -> Dictionary:
+	if not _applied or not _check_identity(false).is_empty() or _live_snapshot()["snapshot"] != _after:
+		return {}
+	if not _import_evidence_changed(): return {}
+	var path: String = _proposal["filepath"]
+	var disk := Sprites._read_scene(path)
+	if not disk.get("success", false): return {}
+	var operation: Dictionary = _proposal["operations"][0]
+	return {"scene_path": path, "base_hash": disk["content"].sha256_text(),
+		"node_path": operation["node_path"], "texture_path": operation["texture_path"]}
+
+
+func _import_evidence_changed() -> bool:
+	# Bounded notification evidence only. Review and Apply still validate the
+	# full source and cache rather than trusting Godot's digest sidecar.
+	var path: String = _proposal["operations"][0]["texture_path"]
+	var cache: String = _import["path"]
+	var digest := _read_bounded(cache.trim_suffix(".ctex") + ".md5", 256).get_string_from_ascii().split("\n")
+	return 'source_md5="%s"' % _import["source_md5"] not in digest or 'dest_md5="%s"' % _import["dest_md5"] not in digest \
+		or Sprites._texture_remap(path).get("sha256") != _import["import_settings"]
+
+
 func matches_saved_startup(content: String, receipt: Dictionary) -> bool:
 	if not _applied or not _check_identity(false).is_empty() or EditorContext.has_unsaved_file(_proposal["filepath"]): return false
 	if _live_snapshot()["snapshot"] != _after: return false
@@ -262,12 +284,13 @@ func observe() -> Dictionary:
 		return {"status": "undone_editor", "message": "The texture change is undone in the editor. Disk state is separate."}
 	if live != _after:
 		return {"status": "editor_changed", "message": "The live Sprite2D texture changed independently."}
+	var stale := _import_evidence_changed()
 	if EditorContext.has_unsaved_file(_proposal["filepath"]):
-		return {"status": "applied_editor", "message": "The reviewed texture is present in the editor. Save pending; startup has not been verified."}
+		return {"status": "applied_editor", "texture_import_stale": stale, "message": "The reviewed texture is present in the editor. Save pending; startup has not been verified."}
 	var disk := Sprites._read_scene(_proposal["filepath"])
 	if disk.get("success", false) and disk["content"].sha256_text() == _observed_saved_hash:
-		return {"status": "saved_editor", "message": "The texture reference was verified in the saved scene. Startup has not been verified."}
-	return {"status": "save_observed_editor", "message": "Godot reports the scene saved, but the saved texture reference has not been independently verified."}
+		return {"status": "saved_editor", "texture_import_stale": stale, "message": "The texture reference was verified in the saved scene. Startup has not been verified."}
+	return {"status": "save_observed_editor", "texture_import_stale": stale, "message": "Godot reports the scene saved, but the saved texture reference has not been independently verified."}
 
 
 static func _is_local(root: Node, target: Node) -> bool:
@@ -297,12 +320,14 @@ static func _import_identity(path: String, image: Dictionary) -> Dictionary:
 	var md5 := HashingContext.new()
 	md5.start(HashingContext.HASH_MD5)
 	md5.update(bytes)
-	if 'source_md5="%s"' % image["md5"] not in digest or 'dest_md5="%s"' % md5.finish().hex_encode() not in digest:
+	var dest_md5 := md5.finish().hex_encode()
+	if 'source_md5="%s"' % image["md5"] not in digest or 'dest_md5="%s"' % dest_md5 not in digest:
 		return {}
 	var sha256 := HashingContext.new()
 	sha256.start(HashingContext.HASH_SHA256)
 	sha256.update(bytes)
-	return {"path": cache, "sha256": sha256.finish().hex_encode(), "source": image["sha256"], "import_settings": remap["sha256"]}
+	return {"path": cache, "sha256": sha256.finish().hex_encode(), "source": image["sha256"], "import_settings": remap["sha256"],
+		"source_md5": image["md5"], "dest_md5": dest_md5}
 
 
 static func _read_bounded(path: String, limit: int) -> PackedByteArray:

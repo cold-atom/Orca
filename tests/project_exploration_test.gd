@@ -4,6 +4,7 @@ const Tools = preload("res://addons/orca/scripts/tools.gd")
 const Finder = preload("res://addons/orca/scripts/project_file_search.gd")
 const Skills = preload("res://addons/orca/scripts/project_skills.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
+const TransportFixture = preload("res://tests/agent_controller_test.gd")
 
 class CloudGateController extends Controller:
 	func _turn_allows_tools() -> bool: return true
@@ -79,6 +80,7 @@ func _test_supporting_files() -> void:
 	var body := "---\nname: %s\ndescription: Test supporting references\n---\nRead references/guide.md explicitly.\n" % skill_name
 	_write(skill_root.path_join("SKILL.md"), body)
 	_write(skill_root.path_join("references/guide.md"), "# Guide\nBounded supporting text.\n")
+	_write(skill_root.path_join("references/extra.md"), "# Extra\nSeparate supporting text.\n")
 	_write(skill_root.path_join("scripts/helper.py"), "raise RuntimeError('must never execute')\n")
 	var loaded := Skills.load_skill(skill_name)
 	_expect(loaded.get("success", false) and loaded.get("supporting_files", []).has("references/guide.md"), "selected body must list supporting relative paths")
@@ -102,11 +104,59 @@ func _test_supporting_files() -> void:
 	controller._clear_turn_context()
 	_expect(controller._turn_loaded_skills.is_empty(), "loaded skill identities must be request-scoped")
 	controller.free()
+	await _test_supporting_file_retry()
 	if OS.get_name() in ["Linux", "macOS"]:
 		var link := skill_root.path_join("references/linked.md")
 		if OS.execute("ln", PackedStringArray(["-s", ProjectSettings.globalize_path("res://project.godot"), ProjectSettings.globalize_path(link)])) == 0:
 			loaded = Skills.load_skill(skill_name)
 			_expect(not Skills.load_supporting_file(skill_name, "references/linked.md", loaded.get("sha256", "")).get("success", true), "supporting symlinks must be rejected")
+
+
+func _test_supporting_file_retry() -> void:
+	var controller := TransportFixture.ProfileController.new()
+	controller.profile = {"provider": "openai", "base_url": "https://api.openai.com/v1", "api_key": "synthetic", "model": "gpt-4o"}
+	root.add_child(controller)
+	controller.set_mode(Controller.AgentMode.PLAN)
+	var api := TransportFixture.FakeApiClient.new()
+	controller.set_api_client_for_testing(api)
+	var started: Array[String] = []
+	controller.tool_execution_started.connect(func(_turn: int, id: String, _name: String, _args: Dictionary): started.append(id))
+	_expect(controller.send_user_message("Read this fixture's references."), "start a synthetic Plan turn")
+	var tools: Array = api.requests.back()["tools"]
+	var definitions := tools.filter(func(tool): return tool["function"]["name"] == "read_project_skill_file")
+	_expect(definitions.size() == 1 and str(definitions[0]["function"]["description"]).contains("Send alone"),
+		"L07: the outgoing supporting-file schema says to send it alone")
+	var body_call := _skill_call("load_skill", "read_project_skill", {"name": skill_name})
+	api.complete({"choices": [{"message": {"role": "assistant", "tool_calls": [body_call]}}]})
+	await process_frame
+	_expect(controller._turn_loaded_skills.has(skill_name), "the real skill body loaded under this turn")
+
+	var guide := {"name": skill_name, "relative_path": "references/guide.md"}
+	var extra := {"name": skill_name, "relative_path": "references/extra.md"}
+	var combined := [_skill_call("batched_guide", "read_project_skill_file", guide),
+		_skill_call("batched_extra", "read_project_skill_file", extra)]
+	api.complete({"choices": [{"message": {"role": "assistant", "tool_calls": combined}}]})
+	await process_frame
+	var retry := JSON.stringify(api.requests.back()["messages"])
+	_expect(api.requests.size() == 3 and started == ["load_skill"] and not retry.contains("batched_guide")
+		and not retry.contains("batched_extra"), "both calls in the unsupported batch are rejected before any read")
+	_expect(retry.contains("read_project_skill_file must be the only tool call"),
+		"L07: the real correction identifies the singleton supporting-file tool")
+	for step in [["guide", guide, "Bounded supporting text"], ["extra", extra, "Separate supporting text"]]:
+		var call := _skill_call(step[0], "read_project_skill_file", step[1])
+		api.complete({"choices": [{"message": {"role": "assistant", "tool_calls": [call]}}]})
+		await process_frame
+		var results: Array = api.requests.back()["messages"].filter(func(message): return message.get("tool_call_id") == step[0])
+		_expect(results.size() == 1 and results[0]["content"].contains(step[2]), "each standalone retry returns one exact supporting-file result")
+	_expect(started == ["load_skill", "guide", "extra"], "only the body and two accepted singleton reads execute")
+	api.complete({"choices": [{"message": {"role": "assistant", "content": "Done."}}]})
+	await process_frame
+	_expect(controller._turn_loaded_skills.is_empty() and not controller.is_busy(), "skill binding and correction expire after the turn")
+	controller.free()
+
+
+func _skill_call(id: String, tool_name: String, arguments: Dictionary) -> Dictionary:
+	return {"id": id, "type": "function", "function": {"name": tool_name, "arguments": JSON.stringify(arguments)}}
 
 
 func _test_cloud_gate() -> void:

@@ -46,7 +46,7 @@ CASES = {
     "task_resume_editor_test.gd": ["auto_apply_test.gd"],
     "editor_scene_script_test.gd": ["auto_apply_test.gd", "fixtures/editor_attach_scene.tscn", "fixtures/editor_attach_other.tscn", "fixtures/editor_attach_script.gd", "fixtures/editor_attach_tool.gd"],
     "auto_apply_editor_test.gd": ["auto_apply_test.gd", "fixtures/auto_apply_platforms.tscn", "fixtures/editor_transform_coin.tscn", "fixtures/editor_transform_coin.gd"],
-    "editor_ui_scale_test.gd": ["fixtures/gdscript_function_reader_fixture.gd"],
+    "editor_ui_scale_test.gd": ["startup_verification_editor_test.gd", "fixtures/gdscript_function_reader_fixture.gd"],
     "remembered_edit_editor_test.gd": ["auto_apply_test.gd"],
     "update_editor_test.gd": [],
     "localization_editor_test.gd": [],
@@ -346,7 +346,9 @@ def main() -> int:
         if args.case == "disk_helper_editor_test.gd":
             return 0 if run_disk_helper_packages(state, binary) else 1
         project = state / ("Game: Demo" if args.case == "local_asset_import_editor_test.gd" else "project")
-        project.mkdir()
+        if args.case == "project_files_editor_test.gd":
+            project = state / "project-parent" / "project"
+        project.mkdir(parents=True)
         addon_archive = None
         if args.case == "mcp_editor_test.gd" or args.post_update:
             spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package_release.py")

@@ -22,6 +22,7 @@ signal tool_execution_started(turn_id: int, call_id: String, tool_name: String, 
 signal tool_execution_completed(turn_id: int, call_id: String, tool_name: String, execution: Dictionary, duration_ms: int)
 signal edit_proposed(turn_id: int, proposal: Dictionary)
 signal edit_resolved(change_id: String, status: String, message: String)
+signal texture_import_stale_changed(change_id: String, stale: bool)
 signal message_stream_started(turn_id: int)
 signal message_stream_delta(turn_id: int, content: String)
 signal request_state_changed(turn_id: int, is_busy: bool)
@@ -263,6 +264,7 @@ var _editor_refresh_ids: Array = []
 var _editor_refresh_queued := false
 var _editor_save_receipts: Dictionary = {}
 var _editor_save_bindings: Dictionary = {}
+var _pending_texture_refresh: Dictionary = {}
 
 
 func auto_apply_enabled() -> bool:
@@ -665,6 +667,8 @@ func _ready() -> void:
 	
 	_init_system_prompt()
 	_reset_session_usage()
+	if Engine.is_editor_hint():
+		EditorInterface.get_resource_filesystem().resources_reimported.connect(queue_editor_scene_refresh.unbind(1))
 
 
 func set_api_client_for_testing(client) -> void:
@@ -820,6 +824,7 @@ func send_user_message(text: String, images: Array = [], references: Array = [])
 	var provider_config := _capture_provider_config()
 	if not ScriptReferences.validate_references(references).is_empty() or not _submission_error_for_profile(images, provider_config).is_empty():
 		return false
+	cancel_texture_refresh()
 	var include_history_images := ImageCapability.resolve(provider_config) == "supported"
 	_is_running = true
 	_turn_id_serial += 1
@@ -1098,6 +1103,7 @@ func set_mode(mode: int) -> bool:
 		return true
 	_mode = mode as AgentMode
 	if _mode == AgentMode.PLAN:
+		cancel_texture_refresh()
 		set_auto_apply_enabled(false)
 		if mcp_service != null: mcp_service.clear_live_authoring()
 	else:
@@ -1416,10 +1422,13 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 			result = imported["message"]
 			match str(imported["status"]):
 				"imported": status = "applied"
-				"copied": status = "applied_recovery"
+				"copied": status = "asset_copied"
+				"partial": status = "asset_partial"
 				"uncertain": status = "apply_recovery_required"
 				_: status = imported["status"]
-			success = status in ["applied", "applied_recovery"]
+			if imported.get("cleanup_required", false) and status != "apply_recovery_required":
+				status = "applied_recovery"
+			success = status in ["applied", "applied_recovery", "asset_copied", "asset_partial"]
 		elif proposal.get("kind") == "external_text":
 			if str(proposal.get("destination_path", "")).is_empty(): return
 			_committing_edit = true
@@ -1533,6 +1542,7 @@ func _apply_asset_selection(proposal: Dictionary, change_id: String, turn_id: in
 	var copied_paths: Array[String] = []
 	var all_imported := true
 	var uncertain := false
+	var cleanup_required := false
 	for item in selection:
 		var path: String = item["filepath"]
 		if not authorized.call():
@@ -1546,9 +1556,16 @@ func _apply_asset_selection(proposal: Dictionary, change_id: String, turn_id: in
 		outcomes.append(message if message.contains(path) else path + ": " + message)
 		all_imported = all_imported and result["status"] == "imported"
 		uncertain = uncertain or result["status"] == "uncertain"
+		cleanup_required = cleanup_required or result.get("cleanup_required", false)
 		if result.has("sha256"): copied_paths.append(path)
-	var status := "imported" if all_imported else "uncertain" if uncertain else "copied" if not copied_paths.is_empty() else "cancelled" if _cancel_requested else "failed"
-	return {"status": status, "message": "\n".join(outcomes), "copied_paths": copied_paths}
+	var status := "cancelled" if _cancel_requested else "failed"
+	if uncertain:
+		status = "uncertain"
+	elif all_imported:
+		status = "imported"
+	elif not copied_paths.is_empty():
+		status = "copied" if copied_paths.size() == selection.size() else "partial"
+	return {"status": status, "cleanup_required": cleanup_required, "message": "\n".join(outcomes), "copied_paths": copied_paths}
 
 
 func _asset_import_authorized(change_id: String, turn_id: int) -> bool:
@@ -1587,20 +1604,13 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 	var live: bool = proposal.get("application_strategy") == "editor_current"
 	var confirmed: bool = (live and status in ["applied_editor", "saved_editor"]) or (proposal.get("exact_applied_state", false) and status in ["applied", "applied_recovery"])
 	if live and confirmed:
-		var transaction = proposal.get("_editor_transaction")
-		if transaction is EditorSceneTransaction:
-			var binding: Dictionary = transaction.save_history_binding()
-			var path: String = proposal["filepath"]
-			_editor_save_bindings.erase(path)
-			if not binding.is_empty():
-				if _editor_save_bindings.size() >= MAX_EDITOR_SAVE_RECEIPTS: _editor_save_bindings.erase(_editor_save_bindings.keys()[0])
-				_editor_save_bindings[path] = binding
+		_bind_editor_save_history(proposal)
 	if confirmed and proposal.get("kind") != "project_files" and not proposal.get("no_changes", false):
 		var category := "settings" if proposal.get("kind") in ["input_map", "main_scene", "project_settings"] else "scene" if proposal.get("kind") == "scene" or str(proposal.get("filepath", "")).get_extension() in ["tscn", "tres"] else "script"
 		usage_operation.emit(int(proposal.get("_origin_turn_id", _usage_turn_id)), ("auto_" if proposal.get("_auto_apply", false) else "review_") + category + "_edits")
 	if proposal.get("kind") not in ["local_asset", "external_text"] and _startup_check.record_change(proposal, status):
 		_publish_startup_check()
-	if proposal.get("kind") != "external_text" and status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor", "saved_editor", "save_observed_editor"]:
+	if proposal.get("kind") != "external_text" and status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "asset_copied", "asset_partial"]:
 		_proposals[change_id] = proposal
 	else:
 		_dispose_editor_proposal(proposal)
@@ -1803,6 +1813,88 @@ func _apply_status(result: String) -> String:
 func _automatic_write_authorized(turn_id: int, revision: int, record: Dictionary) -> bool:
 	return _owns_turn(turn_id) and not _cancel_requested and _mode == AgentMode.BUILD and auto_apply_enabled() and revision == _edit_permission_revision and _turn_allows_tools() and not EditorContext.has_unsaved_file(record["filepath"]) and ScriptChangeJournal.inspect_current(record).get("state") == "original"
 
+
+func _bind_editor_save_history(proposal: Dictionary) -> void:
+	var transaction = proposal.get("_editor_transaction")
+	if not transaction is EditorSceneTransaction: return
+	var binding: Dictionary = transaction.save_history_binding()
+	var path: String = proposal["filepath"]
+	_editor_save_bindings.erase(path)
+	if binding.is_empty(): return
+	if _editor_save_bindings.size() >= MAX_EDITOR_SAVE_RECEIPTS: _editor_save_bindings.erase(_editor_save_bindings.keys()[0])
+	_editor_save_bindings[path] = binding
+
+
+func _texture_refresh_available() -> bool:
+	return Engine.is_editor_hint() and is_inside_tree() and _session_allows_auto_apply \
+		and _mode == AgentMode.BUILD and not _is_running and not api_client.is_requesting() and _pending_change_id.is_empty()
+
+
+func review_texture_refresh(change_id: String) -> String:
+	if _committing_edit or not _texture_refresh_available():
+		return "Texture refresh requires an idle Work conversation."
+	if not _pending_texture_refresh.is_empty():
+		return "Apply or reject the pending texture refresh first."
+	var original: Dictionary = _proposals.get(change_id, {})
+	var transaction = original.get("_editor_transaction")
+	if original.get("scene_validation") != "live_sprite_texture" or not transaction is EditorSceneTransaction \
+		or original.get("status") == "apply_recovery_required":
+		return "The original texture assignment is no longer available."
+	var arguments: Dictionary = transaction.refresh_arguments()
+	if arguments.is_empty():
+		return "The current Sprite2D no longer matches the stale assignment. Return to its scene or prepare a fresh texture assignment."
+	var id := _claim_activity_id("texture_refresh_%d" % Time.get_ticks_usec())
+	var proposal: Dictionary = tools_script.prepare_reviewed_change("propose_sprite_texture_change", id, arguments)
+	if not proposal.get("success", false):
+		return str(proposal["error"])
+	if proposal.get("no_changes", false) or proposal.get("scene_validation") != "live_sprite_texture" \
+		or not proposal.get("_editor_transaction") is EditorSceneTransaction:
+		return "The current sprite does not need a refresh."
+	proposal["texture_refresh"] = true
+	_pending_texture_refresh = proposal
+	# Turn zero denotes this user-owned review. It never enters tool history.
+	edit_proposed.emit(0, _proposal_for_review(proposal))
+	return ""
+
+
+func resolve_texture_refresh(change_id: String, approved: bool) -> void:
+	if _committing_edit or _pending_texture_refresh.get("id") != change_id: return
+	if not approved or not _texture_refresh_available():
+		cancel_texture_refresh()
+		return
+	var proposal := _pending_texture_refresh
+	var transaction: EditorSceneTransaction = proposal["_editor_transaction"]
+	proposal["_editor_authorization"] = func():
+		return _committing_edit and _texture_refresh_available() and _pending_texture_refresh.get("id") == change_id \
+			and _pending_texture_refresh.get("_editor_transaction") == transaction
+	_committing_edit = true
+	var result: String = tools_script.apply_reviewed_change(proposal)
+	_committing_edit = false
+	proposal.erase("_editor_authorization")
+	_pending_texture_refresh = {}
+	var status := _apply_status(result)
+	if status == "applied":
+		status = "applied_editor"
+		_bind_editor_save_history(proposal)
+	if status in ["applied_editor", "apply_recovery_required"]:
+		proposal["status"] = status
+		_proposals[change_id] = proposal
+	else:
+		_dispose_editor_proposal(proposal)
+	if _has_project_edit_conflict(proposal, status, result):
+		_pause_project_auto_apply()
+	edit_resolved.emit(change_id, status, result)
+	queue_editor_scene_refresh()
+
+
+func cancel_texture_refresh() -> void:
+	if _committing_edit or _pending_texture_refresh.is_empty(): return
+	var proposal := _pending_texture_refresh
+	_pending_texture_refresh = {}
+	_dispose_editor_proposal(proposal)
+	edit_resolved.emit(proposal["id"], "cancelled", "The texture refresh was cancelled.")
+
+
 func record_editor_scene_save(path: String) -> void:
 	# Capture synchronously at the public save signal, including during a provider
 	# continuation. Validation/UI refresh remains one retained transaction per frame.
@@ -1820,7 +1912,7 @@ func record_editor_scene_save(path: String) -> void:
 
 
 func queue_editor_scene_refresh() -> void:
-	if not Engine.is_editor_hint() or not is_inside_tree() or _committing_edit or _is_running:
+	if not Engine.is_editor_hint() or not is_inside_tree() or _committing_edit or _is_running or _proposals.is_empty():
 		return
 	# A save may arrive after its transaction was visited in an older pass.
 	# Refresh the pending IDs while retaining one observation per frame.
@@ -1844,6 +1936,11 @@ func _refresh_one_editor_scene() -> void:
 		if not observed.is_empty() and observed["status"] != proposal.get("status"):
 			proposal["status"] = observed["status"]
 			edit_resolved.emit(change_id, observed["status"], observed["message"])
+		if proposal.get("scene_validation") == "live_sprite_texture":
+			var stale: bool = observed.get("texture_import_stale", false)
+			if stale != proposal.get("_texture_import_stale", false):
+				proposal["_texture_import_stale"] = stale
+				texture_import_stale_changed.emit(change_id, stale)
 	get_tree().process_frame.connect(_refresh_one_editor_scene, CONNECT_ONE_SHOT)
 
 
@@ -2154,6 +2251,8 @@ func _tool_batch_explanation(validation: Dictionary) -> String:
 	match str(validation.get("reason", "")):
 		"singleton_required":
 			var name := str(validation.get("tool_name", ""))
+			if name == "read_project_skill_file":
+				return "read_project_skill_file must be the only tool call in its response. Send one supporting-file read at a time."
 			if REVIEWED_MUTATION_TOOLS.has(name) or WORK_OPERATION_TOOLS.has(name) or name in ["blender_workspace", "blender_session", "inspect_mcp", "update_tasks", "request_work_mode", "observe_game_run", "verify_game_run"]:
 				return "%s must be the only tool call in its response, including under Auto apply." % name
 			return "The response combined a non-batchable tool with other calls. Only independent project reads may share a response."
@@ -2480,13 +2579,11 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 				execution["content"] = result
 			tasks_changed.emit(_tasks.duplicate(true))
 
-	if execution.is_empty():
-		execution = {"success": outcome in ["completed", "applied", "applied_recovery", "applied_editor", "saved_editor"], "content": result, "outcome": outcome, "data": {}}
-	else:
-		execution["success"] = outcome in ["completed", "applied", "applied_recovery", "applied_editor", "saved_editor"]
-		if not execution.has("content"):
-			execution["content"] = result
-		execution["outcome"] = outcome
+	if execution.is_empty(): execution["data"] = {}
+	execution["success"] = outcome in ["completed", "applied", "applied_recovery", "applied_editor", "saved_editor", "asset_copied", "asset_partial"]
+	if not execution.has("content"):
+		execution["content"] = result
+	execution["outcome"] = outcome
 	if expected_turn_id >= 0 and _owns_turn(expected_turn_id):
 		_track_work_outcome(function_name, call_id, outcome, execution, arguments)
 	if expected_turn_id < 0 or _owns_turn(expected_turn_id):
@@ -2548,7 +2645,7 @@ func _continue_unfinished_work(turn_id: int) -> bool:
 		return false
 	if not _work_had_project_action: return false
 	if not _tasks.any(func(task): return task["status"] in ["pending", "in_progress"]): return false
-	if _turn_tool_receipts.any(func(receipt): return receipt["outcome"] in ["rejected", "cancelled", "apply_recovery_required", "applied_recovery", "applied_editor"]): return false
+	if _turn_tool_receipts.any(func(receipt): return receipt["outcome"] in ["rejected", "cancelled", "apply_recovery_required", "applied_recovery", "applied_editor", "asset_copied", "asset_partial"]): return false
 	if Engine.is_editor_hint() and _startup_editor_dirty(): return false
 	_work_completion_context_index = message_history.size()
 	message_history.append({"role": "system", "content": "ORCA WORK COMPLETION CHECK: The current Work checklist still has unfinished items. Continue any safe remaining step now using the latest project evidence and existing permissions. Do not repeat applied work, bypass blockers, or start a new task. If blocked, record it and report what actually remains. Do not claim saved or verified without matching evidence.\n" + _work_completion_summary()})
@@ -2853,6 +2950,8 @@ func _dispose_editor_proposal(proposal: Dictionary) -> void:
 
 
 func _clear_editor_proposals() -> void:
+	_dispose_editor_proposal(_pending_texture_refresh)
+	_pending_texture_refresh = {}
 	for proposal in _proposals.values(): _dispose_editor_proposal(proposal)
 	_proposals.clear()
 	_session_activity_ids.clear()
@@ -2991,7 +3090,7 @@ func _format_recovery_checkpoint() -> String:
 		if not name.is_valid_identifier():
 			name = "unknown_tool"
 		var outcome := str(receipt.get("outcome", "unknown"))
-		if outcome not in ["completed", "failed", "cancelled", "applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required", "rejected", "no_changes"]:
+		if outcome not in ["completed", "failed", "cancelled", "applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required", "rejected", "no_changes", "asset_copied", "asset_partial"]:
 			outcome = "unknown"
 		lines.append("- %s: %s" % [name, outcome])
 	if not _loop_cleanup_outcome.is_empty():
@@ -3986,6 +4085,7 @@ func _recalculate_session_cost() -> void:
 
 
 func _restore_session_usage(usage: Dictionary) -> void:
+	_last_request_budget.clear()
 	_session_input_tokens = maxi(0, int(usage.get("input_tokens", 0)))
 	_session_output_tokens = maxi(0, int(usage.get("output_tokens", 0)))
 	_session_cached_tokens = maxi(0, int(usage.get("cached_tokens", 0)))

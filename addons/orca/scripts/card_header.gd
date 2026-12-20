@@ -41,6 +41,7 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		"reverted": ["Reverted", ""], "interrupted": ["Interrupted", ""],
 		"cancelled": ["Cancelled", ""], "review": ["Review", ""],
 		"asset_imported": ["Imported", ""], "asset_copied": ["Copied", ""],
+		"asset_partial": ["Partial import", ""],
 		"external_text_saved": ["Saved", ""],
 		"external_text_cleanup": ["Saved", "Saved; check cleanup"],
 		"external_text_unconfirmed": ["Save not confirmed", ""],
@@ -84,7 +85,7 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		color = Color(0.95, 0.4, 0.4)
 	elif outcome in ["trust_review", "applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required", "external_text_cleanup", "external_text_unconfirmed", "applied_editor", "save_observed_editor", "reverted_editor", "interrupted", "startup_blocked", "startup_inconclusive", "startup_pending", "startup_skipped"]:
 		color = Color(0.87, 0.7, 0.4)
-	if outcome == "asset_copied":
+	if outcome in ["asset_copied", "asset_partial"]:
 		color = Color(0.87, 0.7, 0.4)
 	_style_badge(label, color)
 	label.get_parent().queue_sort()

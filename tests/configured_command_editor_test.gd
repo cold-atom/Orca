@@ -5,6 +5,7 @@ const Chat = preload("res://addons/orca/scenes/chat_window.tscn")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Commands = preload("res://addons/orca/scripts/configured_commands.gd")
+const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
 
 var failures := PackedStringArray()
@@ -73,7 +74,9 @@ func _run() -> void:
 	var card = view._tool_cards.get("good")
 	_expect(is_instance_valid(card) and card.has_signal("stop_requested"), "saved Work command shows a review card")
 	if is_instance_valid(card) and card.has_signal("stop_requested"):
-		_expect(card._details.text.contains(directory) and card._details.text.contains(executable), "review includes the actual working directory and executable")
+		_expect(card._details.text.contains(directory), "review includes the actual working directory")
+		view.size = UiMetrics.scaled_vector(Vector2(300, 800))
+		await _check_command_identity(card, "approval")
 		_expect(not FileAccess.file_exists(directory.path_join("ran.txt")), "Auto apply cannot authorize the command")
 		card._allow.pressed.emit()
 		await _await_result("good")
@@ -81,6 +84,7 @@ func _run() -> void:
 		var evidence = JSON.parse_string(FileAccess.get_file_as_string(directory.path_join("ran.txt")))
 		_expect(evidence is Dictionary and evidence["cwd"] == directory and evidence["argv"] == literal, "the command ran in the selected directory with literal argv")
 		_expect(card._details.text.contains("private-fixture-stderr"), "combined stdout and stderr remain visible locally")
+		await _check_command_identity(card, "completion")
 		_expect(not JSON.stringify(api.requests[-1]["messages"]).contains("private-fixture-stderr"), "local output must not reach the model")
 	await _finish_turn()
 
@@ -118,9 +122,54 @@ func _run() -> void:
 	_expect(not controller.is_busy() and card._status.text.contains("was stopped"), "Stop resolves the running command rather than only hiding its card")
 	await create_timer(1.1).timeout
 	_expect(not FileAccess.file_exists(directory.path_join("late.txt")), "the owned child did not survive cancellation")
+	await _test_nul_separated_output()
 	await _test_native_directory_name()
 	await _test_disable_during_command()
 	_finish()
+
+
+func _check_command_identity(card, phase: String) -> void:
+	var details: TextEdit = card._details
+	var labels: Array[Node] = details.get_parent().get_children().filter(func(child): return child is Label)
+	var font_size: int = card.get_theme_font_size("font_size", "Label")
+	for multiplier: float in [1.0, 1.5, 2.0]:
+		for child: Label in labels:
+			child.add_theme_font_size_override("font_size", roundi(font_size * multiplier))
+		details.add_theme_font_size_override("font_size", roundi(font_size * multiplier))
+		for frame in 4: await process_frame
+		var identity := labels.filter(func(label):
+			return label.is_visible_in_tree() and label.get_global_rect().end.y <= details.global_position.y + 1.0)
+		_expect(identity.any(func(label): return label.text.contains("build"))
+			and identity.any(func(label): return label.text.contains(executable)),
+			"L04: the exact command ID and executable remain above scrolling details at %s, %.1f× font (first detail line %d)"
+			% [phase, multiplier, details.get_first_visible_line()])
+		_expect(is_equal_approx(view.size.x, UiMetrics.scaled(300))
+			and card.get_global_rect().end.x <= view.get_global_rect().end.x + 1.0
+			and labels.all(func(label): return not label.visible or label.get_global_rect().end.x <= card.get_global_rect().end.x),
+			"command identity and details fit the 300-unit dock at %s, %.1f× font" % [phase, multiplier])
+
+
+func _test_nul_separated_output() -> void:
+	_expect(Commands.save("records", executable, directory, _arguments("records"), 5).is_empty(),
+		"configure a command that emits two NUL-separated filenames")
+	var output := "雪.txt".to_utf8_buffer()
+	output.append(0)
+	output.append_array("end.txt".to_utf8_buffer())
+	output.append(0)
+	var receipt := Commands._from_native(PackedStringArray(["RESULT", "exited", "0", str(output.size()), "0"]), output)
+	_expect(receipt.local_output == "雪.txt\\0end.txt\\0" and receipt.output_dropped == 0,
+		"L05: a Unicode tail with NUL separators retains every record with zero dropped bytes: " + JSON.stringify(receipt))
+	_send("Run the saved filename list.")
+	_call("named_records", {"command_id": "records"})
+	var card = view._tool_cards.get("named_records")
+	_expect(is_instance_valid(card), "the listing opens an exact command review")
+	if not is_instance_valid(card): return
+	card._allow.pressed.emit()
+	await _await_result("named_records")
+	_expect(card._details.text.ends_with("雪.txt\\0end.txt\\0"), "L05: the live command card shows both filename records")
+	_expect(_result("named_records").contains("code 0") and not JSON.stringify(api.requests[-1]).contains("雪.txt")
+		and not JSON.stringify(view._session["events"]).contains("end.txt"), "the output still stays out of provider requests and History")
+	await _finish_turn()
 
 
 func _test_native_directory_name() -> void:
@@ -156,13 +205,16 @@ func _test_disable_during_command() -> void:
 		var dock = plugin.chat_window
 		dock._start_new_session()
 		var owner = dock.agent_controller
+		_expect(owner.set_mode(Controller.AgentMode.BUILD), "use Work for the reloaded dock's command review")
 		var transport := Harness.TestApi.new()
 		owner.set_api_client_for_testing(transport)
-		owner.send_user_message("Run the exact fixture command.")
+		var sent: bool = owner.send_user_message("Run the exact fixture command.")
+		_expect(sent and transport.busy, "the real dock starts a fixture request: " + phase)
 		transport.complete({"content": "", "tool_calls": [{"id": phase, "type": "function",
 			"function": {"name": Commands.NAME, "arguments": JSON.stringify({"command_id": phase})}}]})
 		owner.resolve_configured_command(phase, owner._active_turn_id, true)
-		_expect(owner._active_command_call_id == phase, "the owned command is waiting on the helper")
+		_expect(owner._active_command_call_id == phase, "the owned command is waiting on the helper: %s; %s"
+			% [phase, str(owner.message_history.back().get("content", "")).left(180)])
 		if phase == "slow":
 			var deadline := Time.get_ticks_msec() + 4000
 			while not FileAccess.file_exists(output) and Time.get_ticks_msec() < deadline: await process_frame

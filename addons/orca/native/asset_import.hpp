@@ -158,10 +158,18 @@ struct Paths {
         // Existing POSIX directories use native names. Keep portable leaf
         // validation for project asset destinations.
         if (!split(path, 1, parts, false) || parts.empty() || (portable_name && !safe_component(parts.back()))) return false;
-        parent = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        // A directory used only for path resolution need not be readable.
+        // O_PATH still requires search permission for relative lookups; keep
+        // directory-only/no-follow flags and the same held-parent checks.
+#ifdef O_PATH
+        constexpr int directory_flags = O_PATH | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+#else
+        constexpr int directory_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+#endif
+        parent = open("/", directory_flags);
         if (parent < 0 || (excluded && same_parent(*excluded))) return false;
         for (size_t i = 0; i + 1 < parts.size(); ++i) {
-            int next = openat(parent, parts[i].c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+            int next = openat(parent, parts[i].c_str(), directory_flags);
             if (next < 0) return false;
             close(parent);
             parent = next;

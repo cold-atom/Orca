@@ -39,6 +39,15 @@ msgstr "在工作模式下完成影响运行的修改后，结束前检查一次
 msgid "Assign Sprite2D Texture"
 msgstr "为 Sprite2D 指定纹理"
 
+msgid "Refresh Sprite2D Texture"
+msgstr "刷新 Sprite2D 纹理"
+
+msgid "Review texture refresh…"
+msgstr "审查纹理刷新…"
+
+msgid "The image import changed. This Sprite2D may show older pixels."
+msgstr "图像导入已变更。此 Sprite2D 可能仍显示旧像素。"
+
 msgid "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges one saved texture reference. Scene scripts and unrelated resources are not loaded or executed."
 msgstr "目标    %s\n节点    %s\n原纹理  %s\n新纹理  %s\n尺寸    %s × %s\n\n只修改一个已保存的纹理引用。不会加载或执行场景脚本及无关资源。"
 
@@ -2946,6 +2955,9 @@ msgstr "已导入"
 msgid "Copied"
 msgstr "已复制"
 
+msgid "Partial import"
+msgstr "部分导入"
+
 msgid "Asset reference folders"
 msgstr "资产参考文件夹"
 
@@ -3024,8 +3036,8 @@ msgstr "编辑命令"
 msgid "Remove command"
 msgstr "移除命令"
 
-msgid "Run configured command?"
-msgstr "运行已配置的命令？"
+msgid "Configured command: %s"
+msgstr "已配置的命令：%s"
 
 msgid "This runs with your computer account’s permissions. Only the exit status is shared with the model."
 msgstr "命令使用您的计算机账户权限运行。仅退出状态会发送给模型。"

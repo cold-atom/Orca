@@ -1,6 +1,7 @@
 @tool
 extends "res://addons/orca/scripts/mcp_read_card.gd"
 
+var _executable: Label
 var _stop: Button
 
 signal stop_requested(call_id: String, turn_id: int)
@@ -8,21 +9,28 @@ signal stop_requested(call_id: String, turn_id: int)
 
 func _ready() -> void:
 	super._ready()
-	_title.text = "Run configured command?"
 	_help.text = "This runs with your computer account’s permissions. Only the exit status is shared with the model."
 	_allow.text = "Run command"
+	var content := _details.get_parent()
+	_executable = Label.new()
+	_executable.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_executable.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	content.add_child(_executable)
+	content.move_child(_executable, _title.get_index() + 1)
 	_stop = Button.new()
 	_stop.text = "Stop command"
 	_stop.hide()
 	_stop.pressed.connect(_stop_active)
-	_allow.get_parent().add_child(_stop)
+	content.add_child(_stop)
 
 
 func configure(request: Dictionary, turn_id: int) -> void:
 	_id = request["call_id"]
 	_turn = turn_id
+	Localization.bind(_title, &"text", "Configured command: %s", [request["command_id"]])
+	_executable.text = request["executable"]
+	_executable.tooltip_text = _executable.text
 	_details.text = JSON.stringify({
-		"command": request["command_id"], "executable": request["executable"],
 		"arguments": request["arguments"], "working_directory": request["directory"],
 		"timeout_seconds": request["timeout"],
 	}, "  ")

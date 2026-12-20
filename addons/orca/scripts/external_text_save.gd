@@ -41,9 +41,6 @@ static func prepare(id: String, arguments: Dictionary, user_text: String) -> Dic
 
 
 static func _user_named_destination(user_text: String, hint: String) -> bool:
-	const OPENERS := {"`": "`", "\"": "\"", "'": "'", "“": "”", "‘": "’"}
-	const BOUNDARY := " \r\n\t([{=:"
-	const AFTER := " \r\n\t).,;:!?]}"
 	var text := user_text.left(MAX_USER_PATH_SOURCE_CHARS).strip_edges()
 	# An unquoted path can include spaces: accept it only as the complete
 	# suffix. It takes quoting or Save As to disambiguate trailing prose.
@@ -56,14 +53,14 @@ static func _user_named_destination(user_text: String, hint: String) -> bool:
 		if not closing.is_empty():
 			if character == closing:
 				if index - start == hint.length() and text.substr(start, hint.length()) == hint \
-					and (index + 1 == text.length() or text[index + 1] in AFTER):
+					and AssetTransfer._has_path_end_boundary(text, index + 1, AssetTransfer.PATH_TOKEN_AFTER + AssetTransfer.CJK_PUNCTUATION):
 					return true
 				closing = ""
-		elif index == 0 or text[index - 1] in BOUNDARY:
-			if index == bare_start: return true
-			if OPENERS.has(character):
-				closing = OPENERS[character]
-				start = index + 1
+		elif index == bare_start and (index == 0 or text[index - 1] in AssetTransfer.PATH_TOKEN_BEFORE):
+			return true
+		elif AssetTransfer.PATH_QUOTES.has(character) and AssetTransfer._can_open_path_quote(text, index):
+			closing = AssetTransfer.PATH_QUOTES[character]
+			start = index + 1
 	return false
 
 

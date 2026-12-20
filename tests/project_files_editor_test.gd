@@ -84,6 +84,7 @@ func _run() -> void:
 	api.complete({"content": "Done"})
 	await _settle()
 	if DirAccess.dir_exists_absolute(nested):
+		await _test_search_only_ancestor(nested)
 		await _settings_on_limited_filesystem()
 		await _settings_after_staging_cleanup_failure()
 		await _empty_file(nested + "/empty.txt", card)
@@ -104,6 +105,36 @@ func _run() -> void:
 		_expect(DirAccess.dir_exists_absolute(folder), "Revert never removes a folder with new files")
 		await _texture_history(nested)
 	await _finish()
+
+
+func _test_search_only_ancestor(directory: String) -> void:
+	var path := directory.path_join("search_only.txt")
+	var original := "original\r\n"
+	_write(path, original)
+	_send()
+	var id := "search_only_patch"
+	_call(id, {"filepath": path, "base_hash": FileAccess.get_sha256(path),
+		"edits": [{"start_line": 1, "end_line": 1, "replacement": "reviewed"}]}, "apply_patch")
+	var card = view._change_cards.get(id)
+	_expect(is_instance_valid(card), "prepare a reviewed patch inside the writable project")
+	if is_instance_valid(card):
+		var ancestor := ProjectSettings.globalize_path("res://").simplify_path().get_base_dir()
+		var permissions := FileAccess.get_unix_permissions(ancestor)
+		var search_only := FileAccess.UNIX_EXECUTE_OWNER | FileAccess.UNIX_EXECUTE_GROUP | FileAccess.UNIX_EXECUTE_OTHER
+		var changed := FileAccess.set_unix_permissions(ancestor, search_only)
+		_expect(changed == OK and FileAccess.get_unix_permissions(ancestor) == search_only and FileAccess.file_exists(path),
+			"the ancestor has search-only mode and the existing file is reachable")
+		card._apply_button.pressed.emit()
+		_expect(FileAccess.get_file_as_bytes(path) == "reviewed\r\n".to_utf8_buffer(),
+			"L06: reviewed Apply can replace a file through a search-only ancestor: " + _result(id))
+		await _complete_turn()
+		card._revert_button.pressed.emit()
+		var restored := FileAccess.set_unix_permissions(ancestor, permissions)
+		_expect(restored == OK and FileAccess.get_file_as_bytes(path) == original.to_utf8_buffer()
+			and card._proposal["status"] == "reverted", "the reviewed inverse restores the exact bytes through the same ancestor")
+		DirAccess.remove_absolute(path)
+	else:
+		await _complete_turn()
 
 
 func _settings_on_limited_filesystem() -> void:

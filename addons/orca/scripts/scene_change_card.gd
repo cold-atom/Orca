@@ -19,6 +19,8 @@ var _reject_button: Button
 var _revert_button: Button
 var _details_button: Button
 var _automatic_button: Button
+var _texture_stale_note: Label
+var _texture_refresh_button: Button
 var _automatic := false
 var _expanded := false
 
@@ -59,6 +61,12 @@ func _ready() -> void:
 	details.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_child(details)
+	_texture_stale_note = Label.new()
+	_texture_stale_note.text = "The image import changed. This Sprite2D may show older pixels."
+	_texture_stale_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_texture_stale_note.add_theme_color_override("font_color", Color(0.87, 0.7, 0.4))
+	_texture_stale_note.hide()
+	content.add_child(_texture_stale_note)
 	var footer := CardFooter.new()
 	content.add_child(footer)
 	_open_button = Button.new()
@@ -91,10 +99,17 @@ func _ready() -> void:
 	_revert_button.visible = false
 	_revert_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "revert"))
 	actions.add_child(_revert_button)
+	_texture_refresh_button = Button.new()
+	_texture_refresh_button.name = "ReviewTextureRefresh"
+	_texture_refresh_button.text = "Review texture refresh…"
+	_texture_refresh_button.hide()
+	_texture_refresh_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "review_texture_refresh"))
+	actions.add_child(_texture_refresh_button)
 
 
 func configure(proposal: Dictionary) -> void:
 	_proposal = proposal
+	set_texture_import_stale(false)
 	_automatic = proposal.get("_auto_apply", false)
 	var summary: Dictionary = proposal.get("scene_summary", {})
 	var trust_review := str(proposal.get("approval_stage", "")) in ["script_trust", "instance_trust"]
@@ -115,7 +130,7 @@ func configure(proposal: Dictionary) -> void:
 		var target := str(proposal.get("filepath", ""))
 		match str(summary.get("operation", "create_scene")):
 			"assign_sprite_texture":
-				_title_label.text = "Assign Sprite2D Texture"
+				_title_label.text = "Refresh Sprite2D Texture" if proposal.get("texture_refresh", false) else "Assign Sprite2D Texture"
 				var texture_values := [target, str(summary.get("node_path", "")), str(summary.get("before_texture", "")), str(summary.get("texture_path", "")), str(summary.get("width", "")), str(summary.get("height", ""))]
 				if editor_current:
 					Localization.bind(details, &"text", "Target    %s\nNode      %s\nPrevious  %s\nTexture   %s\nSize      %s × %s\n\nChanges the live texture with Godot Undo. Earlier edits are preserved. Save the scene when ready.", texture_values)
@@ -221,6 +236,12 @@ func set_status(status: String, message: String) -> void:
 	_automatic_button.hide()
 	_revert_button.visible = status in ["applied", "applied_recovery", "revert_failed", "applied_editor", "saved_editor", "save_observed_editor"]
 	_revert_button.text = ("Undo" if _automatic else "Revert in editor") if _proposal.get("application_strategy") == "editor_current" else "Revert"
+	if _proposal.get("texture_refresh", false):
+		# Native Undo retains the earlier pixels even when the prior revision
+		# cannot satisfy the guarded inverse's import check.
+		_revert_button.hide()
+		_validation_label.text = message
+	if status == "reverted_editor": set_texture_import_stale(false)
 	_open_button.disabled = status not in ["applied", "applied_recovery", "revert_failed", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
 	if editor_statuses.has(status):
 		_validation_label.text = message
@@ -235,6 +256,15 @@ func set_status(status: String, message: String) -> void:
 func set_revert_available(available: bool) -> void:
 	_revert_button.disabled = not available
 	_revert_button.tooltip_text = ("Revert rechecks the reviewed editor state and Undo history." if _proposal.get("application_strategy") == "editor_current" else "Revert rechecks current file state.") if available else "Revert is available in idle Work mode."
+
+
+func set_texture_import_stale(stale: bool) -> void:
+	_texture_stale_note.visible = stale
+	_texture_refresh_button.visible = stale
+
+
+func set_texture_refresh_available(available: bool) -> void:
+	_texture_refresh_button.disabled = not available
 
 
 func _request_decision(action: String) -> void:

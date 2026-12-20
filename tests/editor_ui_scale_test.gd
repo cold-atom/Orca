@@ -8,6 +8,9 @@ const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd
 const ChangeCard = preload("res://addons/orca/scripts/change_card.gd")
 const DiffUtils = preload("res://addons/orca/scripts/diff_utils.gd")
 const ToolActivityGroup = preload("res://addons/orca/scripts/tool_activity_group.gd")
+const Config = preload("res://addons/orca/scripts/config.gd")
+const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
+const Harness = preload("res://tests/startup_verification_editor_test.gd")
 
 class MemorySessionStore:
 	extends RefCounted
@@ -159,6 +162,7 @@ func _run() -> void:
 			_expect(panel.get_combined_minimum_size().x <= UiMetrics.scaled(280) and card_rect.encloses(model.get_global_rect()) and card_rect.encloses(response_mode.get_global_rect()), "model/mode footer must stay inside a narrow real-editor card at %.1fx fonts" % font_multiplier)
 			_expect(model.get_global_rect().end.x <= response_mode.get_global_rect().position.x and response_mode.text == "Plan", "long model names must not overlap or displace the response mode")
 			_expect(model.tooltip_text == model_name and model.max_lines_visible == 2, "editor footer must preserve full model identity while bounding wrapped height")
+	await _test_request_budget_history(view)
 	view.queue_free()
 	await process_frame
 	await _test_code_navigation_layout()
@@ -236,6 +240,49 @@ func _test_request_budget_header(view) -> void:
 	_expect(view.context_label.text == "Context 2.0k", "normal controller usage updates must resume after the isolated layout check")
 	usage_signal.emit(original_usage)
 	view.metrics_row.visible = was_visible
+
+
+func _test_request_budget_history(view) -> void:
+	var settings := EditorInterface.get_editor_settings()
+	settings.set_setting(Config.SETTING_PROVIDER, "openai")
+	settings.set_setting("orca/providers/openai/api_key", "synthetic")
+	settings.set_setting("orca/providers/openai/model", "gpt-4o")
+	var api := Harness.TestApi.new()
+	var controller = view.agent_controller
+	controller.set_api_client_for_testing(api)
+	view._start_new_session()
+	view.prompt_input.text = "Report a healthy request."
+	view.send_button.pressed.emit()
+	_expect(api.requests.size() == 1, "the fixture dispatches one healthy request")
+	if api.requests.is_empty(): return
+	api.busy = false
+	api.request_completed.emit(api.requests[0]["id"], {"model": "gpt-4o", "usage": {"prompt_tokens": 80,
+		"completion_tokens": 20, "total_tokens": 100}, "choices": [{"message": {"content": "Healthy."}}]})
+	await process_frame
+	var healthy: String = view._session["id"]
+	_expect(view.context_label.text == "Context 100 / 128.0k", "the healthy conversation shows its provider-reported usage")
+
+	view._start_new_session()
+	var constrained_model := "gpt-4o-orca-budget-fixture"
+	settings.set_setting("orca/providers/openai/model", constrained_model)
+	ModelMetadata.set_runtime_metadata("openai", constrained_model, {"context_window": 32768})
+	view.prompt_input.text = "超出预算 ".repeat(8000)
+	view.send_button.pressed.emit()
+	await process_frame
+	var blocked: Dictionary = view._last_usage_summary.get("request_budget", {})
+	_expect(api.requests.size() == 1 and blocked.get("status") == "blocked" and blocked.get("context_limit") == 32768
+		and view.context_label.text.begins_with("Request ~"), "a real 32K request is blocked locally and displays its own estimate")
+
+	view.history_button.pressed.emit()
+	view.history_view.session_requested.emit(healthy)
+	_expect(view._session["id"] == healthy and view.metrics_row.is_visible_in_tree(), "History restores the healthy conversation directly")
+	var state: Dictionary = controller._session_usage_summary()
+	_expect(not state.has("request_budget") and state.get("context_tokens") == 100 and state.get("context_limit") == 128000,
+		"L08: restored usage excludes the previous conversation's transient estimate")
+	_expect(view.context_label.text == "Context 100 / 128.0k" and not view.context_label.tooltip_text.contains("Local request estimate"),
+		"L08: History updates the visible context and tooltip immediately: " + view.context_label.text)
+	_expect(api.requests.size() == 1, "restoring History does not replay either request")
+	ModelMetadata.remove_runtime_metadata("openai", constrained_model)
 
 
 func _test_timeout_card_layout(settings) -> void:

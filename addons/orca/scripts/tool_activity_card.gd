@@ -175,6 +175,7 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 	if _tool_name == "verify_game_run" and outcome == "completed" and str(data.get("status", "")) in ["passed", "failed", "pending", "inconclusive"]:
 		display_outcome = "startup_" + str(data["status"])
 	elif _tool_name == "verify_game_run" and outcome == "completed": display_outcome = "startup_pending"
+	elif _tool_name == "import_local_asset" and outcome == "applied": display_outcome = "asset_imported"
 	CardHeader.set_status(_status_label, display_outcome)
 	Localization.bind(_duration_label, &"text", "Duration: %s", [_format_duration(_duration_ms)])
 	var tooltip_parts: Array = _status_label.get_meta(Localization.BINDINGS)[&"tooltip_text"]["parts"].duplicate(true)
