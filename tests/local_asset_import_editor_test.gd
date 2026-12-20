@@ -502,24 +502,25 @@ func _test_disable_during_native_transfer() -> void:
 		transport.complete({"content": "", "tool_calls": [{"id": stage, "type": "function",
 			"function": {"name": name, "arguments": JSON.stringify(args)}}]})
 		if stage != "reference": owner.resolve_edit(stage, owner._active_turn_id, true)
-		var receipt_marker: String = published if stage == "committed_text" else marker
 		var deadline := Time.get_ticks_msec() + 5000
-		while not FileAccess.file_exists(receipt_marker) and Time.get_ticks_msec() < deadline: await process_frame
-		_expect(FileAccess.file_exists(receipt_marker) and owner.is_busy(),
+		while not FileAccess.file_exists(marker) and Time.get_ticks_msec() < deadline: await process_frame
+		var pid := int(FileAccess.get_file_as_string(marker)) if FileAccess.file_exists(marker) else 0
+		_expect(_fixture_process_running(pid) and owner.is_busy(),
 			"helper reached the owned %s boundary: %s" % [stage, str(owner.message_history.back().get("content", "")).left(256)])
 		if stage == "committed_asset":
 			_expect(filesystem.resources_reimported.get_connections().size() == import_observers + 1, "the committing asset copy holds one scoped import observer")
-		var pid := int(FileAccess.get_file_as_string(marker)) if stage != "committed_text" and FileAccess.file_exists(marker) else 0
 		EditorInterface.set_plugin_enabled("orca", false)
 		var remaining_observers := filesystem.resources_reimported.get_connections().size()
 		_expect(not is_instance_valid(owner), "disabling Orca frees the owner during " + stage)
-		if stage == "committed_text": FileAccess.open(published + ".release", FileAccess.WRITE).close()
-		if stage == "committed_asset": FileAccess.open(marker + ".release", FileAccess.WRITE).close()
+		var committed: bool = stage in ["committed_text", "committed_asset"]
+		if committed: FileAccess.open(marker + ".release", FileAccess.WRITE).close()
 		OS.unset_environment("ORCA_TEST_HELPER_UNLOAD_MARKER")
 		var settling := Time.get_ticks_msec() + 2000
 		while _fixture_process_running(pid) and Time.get_ticks_msec() < settling: await process_frame
 		for _frame in 8: await process_frame
-		_expect(not _fixture_process_running(pid), "the private helper pipe closes during " + stage)
+		_expect(not _fixture_process_running(pid), "the helper exits during " + stage)
+		if committed:
+			_expect(FileAccess.file_exists(marker + ".eof"), "the private helper pipe closes during " + stage)
 		if stage in ["wave", "text"]: _expect(not FileAccess.file_exists(destination), "disable before commit leaves no destination")
 		if stage == "committed_text": _expect(FileAccess.get_file_as_string(published) == text, "disable after commit preserves the exact external text")
 		if stage == "committed_asset":
@@ -560,10 +561,10 @@ func _test_stale_reference_settings() -> void:
 
 func _fixture_process_running(pid: int) -> bool:
 	if pid <= 0: return false
-	# This runner is Linux-only. Godot rejects queries about an already
-	# reaped child, so inspect only the exact PID recorded by the fixture.
-	var stat_path := "/proc/%d/stat" % pid
-	return FileAccess.file_exists(stat_path) and not FileAccess.get_file_as_string(stat_path).get_slice(") ", 1).begins_with("Z ")
+	# Inspect the fixture without reaping it. Linux reports zero length for
+	# procfs, so only a stream read sees the Z state of an exited child.
+	var stat := FileAccess.open("/proc/%d/stat" % pid, FileAccess.READ)
+	return stat != null and not stat.get_line().get_slice(") ", 1).begins_with("Z ")
 
 
 func _test_reference_workflows() -> void:

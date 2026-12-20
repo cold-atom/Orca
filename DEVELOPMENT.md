@@ -3047,6 +3047,15 @@ negative-fixture diagnostics are matched once by exact message and source
 location. The normal-editor runner retains its strict error/warning gate and
 the wrappers reject missing completion, abnormal exits and timeouts.
 
+The isolated editor bootstrap seeds missing `gpt-4o` and `gpt-4o-mini`
+metadata from the built-in catalog so the startup dock and synthetic chats
+can run without a live `models.dev` request for either model.
+
+The Linux asset-import editor test verifies that each helper is running before
+plugin unload. After a committed asset or text save, the helper sends its reply
+and records EOF on the private pipe. The test reads `/proc/<pid>/stat` as a
+stream to distinguish a live helper from an exited child awaiting collection.
+
 A committed automated suite exists under `tests/`:
 
 - `api_client_test.gd` verifies media-type recognition, fragmented SSE reconstruction, clean-EOF event flushing, bounded opaque tool-call metadata, provider-scoped finish-reason compatibility, structured failure metadata, raw-buffer behavior, tool-call validation, terminal ownership, and lifecycle signal IDs.

@@ -3,6 +3,8 @@ extends EditorPlugin
 
 ## Installed and enabled only by run_editor_test.py in a disposable project.
 const CASES := ["project_auto_apply_editor_test.gd", "scene_instance_editor_test.gd", "practical_authoring_editor_test.gd", "startup_verification_editor_test.gd", "editor_transform_test.gd", "editor_scene_property_test.gd", "editor_scene_script_test.gd", "task_resume_editor_test.gd", "card_status_editor_test.gd", "auto_apply_editor_test.gd", "editor_ui_scale_test.gd", "remembered_edit_editor_test.gd", "update_editor_test.gd", "localization_editor_test.gd", "project_inspection_editor_test.gd", "support_reminder_editor_test.gd", "editor_unsaved_state_test.gd", "editor_scene_inspector_editor_test.gd", "diagnostics_editor_integration_test.gd", "plugin_lifecycle_test.gd", "managed_settings_editor_test.gd", "onboarding_editor_test.gd", "native_helper_editor_test.gd"]
+const Config = preload("res://addons/orca/scripts/config.gd")
+const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
 var _finished := false
 
 
@@ -14,6 +16,11 @@ func _enter_tree() -> void:
 		push_error("Unsupported isolated editor test case.")
 		get_tree().quit(2)
 		return
+	# Both the startup dock and synthetic chats can request public metadata.
+	# Seed the two standard models in the disposable editor before either opens.
+	for model in ["gpt-4o", "gpt-4o-mini"]:
+		if Config.get_cached_model_metadata("openai", model).is_empty():
+			Config.set_cached_model_metadata("openai", model, ModelMetadata.resolve(model, "https://api.openai.com/v1"))
 	call_deferred("_run_case", case_name)
 
 
