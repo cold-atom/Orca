@@ -33,6 +33,8 @@ static func prepare(id: String, arguments: Dictionary, live: bool = false) -> Di
 			"validation": {"valid": true, "message": "Validated a native Sprite2D and its imported image against the current editor scene."},
 			"status": "pending", "_texture_image": image,
 		}
+	if Engine.is_editor_hint() and _texture_remap(arguments["texture_path"]).is_empty():
+		return _failure("The image needs a current Godot import for its own project path. Finish importing it before assigning it.")
 	var built := _candidate(old, arguments["node_path"], arguments["texture_path"])
 	if not built.get("success", false): return built
 	var summary: Dictionary = built["summary"]
@@ -53,6 +55,8 @@ static func validate_candidate(proposal: Dictionary) -> String:
 	if str(proposal["old_content"]).sha256_text() != proposal["old_hash"] or str(proposal["new_content"]).sha256_text() != proposal["new_hash"]: return "The retained scene hashes no longer match the reviewed source."
 	var image := _read_texture(operation["texture_path"])
 	if not image.get("success", false) or image.get("sha256") != proposal["texture_hash"]: return "The reviewed texture changed or is unavailable. Prepare a new proposal."
+	if Engine.is_editor_hint() and _texture_remap(operation["texture_path"]).is_empty():
+		return "The reviewed texture no longer has a current Godot import for its own project path."
 	if proposal.get("reference_hashes") != {operation["texture_path"]: image["sha256"]}: return "The texture reference binding changed."
 	var rebuilt := _candidate(proposal["old_content"], operation["node_path"], operation["texture_path"])
 	if not rebuilt.get("success", false) or rebuilt.get("content") != proposal["new_content"]: return "The candidate is not the exact reviewed single-texture reference edit."
@@ -129,6 +133,49 @@ static func _read_texture(path: String, max_bytes: int = MAX_TEXTURE_BYTES) -> D
 	hash.start(HashingContext.HASH_MD5)
 	hash.update(bytes)
 	return {"success": true, "sha256": sha256, "md5": hash.finish().hex_encode(), "width": dimensions.x, "height": dimensions.y}
+
+
+static func _texture_remap(path: String) -> Dictionary:
+	# Read only literal engine fields. A copied sidecar must not point to the
+	# original cache, even though Godot can still load that cache successfully.
+	var sidecar := path + ".import"
+	if not Boundary._validate_project_file(sidecar).is_empty(): return {}
+	var file := FileAccess.open(sidecar, FileAccess.READ)
+	if file == null: return {}
+	var size := file.get_length()
+	var bytes := file.get_buffer(size) if size > 0 and size <= 16384 else PackedByteArray()
+	file.close()
+	if bytes.is_empty() or bytes.size() != size or bytes.has(0): return {}
+	var metadata := bytes.get_string_from_utf8()
+	if metadata.to_utf8_buffer() != bytes: return {}
+	var cache_prefix := "res://.godot/imported/".path_join(path.get_file() + "-" + path.md5_text() + ".")
+	var section := ""
+	var remap := {}
+	var source := ""
+	var caches := PackedStringArray()
+	for raw in metadata.split("\n"):
+		var line := raw.strip_edges()
+		if line.begins_with("[") and line.ends_with("]") and line.substr(1, line.length() - 2).is_valid_identifier():
+			section = line
+		elif section == "[remap]" and line.contains("="):
+			var key := line.get_slice("=", 0).strip_edges()
+			if key not in ["importer", "type", "valid", "path"] and not key.begins_with("path."): continue
+			if remap.has(key): return {}
+			remap[key] = line.substr(line.find("=") + 1).strip_edges()
+			if key == "path" or key.begins_with("path."):
+				var feature := key.trim_prefix("path.")
+				if caches.size() >= 8 or (key != "path" and not feature.is_valid_identifier()): return {}
+				var suffix := feature + "." if key != "path" else ""
+				var cache := cache_prefix + suffix + "ctex"
+				if remap[key] != var_to_str(cache) or not Boundary._validate_project_file(cache).is_empty(): return {}
+				caches.append(cache)
+		elif section == "[deps]" and line.get_slice("=", 0).strip_edges() == "source_file":
+			if not source.is_empty(): return {}
+			source = line.substr(line.find("=") + 1).strip_edges()
+	if source != var_to_str(path) or remap.get("importer") != '"texture"' \
+		or remap.get("type") != '"CompressedTexture2D"' or remap.get("valid", "true") != "true" or caches.is_empty():
+		return {}
+	return {"paths": caches, "sha256": metadata.sha256_text()}
 
 
 static func _candidate(content: String, node_path: String, texture_path: String) -> Dictionary:

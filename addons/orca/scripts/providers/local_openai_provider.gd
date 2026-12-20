@@ -163,12 +163,18 @@ func _lmstudio_context(item: Dictionary) -> int:
 		for instance in instances.slice(0, 32):
 			if typeof(instance) != TYPE_DICTIONARY or typeof(instance.get("config")) != TYPE_DICTIONARY:
 				continue
-			var context := int(instance["config"].get("context_length", 0))
+			var context := _valid_context_length(instance["config"].get("context_length"))
 			if context > 0:
 				loaded_contexts.append(context)
 	if not loaded_contexts.is_empty():
 		return loaded_contexts.min()
-	return maxi(0, int(item.get("max_context_length", 0)))
+	return _valid_context_length(item.get("max_context_length"))
+
+
+func _valid_context_length(value) -> int:
+	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or value != floorf(value) or value <= 0 or value > 64000000:
+		return 0
+	return int(value)
 
 
 func _valid_model_id(model_id: String) -> bool:

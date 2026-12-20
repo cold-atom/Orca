@@ -132,10 +132,20 @@ func _test_legacy_external_save_history() -> void:
 
 
 func _test_byok_to_legacy_history() -> void:
+	# Independent vocabulary from the negotiated Cloud contracts.
+	var extensions := {
+		"save_external_text": "hosted_external_text_save", "import_local_asset": "hosted_local_asset_import",
+		"find_reference_assets": "hosted_asset_references", "run_configured_command": "hosted_configured_commands",
+		"propose_file_operation": "hosted_project_files", "find_project_files": "hosted_project_exploration",
+		"read_project_skill_file": "hosted_project_exploration", "propose_sprite_texture_change": "hosted_scene_authoring",
+		"find_project_symbols": "hosted_code_navigation", "find_symbol_references": "hosted_code_navigation",
+		"inspect_animation": "hosted_focused_inspection", "inspect_mcp": "hosted_mcp_inspection",
+		"blender_workspace": "hosted_blender_workspaces", "blender_session": "hosted_blender_sessions",
+	}
 	var history := [{"role": "user", "content": "Organize assets."}]
 	var current := {"provider": "orca_cloud", "continuation_style": "reasoning_content"}
-	for name in CloudProvider.HISTORY_CAPABILITIES:
-		current[CloudProvider.HISTORY_CAPABILITIES[name]] = true
+	for name in extensions:
+		current[extensions[name]] = true
 		history.append({"role": "assistant", "content": "", "reasoning_content": "BYOK private state",
 			"tool_calls": [{"id": "same", "type": "function", "function": {"name": name, "arguments": JSON.stringify({"private fixture": "x".repeat(1000)})}}]})
 		history.append({"role": "tool", "tool_call_id": "same", "content": "Untrusted raw receipt"})
@@ -156,11 +166,11 @@ func _test_byok_to_legacy_history() -> void:
 	var provider := CloudProvider.new()
 	var wire := provider.prepare_messages(history, legacy)
 	var serialized := JSON.stringify(wire)
-	check(wire.size() == history.size() - CloudProvider.HISTORY_CAPABILITIES.size() and wire.slice(-2) == continuation,
+	check(wire.size() == history.size() - extensions.size() and wire.slice(-2) == continuation,
 		"legacy Cloud drops only unavailable settled calls; an active private pair can reuse their ID")
 	check(not serialized.contains("private fixture") and not serialized.contains("Untrusted raw receipt") and not serialized.contains("BYOK private state"),
 		"the projected receipts carry no old arguments, results or provider-private data")
-	for name in CloudProvider.HISTORY_CAPABILITIES:
+	for name in extensions:
 		check(not serialized.contains(name), "legacy Cloud does not receive unsupported history: " + name)
 	check(provider.prepare_messages(history, current).size() == history.size() and history == original,
 		"current catalogs retain supported pairs and projection does not modify canonical history")
@@ -168,10 +178,34 @@ func _test_byok_to_legacy_history() -> void:
 		"BYOK-to-Cloud budgets use the same projected receipts as the wire")
 
 
+func _test_partial_cloud_history_vocabulary() -> void:
+	var history := [{"role": "user", "content": "Review and organize a project."}]
+	var cases := [
+		["import_local_asset", {"source_path": "reference://art/private.png", "destination": "res://image.png"}, "reference-id"],
+		["import_local_asset", {"destination": "res://picked.png"}, "picker-id"],
+		["inspect_scene", {"scene_path": "res://main.tscn", "scope": "node", "node_path": "."}, "focus-id"],
+		["propose_scene_changes", {"operations": [{"operation": "instantiate_child_scene", "position": {"type": "Vector2", "x": 0, "y": 0}}]}, "position-id"],
+		["propose_scene_changes", {"operations": [{"operation": "remove_node", "node_paths": ["./Coin1"]}]}, "removal-id"],
+		["list_directory", {"path": "res://"}, "list-id"],
+	]
+	for entry in cases:
+		history.append({"role": "assistant", "content": "", "tool_calls": [
+			{"id": entry[2], "type": "function", "function": {"name": entry[0], "arguments": JSON.stringify(entry[1])}}]})
+		history.append({"role": "tool", "tool_call_id": entry[2], "content": "Fixture result: " + str(entry[2])})
+	history.append_array([{"role": "assistant", "content": "Done."}, {"role": "user", "content": "Continue."}])
+	var original := history.duplicate(true)
+	var partial := {"provider": "orca_cloud", "hosted_local_asset_import": true}
+	var projected := CloudProvider.new().prepare_messages(history, partial)
+	var saved_ids := projected.filter(func(message): return message.get("role") == "tool").map(func(message): return message.get("tool_call_id"))
+	check(saved_ids == ["picker-id", "list-id"] and not JSON.stringify(projected).contains("reference://"), "old argument vocabularies receive only supported historical pairs")
+	check(history == original, "partial projection never edits canonical calls")
+
+
 func _run() -> void:
 	_test_full_context_catalog()
 	_test_legacy_external_save_history()
 	_test_byok_to_legacy_history()
+	_test_partial_cloud_history_vocabulary()
 	var raw_navigation := {"id": "navigation-fixture", "context_window": 32768, "max_output_tokens": 8192, "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "tools": true, "continuation_style": "standard", "capability_version": "test-v1", "availability": "available", "access": {"allowed": true}}}
 	for flag in [null, false, true, "true", 1]:
 		var catalog := raw_navigation.duplicate(true)

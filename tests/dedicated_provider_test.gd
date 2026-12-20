@@ -18,6 +18,7 @@ var failures := PackedStringArray()
 func _init() -> void:
 	_test_qwen()
 	_test_anthropic()
+	_test_chat_history_ids()
 	_test_scoped_metadata()
 	_test_official_readiness()
 	if failures.is_empty():
@@ -76,6 +77,33 @@ func _test_qwen() -> void:
 
 func _expect(condition: bool, message: String) -> void:
 	if not condition: failures.append(message)
+
+
+func _test_chat_history_ids() -> void:
+	var config := {"provider": "anthropic", "base_url": "https://api.anthropic.com/v1", "model": "claude-sonnet-4-6", "api_mode": "anthropic_messages"}
+	var chat_id := "functions.list_directory:0"
+	var call := {"id": chat_id, "type": "function", "function": {"name": "list_directory", "arguments": "{}"}}
+	var history := [{"role": "user", "content": "Find the source folder."}]
+	for value in ["First listing", "Second listing"]:
+		history.append({"role": "assistant", "content": "", "tool_calls": [call]})
+		history.append({"role": "tool", "tool_call_id": chat_id, "content": value})
+	history.append_array([{"role": "assistant", "content": "Found it."}, {"role": "user", "content": "Continue on Anthropic."}])
+	var original := history.duplicate(true)
+	var native := Anthropic.request_body(history, [], config)
+	_expect(native.get("success", false), "a provider switch can project a settled Chat ID with dots and a colon: " + str(native.get("error", "")))
+	if native.get("success", false):
+		var rows: Array = native["body"]["messages"]
+		var id: String = rows[1]["content"][0]["id"]
+		_expect(id != chat_id and rows[2]["content"][0]["tool_use_id"] == id
+			and rows[4]["content"][0]["tool_use_id"] == rows[3]["content"][0]["id"], "wire-mapped IDs stay paired in each settled batch")
+		_expect(rows[2]["content"][0]["content"] == "First listing" and rows[4]["content"][0]["content"] == "Second listing", "reused historical IDs do not cross batches")
+	_expect(history == original, "ID projection leaves the canonical exchange intact")
+	var invalid := history.slice(0, 3) # No newer user turn: cannot rewrite the active ID.
+	_expect(not Anthropic.request_body(invalid, [], config).get("success", true), "active Anthropic tool IDs stay strict")
+	var duplicate := history.duplicate(true)
+	duplicate[1]["tool_calls"].append(call)
+	duplicate.insert(3, duplicate[2].duplicate())
+	_expect(not Anthropic.request_body(duplicate, [], config).get("success", true), "duplicate raw IDs in one historical batch stay invalid")
 
 
 func _test_anthropic() -> void:

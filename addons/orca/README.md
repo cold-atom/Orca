@@ -6,7 +6,11 @@ This addon targets **Godot 4.7.2 and 4.8**. Orca **1.13.0 — Asset Workflows & 
 adds reviewed asset imports, open-scene Sprite2D texture assignment with Godot
 Undo, text saves outside the project, project file operations and configured
 development commands. See the [1.13.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1130).
-Asset imports and external text saves use the matching verified native helper.
+Disk edits, asset imports and external text saves need the matching verified
+native helper, including with BYOK and local providers.
+
+The latest published stable release is
+[1.12.0 — Mistral, Z.ai & Workflow Reliability](https://github.com/cold-atom/Orca/releases/tag/v1.12.0).
 
 **1.11.0 — Scene Editing & Cloud Reliability** was released
 for Godot 4.7.2. It adds expanded project Auto apply, linked scene placement and
@@ -29,8 +33,9 @@ scopes; Godot import and placement always require review.
 Plugin ZIPs are binary-free. On enable, Orca quietly downloads and verifies this
 platform's credential helper from the matching official GitHub Release if missing.
 Helpers are cached outside the project, with no install prompt or update notice.
-Early Cloud sign-in waits in the existing Account page; BYOK/local providers stay
-usable. The [1.11.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/47540566248)
+Early Cloud sign-in waits in the existing Account page. Chat, project reads and
+reviewed native Undo edits remain available while the helper is being prepared.
+The [1.11.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/47540566248)
 passed Godot/provider/Blender checks and four-platform credential-helper packaging.
 [Release preparation/publication](https://github.com/cold-atom/Orca/actions/runs/47543306460)
 also passed, publishing the ZIP, checksum and four helpers. Live Qwen/Claude
@@ -38,7 +43,7 @@ acceptance remains separate from synthetic fixtures. Interactive
 live-authoring/Godot handoff is verified on Linux; Windows/macOS UI, clean-machine
 setup, real-model quality and Asset Store moderation remain separate. See the
 [1.11.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1110---2026-12-05)
-for the latest published release and the
+for that release and the
 [1.9.0 changelog entry](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#190---2026-11-17)
 for the earlier Blender release and the
 [1.8.0 changelog entry](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#180---2026-11-13)
@@ -58,6 +63,9 @@ for the earlier full feature list.
 2. Open the project in Godot 4.7.2 or 4.8.
 3. Enable **Orca** in **Project > Project Settings > Plugins**.
 4. Open the Orca dock and connect an account or provider.
+
+For a source checkout, a local test ZIP or offline setup, follow the
+[local helper setup](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#local-test-zip-and-offline-helper-setup).
 
 ### Blender setup
 

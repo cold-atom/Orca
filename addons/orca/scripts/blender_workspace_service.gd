@@ -480,7 +480,9 @@ func _import_asset(review: Dictionary, authorized: Callable) -> Dictionary:
 	changed.emit()
 	var result := success("Saved GLB at " + destination + (". Godot imported it as a PackedScene. Rendering and animation behavior still need preview/runtime verification." if imported else ". Godot import was requested but not verified. Inspect the Import dock before placement or claiming success."), {"history_summary": "Reviewed Blender asset source saved; Godot import " + ("observed." if imported else "unverified."), "asset_path": destination, "import_verified": imported})
 	var cleanup := Tools._safe_write_warning(write)
-	if not cleanup.is_empty(): result["content"] += "\nCleanup required: " + cleanup
+	if not cleanup.is_empty():
+		result["model_content"] = result["content"] + "\nCleanup required. See the local change card."
+		result["content"] += "\nCleanup required: " + cleanup
 	return result
 
 static func _import_target_matches(review: Dictionary) -> bool:
@@ -503,7 +505,7 @@ static func _replace_bytes(path: String, bytes, old_hash: String, helper: String
 	var lock := _asset_lock()
 	if lock.is_empty():
 		return Tools._safe_write_result(Tools.SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Another asset replacement is active or its private lock needs recovery. No project bytes were written.")
-	var result := Tools._commit_disk_file(path, bytes, old_hash, helper, Validator.MAX_BYTES, authorized, false, false)
+	var result := Tools._commit_disk_file(path, bytes, old_hash, helper, Validator.MAX_BYTES, authorized, false)
 	DirAccess.remove_absolute(lock)
 	return result
 

@@ -104,6 +104,7 @@ func _run() -> void:
 	EditorInterface.get_resource_filesystem().scan()
 	await _settle()
 	_test_saved_lifecycle()
+	await _test_rapid_revert_during_scan()
 	EditorInterface.open_scene_from_path(GAME)
 	await _settle()
 	var scene := EditorInterface.get_edited_scene_root() as Node2D
@@ -256,6 +257,44 @@ func _test_preflight_does_not_focus(other: Node) -> void:
 	var proposal := Tools.prepare_reviewed_change("propose_scene_changes", "bad", arguments)
 	_expect(not proposal.get("success", true) and not str(proposal.get("error", "")).contains("close") and EditorInterface.get_edited_scene_root() == other, "full child preflight must identify unsupported resources before requesting/changing tabs")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(bad))
+
+
+func _test_rapid_revert_during_scan() -> void:
+	await _settle()
+	var scan_controller := Harness.TestController.new()
+	root.add_child(scan_controller)
+	var scan_api := Harness.TestApi.new()
+	scan_controller.set_api_client_for_testing(scan_api)
+	scan_controller.edit_proposed.connect(func(turn, proposal): scan_controller.resolve_edit(proposal["id"], turn, true))
+	var filesystem := EditorInterface.get_resource_filesystem()
+	var original := FileAccess.get_file_as_string(GAME)
+	for index in 3:
+		var id := "scan_" + str(index)
+		scan_controller.send_user_message("Place a saved fixture coin without running the game.")
+		scan_api.complete({"content": "", "tool_calls": [_wire_call(id, _arguments("ScannedCoin"))]})
+		scan_api.complete({"content": "Placed the coin."})
+		var active := FileAccess.get_file_as_string(GAME)
+		_expect(active.contains("ScannedCoin") and not scan_controller.is_busy(), "the reviewed saved placement commits before the rapid Revert")
+		if not filesystem.is_scanning(): filesystem.scan()
+		_expect(filesystem.is_scanning(), "the rapid Revert overlaps a real Godot editor scan")
+		scan_controller.revert_edit(id)
+		_expect(FileAccess.get_file_as_string(GAME) == active and scan_controller._proposals.get(id, {}).get("status") == "revert_failed",
+			"a user Revert during a scan preserves the applied bytes and remains retryable")
+		await _settle()
+		if index == 2:
+			var independent := active + "\n; saved independently during the wait\n"
+			_write(GAME, independent)
+			scan_controller.revert_edit(id)
+			_expect(FileAccess.get_file_as_string(GAME) == independent,
+				"Revert rechecks the saved bytes after a scan and preserves an independent save")
+			_write(GAME, active)
+			break
+		if scan_controller._proposals.has(id): scan_controller.revert_edit(id)
+		_expect(FileAccess.get_file_as_string(GAME) == original and not scan_controller._proposals.has(id),
+			"an explicit retry refreshes the file checks and restores the original bytes after the scan")
+		await _settle()
+	_write(GAME, original)
+	scan_controller.queue_free()
 
 
 func _test_review_conflicts(scene: Node2D) -> void:

@@ -23,6 +23,8 @@ jobs:
 
   package:
     needs: native-helpers
+    outputs:
+      commit: ${{ steps.stable_tag.outputs.commit }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -30,14 +32,17 @@ jobs:
       ORCA_DISABLE_ACCOUNT_RESTORE: "1"
       ORCA_DISABLE_UPDATE_CHECKS: "1"
       ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS: "1"
+      ORCA_DISABLE_ANALYTICS: "1"
       GODOT_BIN: ${{ github.workspace }}/.ci/Godot_v4.7.2-stable_linux.x86_64
     steps:
       - uses: actions/checkout@v4
         with:
           ref: refs/tags/${{ inputs.tag }}
       - name: Validate stable tag and prepare release notes
+        id: stable_tag
         run: |
           python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", os.environ["RELEASE_TAG"])'
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           notes="docs/releases/${RELEASE_TAG}.md"
           if ! test -s "$notes"; then
             echo "::error::Missing or empty release notes: $notes"
@@ -71,12 +76,12 @@ jobs:
               sys.exit(1)
           sys.exit(0 if execute([binary, "--headless", "--editor", "--path", ".", "--quit"], env) else 1)
           PY
-          "$GODOT_BIN" --headless --path . --script res://tests/update_service_test.gd
+          python3 tests/run_component_test.py update_service_test.gd
           python3 tests/run_editor_test.py update_editor_test.gd
           python3 tests/run_editor_test.py plugin_lifecycle_test.gd --post-update
           python3 -m unittest discover -s tests -p update_package_test.py
           python3 -m unittest discover -s tests -p native_helper_packaging_test.py
-          "$GODOT_BIN" --headless --path . --script res://tests/native_helper_service_test.gd
+          python3 tests/run_component_test.py native_helper_service_test.gd
           python3 -m unittest discover -s tests -p native_helper_download_test.py
           python3 tests/run_editor_test.py native_helper_editor_test.gd
       - name: Build addon-only archive
@@ -92,15 +97,22 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ inputs.tag }}
+      PACKAGE_COMMIT: ${{ needs.package.outputs.commit }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: orca-release
           path: dist
       - name: Publish selected tag
         run: |
+          python3 scripts/check_release_tests.py
           gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md

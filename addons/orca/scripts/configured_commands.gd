@@ -61,6 +61,9 @@ static func save(id: String, executable: String, directory: String, arguments: P
 	if OS.get_name() == "Windows":
 		executable = executable.replace("\\", "/")
 		directory = directory.replace("\\", "/")
+	var without_trailing_slashes := directory.rstrip("/")
+	var root_prefix_length := 3 if OS.get_name() == "Windows" else 1
+	if without_trailing_slashes.length() >= root_prefix_length: directory = without_trailing_slashes
 	var record := {"executable": executable, "directory": directory,
 		"arguments": Array(arguments), "timeout": seconds, "revision": Crypto.new().generate_random_bytes(16).hex_encode()}
 	var error := _record_error(id, record)
@@ -154,7 +157,7 @@ static func run(record: Dictionary, helper: String, tree: SceneTree, authorized:
 	lines.append_array(PackedStringArray(arguments))
 	var stagger_input := "\n".join(lines).to_utf8_buffer().size() >= 4096
 	for line in lines:
-		if not authorized.call():
+		if not Assets._still_authorized(authorized):
 			Assets._close(process, false)
 			return result("cancelled", "The command was stopped before launch.")
 		pipe.store_string(line + "\n")
@@ -168,9 +171,10 @@ static func run(record: Dictionary, helper: String, tree: SceneTree, authorized:
 	var cancelled := false
 	var deadline := expected_deadline
 	while Time.get_ticks_msec() < deadline:
+		if not authorized.is_valid(): break # EOF asks the supervisor to stop its owned group.
 		# A helper can write its final result and exit just after an empty read.
 		var exited := not OS.is_process_running(pid)
-		if not exited and not cancelled and not authorized.call():
+		if not exited and not cancelled and not Assets._still_authorized(authorized):
 			cancelled = true
 			pipe.store_string("stop\n")
 			deadline = mini(deadline, Time.get_ticks_msec() + 4000)

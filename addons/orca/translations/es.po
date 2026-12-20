@@ -3075,6 +3075,9 @@ msgstr "Los comandos configurados solo están disponibles en el editor."
 msgid "Command settings are unavailable or another editor is changing them."
 msgstr "La configuración de comandos no está disponible o la está modificando otro editor."
 
+msgid "That reference folder changed in another editor."
+msgstr "Esa carpeta de referencia cambió en otro editor."
+
 msgid "That command already exists or changed in another editor."
 msgstr "Ese comando ya existe o ha cambiado en otro editor."
 

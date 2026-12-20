@@ -151,18 +151,6 @@ func _target_matches_saved() -> bool:
 	return str(ClassDB.class_get_property(target, "name")) == _target_identity["name"] and target.get_class() == _target_identity["type"] and script_path == _target_identity["script"] and (target == _root.get_ref() or instance_path == _target_identity["instance"])
 
 
-static func capture_save_receipt(path: String) -> Dictionary:
-	# Called synchronously from the public EditorPlugin.scene_saved signal. A
-	# bounded hash/identity receipt is evidence only, never an Apply/Revert grant.
-	return PublicSave.capture_receipt(path)
-
-
-func _matches_save_receipt(receipt: Dictionary) -> bool:
-	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return false
-	var history := EditorInterface.get_editor_undo_redo().get_history_undo_redo(_history_id)
-	return receipt.get("history") is WeakRef and receipt["history"].get_ref() == history and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
-
-
 func _startup_content_matches(content: String, receipt: Dictionary) -> bool:
 	var hash := content.sha256_text()
 	var observed: bool = hash == _observed_saved_hash or (hash == receipt.get("hash") and _matches_save_receipt(receipt))

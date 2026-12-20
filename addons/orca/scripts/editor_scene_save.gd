@@ -127,18 +127,41 @@ static func check_hashes(hashes: Dictionary, except_path: String = "", dirty_pat
 	return ""
 
 
-static func capture_receipt(path: String) -> Dictionary:
+static func capture_receipt(path: String, binding: Dictionary = {}) -> Dictionary:
 	if not Engine.is_editor_hint() or not Boundary._validate_project_file(path).is_empty(): return {}
 	var scene := EditorInterface.get_edited_scene_root()
-	if scene == null or str(ClassDB.class_get_property(scene, "scene_file_path")) != path: return {}
+	var background := scene == null or str(ClassDB.class_get_property(scene, "scene_file_path")) != path
+	if background:
+		if not binding.get("root") is WeakRef: return {}
+		scene = binding["root"].get_ref()
+		var open_roots := EditorInterface.get_open_scene_roots()
+		if scene == null or open_roots.size() > EditorContext.MAX_EDITOR_PATH_CHECKS or scene not in open_roots \
+			or str(ClassDB.class_get_property(scene, "scene_file_path")) != path:
+			return {}
+	if scene.is_queued_for_deletion(): return {}
 	var manager := EditorInterface.get_editor_undo_redo()
+	if manager.is_committing_action(): return {}
 	var history_id := manager.get_object_history_id(scene)
-	if history_id <= 0 or manager.is_committing_action(): return {}
-	var history := manager.get_history_undo_redo(history_id)
+	var history: UndoRedo
+	if background:
+		# Godot returns the global ID (0) for a detached scene tab. Capture
+		# the known scene history at the signal; use the receipt only after the
+		# transaction can confirm the root's own history again.
+		var bound_id: int = binding["history_id"]
+		if history_id not in [0, bound_id]: return {}
+		history = binding["history"].get_ref()
+		if history == null or history != manager.get_history_undo_redo(bound_id): return {}
+	else:
+		if history_id <= 0: return {}
+		history = manager.get_history_undo_redo(history_id)
+		if history == null: return {}
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() > MAX_FILE_BYTES: return {}
-	var bytes := file.get_buffer(file.get_length())
+	var size := file.get_length()
+	var bytes := file.get_buffer(size)
+	var complete := bytes.size() == size and file.get_length() == size
 	file.close()
+	if not complete or bytes.has(0): return {}
 	var content := bytes.get_string_from_utf8()
 	if content.to_utf8_buffer() != bytes: return {}
 	return {"path": path, "hash": content.sha256_text(), "root": weakref(scene), "history": weakref(history), "version": history.get_version(), "index": history.get_current_action(), "count": history.get_history_count(), "action": history.get_current_action_name(), "captured_at": Time.get_ticks_usec()}

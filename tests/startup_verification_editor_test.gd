@@ -9,6 +9,10 @@ const Localization = preload("res://addons/orca/scripts/localization.gd")
 const SCRIPT_PATH := "res://tests/fixtures/startup_check_game.gd"
 const SCENE_PATH := "res://tests/fixtures/startup_check_game.tscn"
 const MENU_PATH := "res://tests/fixtures/startup_check_menu.tscn"
+const SPRITE_SCENE := "res://startup_sprites.tscn"
+const FIRST_TEXTURE := "res://startup_first.png"
+const SECOND_TEXTURE := "res://startup_second.png"
+const REPLACEMENT_TEXTURE := "res://startup_replacement.png"
 
 class TestController extends Controller:
 	func _capture_provider_config() -> Dictionary:
@@ -41,6 +45,15 @@ class HeadlessService extends GameService:
 		var headless := PackedStringArray(["--headless"])
 		headless.append_array(arguments)
 		return OS.execute_with_pipe(executable, headless, false)
+
+
+static func orca_plugin(root_node: Node) -> EditorPlugin:
+	for plugin in root_node.find_children("*", "EditorPlugin", true, false):
+		var script: Script = plugin.get_script()
+		if script != null and script.resource_path == "res://addons/orca/orca.gd":
+			return plugin
+	return null
+
 
 var failures := PackedStringArray()
 
@@ -203,6 +216,9 @@ func _run() -> void:
 		api.complete({"content": "Added comments."})
 		_expect(await _wait_idle(controller) and service.launches == 7 and not controller._startup_check.has_changes() and FileAccess.get_file_as_string(SCRIPT_PATH) == commented, "real reviewed comment-only edits complete without launching the game")
 	else: failures.append("The disposable scene could not be opened")
+	await _test_multiple_sprite_assignments(controller, api)
+	await _test_background_save_all(controller, api)
+	await _test_texture_metadata(controller, api)
 	ProjectSettings.set_setting("application/run/main_scene", original_main)
 	for card in cards: card.queue_free()
 	cards.clear()
@@ -212,6 +228,184 @@ func _run() -> void:
 	for failure in failures: printerr("startup_verification_editor_test: ", failure)
 	print("startup_verification_editor_test: %d failures" % failures.size())
 	quit(0 if failures.is_empty() else 1)
+
+
+func _test_multiple_sprite_assignments(controller: TestController, api: TestApi) -> void:
+	await _settle_editor()
+	var file := FileAccess.open(SPRITE_SCENE, FileAccess.WRITE)
+	file.store_string('[gd_scene format=3]\n[node name="Sprites" type="Node2D"]\n'
+		+ '[node name="First" type="Sprite2D" parent="."]\n[node name="Second" type="Sprite2D" parent="."]\n')
+	file.close()
+	var image := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	for path in [FIRST_TEXTURE, SECOND_TEXTURE, REPLACEMENT_TEXTURE]:
+		image.fill(Color.SKY_BLUE if path == FIRST_TEXTURE else Color.ORANGE if path == SECOND_TEXTURE else Color.VIOLET)
+		_expect(image.save_png(path) == OK, "create the texture fixture " + path)
+	EditorInterface.get_resource_filesystem().scan()
+	await _settle_editor()
+	EditorInterface.open_scene_from_path(SPRITE_SCENE)
+	await _settle_editor()
+	var scene := EditorInterface.get_edited_scene_root()
+	var first := scene.get_node_or_null("First") as Sprite2D
+	_expect(first != null and scene.scene_file_path == SPRITE_SCENE, "open the saved two-sprite fixture")
+	if first == null: return
+
+	controller.send_user_message("Assign both sprite textures without running the game.")
+	_assign_texture(api, "first_art", "./First", FIRST_TEXTURE)
+	_assign_texture(api, "second_art", "./Second", SECOND_TEXTURE)
+	_expect(controller._proposals.has("first_art") and controller._proposals.has("second_art"), "both Sprite2D assignments apply")
+	EditorInterface.save_scene_as(SPRITE_SCENE, false)
+	await _settle_editor()
+	var binding := controller._capture_startup_binding(SPRITE_SCENE)
+	_expect(binding.get("success", false), "two saved assignments to different sprites are both eligible for startup")
+
+	var metadata := FIRST_TEXTURE + ".import"
+	var original := FileAccess.get_file_as_string(metadata)
+	file = FileAccess.open(metadata, FileAccess.WRITE)
+	file.store_string(original + "\n")
+	file.close()
+	_expect(not controller._capture_startup_binding(SPRITE_SCENE).get("success", false),
+		"changing the first sprite's import revision blocks startup even when the latest assignment still matches")
+	file = FileAccess.open(metadata, FileAccess.WRITE)
+	file.store_string(original)
+	file.close()
+
+	var undo := EditorInterface.get_editor_undo_redo()
+	undo.create_action("Clear first sprite texture", UndoRedo.MERGE_DISABLE, scene)
+	undo.add_do_property(first, "texture", null)
+	undo.add_undo_property(first, "texture", first.texture)
+	undo.commit_action()
+	EditorInterface.save_scene_as(SPRITE_SCENE, false)
+	await _settle_editor()
+	var cleared := controller._capture_startup_binding(SPRITE_SCENE)
+	_expect(first.texture == null and not cleared.get("success", false),
+		"removing the first reviewed assignment and saving invalidates startup despite an intact second sprite")
+	_assign_texture(api, "replace_first_art", "./First", REPLACEMENT_TEXTURE)
+	_expect(first.texture != null and first.texture.resource_path == REPLACEMENT_TEXTURE,
+		"replacement texture applies: " + str(controller.message_history.back().get("content", "")))
+	EditorInterface.save_scene_as(SPRITE_SCENE, false)
+	await _settle_editor()
+	var old_image := FileAccess.get_file_as_bytes(FIRST_TEXTURE)
+	image.fill(Color.RED)
+	_expect(image.save_png(FIRST_TEXTURE) == OK, "change the superseded source independently")
+	_expect(controller._capture_startup_binding(SPRITE_SCENE).get("success", false),
+		"a newer assignment to the same sprite supersedes only that sprite's earlier source and import obligation")
+	file = FileAccess.open(FIRST_TEXTURE, FileAccess.WRITE)
+	file.store_buffer(old_image)
+	file.close()
+	api.complete({"content": "Assigned textures."})
+	_expect(await _wait_idle(controller), "multiple-assignment turn settles")
+
+
+func _test_background_save_all(controller: TestController, api: TestApi) -> void:
+	var scene := EditorInterface.get_edited_scene_root()
+	if scene == null or scene.scene_file_path != SPRITE_SCENE: return
+	var first := scene.get_node("First") as Sprite2D
+	for intervening_edit in [false, true]:
+		var id := "save_all_" + str(intervening_edit)
+		controller.send_user_message("Change the first sprite texture without running the game.")
+		var previous := first.texture
+		_assign_texture(api, id, "./First", FIRST_TEXTURE)
+		if first.texture == previous or first.texture == null or first.texture.resource_path != FIRST_TEXTURE:
+			failures.append("apply the reviewed live texture before changing tabs: " + str(controller.message_history.back().get("content", "")))
+			api.complete({"content": "Could not assign the texture."})
+			return
+		EditorInterface.open_scene_from_path(MENU_PATH)
+		await _settle_editor()
+		_expect(EditorInterface.get_edited_scene_root() != scene, "sprite scene is a background tab at Save All")
+		EditorInterface.save_all_scenes()
+		await _settle_editor()
+		_expect(FileAccess.get_file_as_string(SPRITE_SCENE).contains(FIRST_TEXTURE), "Save All writes the reviewed texture on the background tab")
+		EditorInterface.open_scene_from_path(SPRITE_SCENE)
+		await _settle_editor()
+		var bound := controller._capture_startup_binding(SPRITE_SCENE)
+		_expect(bound.get("success", false), "Save All from another tab retains verifiable texture save evidence: " + str(bound.get("error", "")))
+		api.complete({"content": "Changed the sprite."})
+		_expect(await _wait_idle(controller), "Save All turn settles")
+		if intervening_edit:
+			var undo := EditorInterface.get_editor_undo_redo()
+			undo.create_action("Move sprite independently", UndoRedo.MERGE_DISABLE, scene)
+			undo.add_do_property(first, "position", Vector2(20, 30))
+			undo.add_undo_property(first, "position", first.position)
+			undo.commit_action()
+		controller.revert_edit(id)
+		if intervening_edit:
+			_expect(first.position == Vector2(20, 30) and first.texture != null and first.texture.resource_path == FIRST_TEXTURE
+				and controller._proposals.get(id, {}).get("status") == "conflict", "observed background save cannot authorize inverse across a newer Undo action")
+		else:
+			_expect(first.texture == previous and not controller._proposals.has(id), "the exact Save All receipt permits a guarded Revert in editor")
+			if first.texture != previous:
+				# Restore the fixture for the independent-Undo negative control.
+				var undo := EditorInterface.get_editor_undo_redo()
+				undo.create_action("Restore fixture texture", UndoRedo.MERGE_DISABLE, scene)
+				undo.add_do_property(first, "texture", previous)
+				undo.add_undo_property(first, "texture", first.texture)
+				undo.commit_action()
+			EditorInterface.save_scene_as(SPRITE_SCENE, false)
+			await _settle_editor()
+
+
+func _settle_editor() -> void:
+	var filesystem := EditorInterface.get_resource_filesystem()
+	var idle := 0
+	while idle < 6:
+		await process_frame
+		idle = 0 if filesystem.is_scanning() or filesystem.is_importing() else idle + 1
+
+
+func _test_texture_metadata(controller: TestController, api: TestApi) -> void:
+	var paths := ["res://tile [12].png", "res://crlf_texture.png"]
+	var image := Image.create(8, 8, false, Image.FORMAT_RGB8)
+	image.fill(Color.BROWN)
+	for path in paths: _expect(image.save_png(path) == OK, "write imported texture " + path)
+	EditorInterface.get_resource_filesystem().scan()
+	await _settle_editor()
+	var scene := EditorInterface.get_edited_scene_root()
+	if scene == null or scene.scene_file_path != SPRITE_SCENE: return
+	var second := scene.get_node("Second") as Sprite2D
+	var metadata: String = paths[1] + ".import"
+	var original := FileAccess.get_file_as_string(metadata)
+	var file := FileAccess.open(metadata, FileAccess.WRITE)
+	file.store_string(original.replace("\r\n", "\n").replace("\n", "\r\n"))
+	file.close()
+	controller.send_user_message("Use both imported textures without running the game.")
+	for index in paths.size():
+		var path: String = paths[index]
+		var loaded := ResourceLoader.load(path, "Texture2D", ResourceLoader.CACHE_MODE_IGNORE) as Texture2D
+		_expect(loaded != null and loaded.get_size() == Vector2(8, 8), "Godot accepts native metadata for " + path)
+		_assign_texture(api, "metadata_" + str(index), "./Second", path)
+		_expect(second.texture != null and second.texture.resource_path == path,
+			"texture with valid bracketed filename or CRLF metadata can be reviewed and applied: " + str(controller.message_history.back().get("content", "")))
+	file = FileAccess.open(metadata, FileAccess.WRITE)
+	file.store_string(original)
+	file.close()
+	var before := second.texture
+	var proposal := Tools.prepare_reviewed_change("propose_sprite_texture_change", "metadata_drift", {
+		"scene_path": SPRITE_SCENE, "base_hash": FileAccess.get_sha256(SPRITE_SCENE), "node_path": "./Second", "texture_path": paths[0]})
+	_expect(proposal.get("success", false) and not proposal.get("no_changes", true), "review before meaningful texture parameter drift")
+	if proposal.get("success", false) and not proposal.get("no_changes", true):
+		metadata = paths[0] + ".import"
+		original = FileAccess.get_file_as_string(metadata)
+		var changed := original.replace("mipmaps/generate=false", "mipmaps/generate=true")
+		_expect(changed != original, "the texture metadata contains the tested mipmap parameter")
+		file = FileAccess.open(metadata, FileAccess.WRITE)
+		file.store_string(changed)
+		file.close()
+		proposal["_editor_authorization"] = func(): return true
+		var result := Tools.apply_reviewed_change(proposal)
+		_expect(result.contains("import changed") and second.texture == before, "a meaningful import parameter edit still invalidates live Apply")
+		proposal["_editor_transaction"].dispose_pending()
+		file = FileAccess.open(metadata, FileAccess.WRITE)
+		file.store_string(original)
+		file.close()
+	api.complete({"content": "Assigned the imported textures."})
+	_expect(await _wait_idle(controller), "metadata turn settles")
+
+
+func _assign_texture(api: TestApi, id: String, node_path: String, texture_path: String) -> void:
+	var arguments := {"scene_path": SPRITE_SCENE, "base_hash": FileAccess.get_sha256(SPRITE_SCENE),
+		"node_path": node_path, "texture_path": texture_path}
+	api.complete({"content": "", "tool_calls": [{"id": id, "type": "function",
+		"function": {"name": "propose_sprite_texture_change", "arguments": JSON.stringify(arguments)}}]})
 
 
 func _wait_for_smoke(service: GameService) -> void:

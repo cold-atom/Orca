@@ -126,8 +126,11 @@ automatically retried. Verified cached components produce no download request.
 The packaged `native_helpers.json` catalog (`orca-native-helpers-v1`) binds the
 installed plugin version to exact public asset names, sizes and hashes. Assets come
 from that version's release, not `releases/latest`. Supported builds are Linux and
-Windows x86_64, macOS arm64 and macOS x86_64. Unsupported platforms remain usable
-with BYOK/local providers, but cannot use Cloud account persistence.
+Windows x86_64, macOS arm64 and macOS x86_64. The helper is also required for
+regular disk edits, reviewed project file operations that change bytes, local
+asset imports, external text saves and configured commands, regardless of provider.
+On unsupported platforms or while the verified helper is missing, Orca can still
+chat, inspect projects and make supported editor-native Undo edits.
 
 The cache is `OS.get_data_dir()/Orca/native/<sha256>/<asset-name>`, shared by this OS
 user across projects. It is outside the addon, project, updater workspace and
@@ -205,12 +208,29 @@ both generated manifests into source for review. An existing pinned source helpe
 catalog must match these exact helper bytes unless that explicit regeneration flag
 is selected. Never mix a ZIP/catalog and helper assets from separate builds.
 
-For a fresh local plugin test ZIP, use the same completeness-checked packager:
+### Local test ZIP and offline helper setup
+
+Build in a disposable source checkout without a pinned catalog from another
+build. For a write-capable test ZIP on the current native platform:
 
 ```bash
-python3 scripts/package_release.py --output dist/orca-test.zip
+python3 scripts/build_native_helper.py
+python3 scripts/package_release.py --output dist/orca-test.zip --helper-assets dist/helpers
 ```
 
+The helper is separate. Extract the ZIP into a test project and create the
+`Orca/native/<sha256>/` directory under Godot's `OS.get_data_dir()` for that
+editor user (for example, `${XDG_DATA_HOME:-$HOME/.local/share}` on Linux).
+Use the `sha256` from the extracted `addons/orca/native_helpers.json`, and copy
+the matching, byte-identical file from `dist/helpers/` there under its exact
+`asset` filename. Keep it executable by the editor user on Unix (`chmod 700`).
+Import the project before enabling Orca. Its next disk edit can verify the cache
+without an account or a download. An official ZIP can be provisioned the same way
+using its own corresponding release helper. Keep the catalog and helper from the
+same build.
+
+Omit `--helper-assets` for a read-only disk-workflow smoke ZIP from a source
+checkout without a catalog; it can still exercise chat and supported native Undo.
 The version is read from `plugin.cfg`. A test filename does not change metadata
 or publish a release. The packager refuses existing output files and produces a
 checksum without modifying source manifests. A raw

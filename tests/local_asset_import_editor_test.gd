@@ -190,6 +190,7 @@ func _run() -> void:
 		new_card._reject.pressed.emit()
 	await _finish_turn()
 	await _test_reference_workflows()
+	_test_stale_reference_settings()
 	_expect(Import.destination_error("res://addons/ORCA/sprite.png") != "", "protected addon matching is case-insensitive")
 	_expect(Import.destination_error("res://.godot/image.png") != "", "hidden project settings/cache paths are blocked")
 	_expect(Import.destination_error("res://assets/../sprite.png") != "", "noncanonical project paths are blocked")
@@ -200,6 +201,7 @@ func _run() -> void:
 			and Import._user_named_source("Import " + quote + jpeg + closing + " please.", jpeg),
 			"a quoted path must match the exact full name: " + quote)
 	await _test_stop_after_commit()
+	await _test_disable_during_native_transfer()
 	view.queue_free()
 	for frame in 4: await process_frame
 	for failure in failures: print("FAIL: ", failure)
@@ -312,7 +314,9 @@ func _test_live_sprite(source: String) -> void:
 
 
 func _test_external_save() -> void:
-	var target := source_folder.path_join(".handover")
+	var notes_folder := source_folder.path_join("Music: 2025")
+	DirAccess.make_dir_absolute(notes_folder)
+	var target := notes_folder.path_join(".handover")
 	var text := "# Handover\r\n\tCafé 木 — unchanged bytes.\n".repeat(190)
 	controller.set_mode(Controller.AgentMode.PLAN)
 	_send("Plan a note at " + target)
@@ -327,7 +331,7 @@ func _test_external_save() -> void:
 	var hint := "~/" + target.get_file()
 	_send("Write the handover and save it to `" + hint + "`.")
 	_expect(_offered(TextSave.NAME), "Work offers external saving with the matching native helper")
-	OS.set_environment("HOME", source_folder)
+	OS.set_environment("HOME", notes_folder)
 	_call("text_exact", {"text": text, "destination": hint}, TextSave.NAME)
 	OS.set_environment("HOME", home)
 	var card = view._change_cards.get("text_exact")
@@ -410,7 +414,11 @@ func _test_stop_after_commit() -> void:
 	var cancellation := {"recovery": -1}
 	var observed := func(_turn: int, recovery: int): cancellation["recovery"] = recovery
 	controller.request_cancelled.connect(observed)
-	for id in ["confirmed", "no_receipt"]:
+	for id in ["confirmed", "no_receipt", "no_receipt_failure"]:
+		if not view._session_resumable: view._start_new_session()
+		_expect(Config.set_project_edit_default(true) and controller.set_project_auto_apply_enabled(true, true)
+			and controller.set_blender_auto_apply_enabled(true), "interruption fixture starts with active project and workspace grants")
+		var provider_failure: bool = id.ends_with("_failure")
 		var target := source_folder.path_join(id + ".md")
 		_send("Save an external note to `" + target + "`.")
 		_call(id, {"text": "Exact committed text.", "destination": target}, TextSave.NAME)
@@ -418,33 +426,160 @@ func _test_stop_after_commit() -> void:
 		var deadline := Time.get_ticks_msec() + 5000
 		while not FileAccess.file_exists(target) and Time.get_ticks_msec() < deadline: await process_frame
 		_expect(FileAccess.file_exists(target) and controller.is_busy(), "the helper committed and is waiting to send its terminal reply")
-		controller.cancel_current_request()
+		if not provider_failure: controller.cancel_current_request()
 		FileAccess.open(target + ".release", FileAccess.WRITE).close()
+		if provider_failure:
+			await _await_result(id)
+			api.busy = false
+			api.request_failed.emit(api.requests[-1]["id"], {"category": "network", "phase": "body", "message": "Fixture provider disconnected."})
 		while controller.is_busy() and Time.get_ticks_msec() < deadline: await process_frame
 		_expect(not controller.is_busy() and FileAccess.get_file_as_string(target) == "Exact committed text.", "Stop after commit preserves the already published file")
 		var confirmed: bool = id == "confirmed"
 		var events: Array = view._session["events"].filter(func(event): return event.get("type") == "change" and event.get("id") == id)
 		var expected_status := "applied" if confirmed else "apply_recovery_required"
 		var expected_recovery := Controller.CancellationRecovery.CHECKPOINTED if confirmed else Controller.CancellationRecovery.UNSAFE
-		_expect(not events.is_empty() and events[-1]["status"] == expected_status and cancellation["recovery"] == expected_recovery,
+		_expect(not events.is_empty() and events[-1]["status"] == expected_status and (provider_failure or cancellation["recovery"] == expected_recovery),
 			"Stop distinguishes a fast terminal reply from an unconfirmed commit: " + id)
+		controller.apply_project_edit_default()
+		if confirmed:
+			_expect(view._session_resumable and controller.project_auto_apply_enabled() and view.mcp_service.live_work_allowed.call(),
+				"a safe Stop retains authorized Work access")
+		else:
+			_expect(not view._session_resumable and not view.prompt_input.editable and not controller.project_auto_apply_enabled()
+				and not controller.blender_auto_apply_enabled() and not view.mcp_service.live_work_allowed.call()
+				and not controller.set_project_auto_apply_enabled(true), "unsafe Stop/provider failure disables every runtime edit scope: " + id)
+			_expect(Config.project_edit_preference()["enabled"], "becoming view-only preserves the user's saved preference")
+	Config.set_project_edit_default(false)
 	controller.request_cancelled.disconnect(observed)
 	controller.account_service.native_helper = original
 	helper.queue_free()
 
 
+func _test_disable_during_native_transfer() -> void:
+	var filesystem := EditorInterface.get_resource_filesystem()
+	var text := "Fixture text during transfer. ".repeat(250)
+	var wave := source_folder.path_join("fixture.wav")
+	var texture := source_folder.path_join("test.png")
+	var external := source_folder.path_join("unload_text.md")
+	var published := source_folder.path_join("unload_confirmed.md")
+	var published_asset := FOLDER + "unload_copied.png"
+	_expect(References.add("unload-library", source_folder).is_empty(), "approve a reference folder for the unload fixture")
+	for stage in ["reference", "wave", "text", "committed_text", "committed_asset"]:
+		if not EditorInterface.is_plugin_enabled("orca"): EditorInterface.set_plugin_enabled("orca", true)
+		for _frame in 8: await process_frame
+		var plugin = Harness.orca_plugin(root)
+		_expect(is_instance_valid(plugin) and is_instance_valid(plugin.chat_window), "the real dock is enabled before " + stage)
+		if not is_instance_valid(plugin) or not is_instance_valid(plugin.chat_window): return
+		var dock = plugin.chat_window
+		dock._start_new_session()
+		var owner = dock.agent_controller
+		var helper := FixtureHelper.new()
+		helper.path = source_folder.path_join(".text_save_helper_fixture")
+		dock.add_child(helper)
+		owner.account_service.native_helper = helper
+		var transport := Harness.TestApi.new()
+		owner.set_api_client_for_testing(transport)
+		var marker := source_folder.path_join("unload_" + stage + ".pid")
+		var destination := ""
+		var name := ""
+		var args := {}
+		var import_observers := filesystem.resources_reimported.get_connections().size()
+		match stage:
+			"reference":
+				name = References.NAME
+				args = {"reference": "unload-library", "query": ".png"}
+			"wave", "committed_asset":
+				name = Import.NAME
+				destination = FOLDER + "unload_wave.wav" if stage == "wave" else published_asset
+				args = {"destination": destination, "source_path": wave if stage == "wave" else texture}
+			_:
+				name = TextSave.NAME
+				destination = external if stage == "text" else published
+				args = {"text": text, "destination": destination}
+		OS.set_environment("ORCA_TEST_HELPER_UNLOAD_MARKER", marker)
+		var user_text: String = str(args.get("source_path", destination))
+		owner.send_user_message("Handle the reviewed fixture `" + user_text + "`.")
+		transport.complete({"content": "", "tool_calls": [{"id": stage, "type": "function",
+			"function": {"name": name, "arguments": JSON.stringify(args)}}]})
+		if stage != "reference": owner.resolve_edit(stage, owner._active_turn_id, true)
+		var receipt_marker: String = published if stage == "committed_text" else marker
+		var deadline := Time.get_ticks_msec() + 5000
+		while not FileAccess.file_exists(receipt_marker) and Time.get_ticks_msec() < deadline: await process_frame
+		_expect(FileAccess.file_exists(receipt_marker) and owner.is_busy(),
+			"helper reached the owned %s boundary: %s" % [stage, str(owner.message_history.back().get("content", "")).left(256)])
+		if stage == "committed_asset":
+			_expect(filesystem.resources_reimported.get_connections().size() == import_observers + 1, "the committing asset copy holds one scoped import observer")
+		var pid := int(FileAccess.get_file_as_string(marker)) if stage != "committed_text" and FileAccess.file_exists(marker) else 0
+		EditorInterface.set_plugin_enabled("orca", false)
+		var remaining_observers := filesystem.resources_reimported.get_connections().size()
+		_expect(not is_instance_valid(owner), "disabling Orca frees the owner during " + stage)
+		if stage == "committed_text": FileAccess.open(published + ".release", FileAccess.WRITE).close()
+		if stage == "committed_asset": FileAccess.open(marker + ".release", FileAccess.WRITE).close()
+		OS.unset_environment("ORCA_TEST_HELPER_UNLOAD_MARKER")
+		var settling := Time.get_ticks_msec() + 2000
+		while _fixture_process_running(pid) and Time.get_ticks_msec() < settling: await process_frame
+		for _frame in 8: await process_frame
+		_expect(not _fixture_process_running(pid), "the private helper pipe closes during " + stage)
+		if stage in ["wave", "text"]: _expect(not FileAccess.file_exists(destination), "disable before commit leaves no destination")
+		if stage == "committed_text": _expect(FileAccess.get_file_as_string(published) == text, "disable after commit preserves the exact external text")
+		if stage == "committed_asset":
+			_expect(FileAccess.get_file_as_bytes(published_asset) == FileAccess.get_file_as_bytes(texture), "disable after commit preserves the exact copied asset")
+			_expect(filesystem.resources_reimported.get_connections().size() == remaining_observers - 1,
+				"the completed copy releases its import observer")
+
+
+func _test_stale_reference_settings() -> void:
+	var a := source_folder.path_join("First approval")
+	var b := source_folder.path_join("Second approval")
+	DirAccess.make_dir_absolute(a)
+	DirAccess.make_dir_absolute(b)
+	var alias := "stale-settings"
+	_expect(References.add(alias, a).is_empty(), "create the displayed folder approval")
+	var panel := ReferencePanel.new()
+	root.add_child(panel)
+	var rows := panel._rows.get_children().filter(func(row): return row.get_child(0).text.begins_with(alias + " "))
+	_expect(rows.size() == 1, "the original folder is displayed by Settings")
+	if rows.is_empty():
+		panel.queue_free()
+		return
+	var old_button := rows[0].get_child(1) as Button
+	_expect(References.remove(alias, References.records()[alias]["grant"]).is_empty() and References.add(alias, b).is_empty(), "a second settings writer replaces the same alias")
+	var new_record: Dictionary = References.records().get(alias, {})
+	old_button.pressed.emit()
+	_expect(References.records().get(alias, {}) == new_record, "clicking stale Remove must preserve the replacement grant")
+	if not References.records().has(alias): References.add(alias, b)
+	panel.hide()
+	_expect(References.remove(alias, References.records()[alias]["grant"]).is_empty() and References.add(alias, a).is_empty(), "a hidden panel's records change independently")
+	panel.show()
+	rows = panel._rows.get_children().filter(func(row): return row.get_child(0).text.begins_with(alias + " "))
+	_expect(rows.size() == 1 and rows[0].get_child(0).text.contains(a), "returning to Settings refreshes the displayed grant")
+	if rows.size() == 1: rows[0].get_child(1).pressed.emit()
+	_expect(not References.records().has(alias), "a current row can still remove its own grant")
+	panel.queue_free()
+
+
+func _fixture_process_running(pid: int) -> bool:
+	if pid <= 0: return false
+	# This runner is Linux-only. Godot rejects queries about an already
+	# reaped child, so inspect only the exact PID recorded by the fixture.
+	var stat_path := "/proc/%d/stat" % pid
+	return FileAccess.file_exists(stat_path) and not FileAccess.get_file_as_string(stat_path).get_slice(") ", 1).begins_with("Z ")
+
+
 func _test_reference_workflows() -> void:
 	var panel := ReferencePanel.new()
 	root.add_child(panel)
+	var reference_root := source_folder.path_join("Art: 2025")
+	DirAccess.make_dir_absolute(reference_root)
 	panel._name_input.text = "art-library"
 	panel._choose_folder()
 	var chooser := panel._picker
 	chooser.hide()
-	chooser.dir_selected.emit(source_folder)
+	chooser.dir_selected.emit(reference_root)
 	_expect(References.records().has("art-library") and panel._rows.get_child_count() == 1, "a user can add a named reference through Settings")
 	_expect(References.add("invalid", Import.project_root()) != "", "an active project cannot be reused as an external reference")
 
-	var library := source_folder.path_join("library")
+	var library := reference_root.path_join("library")
 	DirAccess.make_dir_absolute(library)
 	DirAccess.copy_absolute(source_folder.path_join("test.jpg"), library.path_join("icon.jpg"))
 	DirAccess.copy_absolute(source_folder.path_join("test.jpg"), library.path_join(".hidden.jpg"))
@@ -460,7 +595,7 @@ func _test_reference_workflows() -> void:
 	var state := GLTFState.new()
 	_expect(gltf.append_from_scene(model, state) == OK and gltf.write_to_filesystem(state, source_folder.path_join("fixture.glb")) == OK, "the real GLB fixture was exported")
 	model.free()
-	_expect(DirAccess.open(source_folder).create_link(library, "linked") == OK, "the fixture has a linked subfolder to exclude")
+	_expect(DirAccess.open(reference_root).create_link(library, "linked") == OK, "the fixture has a linked subfolder to exclude")
 
 	controller.set_mode(Controller.AgentMode.PLAN)
 	_send("Find icon assets in art-library.")
@@ -485,7 +620,8 @@ func _test_reference_workflows() -> void:
 	_send("Bring in another art-library image.")
 	_call("revoked", {"destination": FOLDER + "revoked.jpg", "source_path": "reference://art-library/library/icon.jpg"})
 	var previous := References.records()
-	_expect(References.remove("art-library").is_empty() and References.add("art-library", source_folder).is_empty(), "removing and readding creates a fresh grant")
+	_expect(References.remove("art-library", References.records()["art-library"]["grant"]).is_empty()
+		and References.add("art-library", reference_root).is_empty(), "removing and readding creates a fresh grant")
 	_expect(References.records()["art-library"]["grant"] != previous["art-library"]["grant"], "new grant cannot revive an old review")
 	card = view._change_cards.get("revoked")
 	if is_instance_valid(card): card._approve.pressed.emit()
@@ -536,7 +672,7 @@ func _test_reference_workflows() -> void:
 		and str(partial_event.get("resolution_message", "")).contains(partial_folder + "invalid.jpg"),
 		"History keeps each long batch outcome and counts only the confirmed copy")
 	await _finish_turn()
-	panel._remove_folder("art-library")
+	panel._remove_folder("art-library", References.records()["art-library"]["grant"])
 	_expect(References.records().is_empty(), "removing via Settings clears the remembered folder")
 	panel.queue_free()
 

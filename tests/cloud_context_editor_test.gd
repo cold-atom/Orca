@@ -16,6 +16,10 @@ const Journal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Placement = preload("res://tests/scene_instance_editor_test.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
+const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
+const References = preload("res://addons/orca/scripts/asset_reference_folders.gd")
+const Commands = preload("res://addons/orca/scripts/configured_commands.gd")
+const NativeHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
 const COIN := "res://instance_coin.tscn"
 
 class MemoryAccount extends Account:
@@ -28,6 +32,14 @@ class MemoryAccount extends Account:
 class ProfileController extends Controller:
 	var profile := {}
 	func _capture_provider_config() -> Dictionary: return profile.duplicate(true)
+
+class BudgetController extends ProfileController:
+	func _asset_helper_executable() -> String: return NativeHelper.installed_executable()
+
+class SnapshotMcp extends Node:
+	func snapshot() -> Dictionary:
+		return {"servers": {"fixture-reader": {"name": "Connected fixture library", "profile": "generic",
+			"operations": ["catalog"], "inspection_tools": []}}}
 
 class ReplyApi extends Harness.TestApi:
 	var profile := {}
@@ -124,6 +136,7 @@ func _route(route: String) -> void:
 			account.models = Cloud.normalize_catalog(catalog) if typeof(catalog) == TYPE_DICTIONARY else []
 		controller.account_service = account
 		controller.profile = account.profile_config("gpt-6-1-sol")
+		await _test_32k_editor_budget(controller.profile, account)
 	else:
 		controller.profile = {"provider": "azure", "base_url": "https://parity-fixture.openai.azure.com/openai/v1", "model": "gpt-6.1-sol", "api_key": "synthetic-foundry-key", "api_mode": "responses", "continuation_style": "standard"}
 		controller.profile["confirmed_origin"] = Endpoint.inspect_base_url(controller.profile["base_url"])["origin"]
@@ -273,6 +286,61 @@ func _remove_group(game: String, scene: Node2D) -> void:
 	_expect(result.begins_with("Reverted in editor:") and coins.get_children() == before, "guarded card inverse restores saved group: " + result)
 	EditorInterface.save_scene_as(game, false)
 	await _settle()
+
+
+func _test_32k_editor_budget(profile: Dictionary, account: MemoryAccount) -> void:
+	var script_path := "res://budget_excerpt.gd"
+	_write(script_path, "extends Node\n" + ("# Selected budget_excerpt_fixture code with ordinary editor context.\n").repeat(70))
+	var script := ResourceLoader.load(script_path, "Script") as Script
+	EditorInterface.edit_script(script, 30, 1, true)
+	await _settle()
+	var active_editor := EditorInterface.get_script_editor().get_current_editor()
+	var code := active_editor.get_base_editor() as CodeEdit if active_editor != null else null
+	_expect(code != null and EditorInterface.get_script_editor().get_current_script() == script, "open an ordinary real script before Work budgeting")
+	if code == null: return
+	code.select(10, 0, 35, 0)
+	var scene := EditorInterface.get_edited_scene_root()
+	EditorInterface.get_selection().add_node(scene.get_node("Coins"))
+	_expect(str(EditorContext.capture().get("active_script", {}).get("excerpt", "")).to_utf8_buffer().size() >= 1457,
+		"the real capture contains a useful source excerpt")
+	var directory := OS.get_data_dir().path_join("budget fixture")
+	DirAccess.make_dir_recursive_absolute(directory)
+	_expect(References.add("budget-fixture", directory).is_empty(), "the fixture has an approved reference folder")
+	_expect(Commands.save("budget-fixture", OS.get_executable_path(), directory, PackedStringArray(["--version"]), 5).is_empty(),
+		"the fixture has a configured command")
+	for window in [32768, 65536]:
+		var work := BudgetController.new()
+		var mcp := SnapshotMcp.new()
+		work.add_child(mcp)
+		work.mcp_service = mcp
+		work.account_service = account
+		work.profile = profile.duplicate(true)
+		work.profile.merge({"hosted_context_window": window, "hosted_output_tokens": 8192, "hosted_asset_references": true,
+			"hosted_configured_commands": true, "hosted_mcp_inspection": true, "hosted_external_text_save": true,
+			"hosted_live_sprite_texture": true}, true)
+		work.profile["hosted_context_policy"]["max_input_tokens"] = window
+		root.add_child(work)
+		var transport := Harness.TestApi.new()
+		work.set_api_client_for_testing(transport)
+		_expect(work.send_user_message("hi"), "a synthetic hosted Work turn is admitted to local budgeting")
+		print("Selected editor context / %d Work budget: %d/%d" % [window, work._last_request_budget.get("estimated_tokens", 0), work._last_request_budget.get("input_budget", 0)])
+		_expect(transport.requests.size() == 1, "real selected source and integrations still permit a %d Work greeting: %s" % [window, str(work._last_request_budget)])
+		if transport.requests.size() == 1:
+			var request: Dictionary = transport.requests[0]
+			var names: Array = request["tools"].map(func(tool): return tool["function"]["name"])
+			var messages := JSON.stringify(request["messages"])
+			_expect(request["messages"][-1].get("content") == "hi" and messages.contains("Orca Agent Guide")
+				and "find_reference_assets" in names and "run_configured_command" in names and "inspect_mcp" in names,
+				"budgeting preserves the exact user turn, root guidance and connected tools")
+			_expect(messages.contains("automatic context was omitted") if window == 32768 else
+				messages.contains("budget_excerpt_fixture") and messages.contains("Connected fixture library"),
+				"only the pressured profile omits optional context and reports it")
+			transport.complete({"content": "Hello."})
+		work.queue_free()
+		await _settle()
+	EditorInterface.get_selection().clear()
+	EditorInterface.get_script_editor().close_file(script_path)
+	EditorInterface.set_main_screen_editor("2D")
 
 
 func _legacy_pressure_and_restore(game: String, attachment: Dictionary) -> void:

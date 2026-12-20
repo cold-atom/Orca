@@ -134,6 +134,7 @@ jobs:
         shell: bash
         run: |
           python3 -m unittest discover -s tests -p editor_test_runner_test.py -v
+          python3 -m unittest discover -s tests -p release_test_gate_test.py -v
           python3 tests/run_editor_test.py provider_adapter_editor_test.gd
           python3 tests/run_editor_test.py mistral_provider_editor_test.gd
           python3 tests/run_editor_test.py zhipu_provider_editor_test.gd
@@ -148,6 +149,7 @@ jobs:
           python3 tests/run_editor_test.py local_asset_import_editor_test.gd
           python3 tests/run_editor_test.py configured_command_editor_test.gd
           python3 tests/run_editor_test.py project_files_editor_test.gd
+          python3 tests/run_editor_test.py disk_helper_editor_test.gd
           python3 tests/run_editor_test.py scene_instance_editor_test.gd
           python3 tests/run_editor_test.py project_auto_apply_editor_test.gd
           python3 tests/run_editor_test.py cloud_context_editor_test.gd

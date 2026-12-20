@@ -222,7 +222,7 @@ func _presentation_surfaces() -> void:
 							check(link.get_parent().get_global_rect().grow(1).encloses(label.get_global_rect()), "translated About text stays in its clickable background")
 				if multiplier == 1.0:
 					_capture_preview(locale + "-" + section)
-	check(References.remove(LONG_ALIAS).is_empty(), "remove the localization reference fixture")
+	check(References.remove(LONG_ALIAS, References.records().get(LONG_ALIAS, {}).get("grant", "")).is_empty(), "remove the localization reference fixture")
 	var revision: String = Commands.records().get(LONG_ALIAS, {}).get("revision", "")
 	check(Commands.remove(LONG_ALIAS, revision).is_empty(), "remove the localization command fixture")
 	_fonts(view.settings_view, 1.0)

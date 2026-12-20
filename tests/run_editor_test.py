@@ -23,6 +23,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
     "configured_command_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/configured_command_fixture.py"],
+    "disk_helper_editor_test.gd": ["startup_verification_editor_test.gd"],
     "project_files_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/project_file_uid_probe.gd"],
     "local_asset_import_editor_test.gd": ["startup_verification_editor_test.gd"],
     "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -252,6 +253,49 @@ def prepare_asset_import(project: Path, state: Path) -> bool:
     return True
 
 
+def run_disk_helper_packages(state: Path, binary: str) -> bool:
+    spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package_release.py")
+    package_release = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(package_release)
+
+    source = state / "source" / "addons" / "orca"
+    shutil.copytree(ROOT / "addons" / "orca", source,
+                    ignore=shutil.ignore_patterns("*.import", "__pycache__", "native_helpers.json"))
+    asset_dir = state / "helper-assets"
+    plain = state / "plain.zip"
+    catalogued = state / "with-helper-catalog.zip"
+    package_release.build(source, plain)
+    package_release.build(source, catalogued, helper_assets=asset_dir)
+    helper = asset_dir / "credential_helper_linux.x86_64"
+    if not helper.is_file():
+        print("Build the Linux native helper before running the disk helper package case.", file=sys.stderr)
+        return False
+    passed = True
+    for phase, archive in (("plain", plain), ("uncached", catalogued), ("ready", catalogued)):
+        isolated = state / phase
+        project = isolated / "project"
+        project.mkdir(parents=True)
+        env = dict(os.environ, ORCA_DISABLE_ACCOUNT_RESTORE="1", ORCA_DISABLE_UPDATE_CHECKS="1",
+                   ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS="1", ORCA_DISABLE_ANALYTICS="1",
+                   XDG_CONFIG_HOME=str(isolated / "config"), XDG_DATA_HOME=str(isolated / "data"),
+                   XDG_CACHE_HOME=str(isolated / "cache"), ORCA_TEST_DISK_HELPER=phase)
+        prepare_project(project, "disk_helper_editor_test.gd", archive)
+        if phase == "ready":
+            metadata = json.loads((project / "addons/orca/native_helpers.json").read_text(encoding="utf-8"))
+            entry = next(item for item in metadata["helpers"] if item["asset"] == helper.name)
+            destination = isolated / "data/Orca/native" / entry["sha256"] / helper.name
+            destination.parent.mkdir(parents=True)
+            shutil.copy2(helper, destination)
+        command = [binary, "--headless", "--editor", "--path", str(project), "--no-header"]
+        if not execute([*command, "--import", "--quiet"], env):
+            return False
+        enable_plugins(project)
+        env["ORCA_EDITOR_TEST_CASE"] = "disk_helper_editor_test.gd"
+        passed = execute(command, env, "disk_helper_editor_test: 0 failures", exact_marker=True,
+                         label="disk_helper_editor_test (" + phase + ")") and passed
+    return passed
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("case", choices=CASES)
@@ -299,7 +343,9 @@ def main() -> int:
         parser.error("The Godot executable could not be found")
     with tempfile.TemporaryDirectory(prefix="orca-editor-", dir=args.temp_parent) as folder:
         state = Path(folder).resolve(strict=True)
-        project = state / "project"
+        if args.case == "disk_helper_editor_test.gd":
+            return 0 if run_disk_helper_packages(state, binary) else 1
+        project = state / ("Game: Demo" if args.case == "local_asset_import_editor_test.gd" else "project")
         project.mkdir()
         addon_archive = None
         if args.case == "mcp_editor_test.gd" or args.post_update:

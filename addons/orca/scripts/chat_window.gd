@@ -152,7 +152,6 @@ var _tool_groups_by_call_id: Dictionary = {}
 var _task_tool_arguments: Dictionary = {}
 var _change_cards: Dictionary = {}
 var _startup_cards: Dictionary = {}
-var _startup_event_indices: Dictionary = {}
 var _change_origin_turns: Dictionary = {}
 var _mode_items: Array[Button] = []
 var _mode_panels: Array[PanelContainer] = []
@@ -1319,18 +1318,24 @@ func _on_startup_check_updated(turn_id: int, check: Dictionary) -> void:
 		_finish_stream_before_activity()
 		_close_active_tool_group()
 		var card := StartupCheckCard.new()
+		card.set_meta("startup_event_id", Crypto.new().generate_random_bytes(16).hex_encode())
 		chat_feed.add_child(card)
 		_startup_cards[turn_id] = card
-		_startup_event_indices[turn_id] = _session.get("events", []).size()
-		_append_session_event({"type": "startup_check", "timestamp": Time.get_unix_time_from_system()})
 	_startup_cards[turn_id].configure(check)
 	if check.get("status") == "running": chat_feed.move_child(_startup_cards[turn_id], chat_feed.get_child_count() - 1)
-	var events: Array = _session.get("events", [])
-	var index := int(_startup_event_indices.get(turn_id, -1))
-	if index >= 0 and index < events.size():
-		for field in ["status", "reason", "scene_path", "changed_file_count", "scope"]:
-			events[index][field] = check.get(field, "")
-		_session["events"] = events
+	var id: String = _startup_cards[turn_id].get_meta("startup_event_id")
+	var receipt := {}
+	for event in _session.get("events", []):
+		if event is Dictionary and event.get("type") == "startup_check" and event.get("id") == id and event.get("turn_id") == turn_id:
+			receipt = event
+			break
+	if receipt.is_empty():
+		# Fitting can remove the original event. Record the current verdict,
+		# without updating whichever other event now occupies its old index.
+		receipt = {"type": "startup_check", "id": id, "turn_id": turn_id, "timestamp": Time.get_unix_time_from_system()}
+		_append_session_event(receipt)
+	for field in ["status", "reason", "reason_code", "scene_path", "changed_file_count", "scope"]:
+		receipt[field] = check.get(field, "")
 	_save_current_session()
 	_scroll_to_bottom()
 
@@ -2469,7 +2474,6 @@ func _start_new_session() -> void:
 	_tool_cards.clear()
 	_change_cards.clear()
 	_startup_cards.clear()
-	_startup_event_indices.clear()
 	_tool_event_indices.clear()
 	_task_tool_arguments.clear()
 	_turn_had_tools = false
@@ -2543,7 +2547,6 @@ func _restore_session(session: Dictionary) -> bool:
 	_tool_cards.clear()
 	_change_cards.clear()
 	_startup_cards.clear()
-	_startup_event_indices.clear()
 	_tool_event_indices.clear()
 	_clear_chat_feed()
 	for event in _session.get("events", []):
@@ -3468,7 +3471,11 @@ func _queue_message_label_fit(label: RichTextLabel) -> void:
 	if not is_instance_valid(label) or label.has_meta("fit_queued"):
 		return
 	label.set_meta("fit_queued", true)
-	call_deferred("_fit_message_label", label)
+	call_deferred("_fit_queued_message_label", weakref(label))
+
+
+func _fit_queued_message_label(reference: WeakRef) -> void:
+	_fit_message_label(reference.get_ref() as RichTextLabel)
 
 
 func _fit_message_label(label: RichTextLabel) -> void:

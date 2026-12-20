@@ -40,6 +40,8 @@ func _ready() -> void:
 	_status.hide()
 	add_child(_status)
 	_refresh()
+	visibility_changed.connect(func():
+		if is_visible_in_tree(): _refresh())
 
 
 func _choose_folder() -> void:
@@ -94,13 +96,13 @@ func _refresh() -> void:
 		var remove := Button.new()
 		remove.text = "Remove reference"
 		remove.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		remove.pressed.connect(_remove_folder.bind(alias))
+		remove.pressed.connect(_remove_folder.bind(alias, records[alias]["grant"]))
 		row.add_child(remove)
 		_rows.add_child(row)
 
 
-func _remove_folder(alias: String) -> void:
-	_set_status(References.remove(alias))
+func _remove_folder(alias: String, expected_grant: String) -> void:
+	_set_status(References.remove(alias, expected_grant))
 	_refresh()
 
 

@@ -85,11 +85,20 @@ func _run() -> void:
 	await _settle()
 	if DirAccess.dir_exists_absolute(nested):
 		await _settings_on_limited_filesystem()
+		await _settings_after_staging_cleanup_failure()
 		await _empty_file(nested + "/empty.txt", card)
 		await _auto_apply_conflicts(nested)
 		await _new_dependency_cases(nested)
 		await _spaced_scene_identity(nested)
 		await _unrestorable_deletion(nested)
+		await _dependent_image_import(nested)
+		await _runtime_cleanup_warning(nested)
+		await _crlf_move_reimport(nested)
+		await _registered_global_class(nested)
+		await _removed_destination_parent(nested)
+		await _bom_reference_scan(nested)
+		_oversized_capture_recovery(nested)
+		await _private_recovery_paths(nested)
 		await _operations(nested)
 		card._revert.pressed.emit()
 		_expect(DirAccess.dir_exists_absolute(folder), "Revert never removes a folder with new files")
@@ -167,6 +176,8 @@ func _auto_apply_conflicts(directory: String) -> void:
 		Tools._set_replacement_test_faults({"competing_save_before_publish": 1})
 		card._apply.pressed.emit()
 		_expect(_result("uncertain_delete").begins_with("Recovery required:") and FileAccess.get_file_as_string(note).contains("independent"), "Delete preserves an independent save and reports recovery")
+		_expect(card._note.text.contains(ProjectSettings.globalize_path("res://")) and not _result("uncertain_delete").contains(".orca_backup_"),
+			"a file operation's preserved backup path is available on its local card only")
 		_followup_needs_review("after_delete", directory.path_join("after_delete.gd"))
 	await _complete_turn()
 	_remove_test_backups(directory)
@@ -201,6 +212,62 @@ func _auto_apply_conflicts(directory: String) -> void:
 	Tools._clear_replacement_test_faults()
 	OS.unset_environment("ORCA_TEST_FAULT_INJECTION")
 	_remove_test_backups(directory)
+
+
+func _settings_after_staging_cleanup_failure() -> void:
+	var controller = view.agent_controller
+	var path := "res://project.godot"
+	var setting := "display/window/size/viewport_width"
+	var original := FileAccess.get_file_as_string(path)
+	var original_width = ProjectSettings.get_setting(setting)
+	var new_width: int = int(original_width) + 100
+	var preload_library := OS.get_environment("LD_PRELOAD")
+	for reverting in [false, true]:
+		_send()
+		var id := "staging_cleanup_" + str(reverting)
+		_call(id, {"base_hash": FileAccess.get_sha256(path), "changes": [{"setting_path": setting, "value": new_width}]},
+			"propose_project_settings_changes")
+		var card = view._change_cards.get(id)
+		_expect(is_instance_valid(card), "prepare viewport settings for staging cleanup test")
+		if not is_instance_valid(card):
+			await _complete_turn()
+			break
+		if reverting:
+			card._apply_button.pressed.emit()
+			_expect(ProjectSettings.get_setting(setting) == new_width, "ordinary typed Apply establishes the Revert baseline")
+			await _complete_turn()
+		OS.set_environment("LD_PRELOAD", OS.get_environment("ORCA_TEST_FILE_SYSCALL_LIBRARY"))
+		OS.set_environment("ORCA_TEST_STAGING_UNLINK_FAIL", "1")
+		if reverting: card._revert_button.pressed.emit()
+		else: card._apply_button.pressed.emit()
+		OS.unset_environment("ORCA_TEST_STAGING_UNLINK_FAIL")
+		if preload_library.is_empty(): OS.unset_environment("LD_PRELOAD")
+		else: OS.set_environment("LD_PRELOAD", preload_library)
+		var directory := DirAccess.open("res://")
+		directory.include_hidden = true
+		var staging := Array(directory.get_files()).filter(func(name): return name.begins_with(".orca_tmp_"))
+		var on_disk := FileAccess.get_file_as_string(path)
+		var label := "Revert" if reverting else "Apply"
+		var synced: bool = ProjectSettings.get_setting(setting) == (original_width if reverting else new_width)
+		_expect(synced and (on_disk == original if reverting else on_disk.contains("viewport_width=%d" % new_width)),
+			"%s synchronizes live settings after verified installation with failed staging unlink" % label)
+		_expect(staging.size() == 1 and FileAccess.get_file_as_string("res://" + staging[0]) == on_disk,
+			"%s retains the staging file containing the published bytes" % label)
+		if not reverting:
+			_expect(controller._proposals.get(id, {}).get("status") == "applied_recovery"
+				and _result(id).begins_with("Cleanup required:"), "typed Apply reports the cleanup-qualified success")
+			await _complete_turn()
+			card._revert_button.pressed.emit()
+			await _settle()
+		else:
+			_expect(not controller._proposals.has(id), "cleanup-qualified Revert resolves the typed edit")
+		for name in staging: directory.remove(name)
+		_remove_test_backups("res://")
+		if FileAccess.get_file_as_string(path) != original:
+			_write(path, original)
+		if ProjectSettings.get_setting(setting) != original_width:
+			ProjectSettings.set_setting(setting, original_width)
+		await _settle()
 
 
 func _new_script(id: String, path: String) -> void:
@@ -706,6 +773,365 @@ func _operations(nested: String) -> void:
 		_expect(FileAccess.get_file_as_string(path) == "newer" and FileAccess.get_file_as_string(owner) == source, "directory and exact files recovered")
 
 
+func _dependent_image_import(directory: String) -> void:
+	var controller = view.agent_controller
+	var source := directory.path_join("copy_source.png")
+	var scene := directory.path_join("image_consumer.tscn")
+	var content := '[gd_scene format=3]\n[node name="Art" type="Sprite2D"]\n'
+	var ignored := directory.path_join("unindexed")
+	DirAccess.make_dir_absolute(ignored)
+	_write(ignored.path_join(".gdignore"), "")
+	var image := Image.create(23, 23, false, Image.FORMAT_RGB8)
+	image.fill(Color.RED)
+	image.save_png(source)
+	_write(scene, content)
+	fs.scan()
+	await _settle()
+	_send("Duplicate and assign an image, then check startup.")
+	var copy := ignored.path_join("copy.png")
+	_call("ignored_texture", {"operation": "duplicate", "path": source, "destination": copy})
+	var card = view._change_cards.get("ignored_texture")
+	_expect(is_instance_valid(card), "prepare the ignored-destination duplicate")
+	if not is_instance_valid(card):
+		await _complete_turn()
+		return
+	card._apply.pressed.emit()
+	await _settle()
+	var duplicate: Dictionary = controller._proposals.get("ignored_texture", {})
+	var sidecar := copy + ".import"
+	_expect(FileAccess.file_exists(copy) and FileAccess.get_sha256(sidecar) != duplicate.get("expected_reimports", {}).get(sidecar)
+		and not controller._startup_check.has_changes(), "a copied asset with no Godot reimport does not launch the game by itself")
+	image = Image.create(31, 31, false, Image.FORMAT_RGB8)
+	image.fill(Color.BLUE)
+	image.save_png(source)
+	fs.reimport_files(PackedStringArray([source]))
+	await _settle()
+	var assignment := {"scene_path": scene, "base_hash": content.sha256_text(), "node_path": ".", "texture_path": copy}
+	_call("ignored_assignment", assignment, "propose_sprite_texture_change")
+	card = view._change_cards.get("ignored_assignment")
+	if is_instance_valid(card):
+		_expect(controller._proposals["ignored_assignment"]["scene_summary"]["width"] == 23, "review reads the duplicate's 23-pixel source")
+		card._apply_button.pressed.emit()
+		if FileAccess.get_file_as_string(scene) != content:
+			var loaded := ResourceLoader.load(scene, "PackedScene", ResourceLoader.CACHE_MODE_IGNORE_DEEP) as PackedScene
+			if loaded != null:
+				var sprite := loaded.instantiate() as Sprite2D
+				if sprite != null:
+					print("M01: the reviewed 23-pixel duplicate loads at ", sprite.texture.get_size() if sprite.texture != null else Vector2.ZERO)
+					sprite.free()
+			var binding: Dictionary = controller._capture_startup_binding(scene)
+			print("M01: wrong-cache scene binding accepted: ", binding.get("success", false))
+	_expect(FileAccess.get_file_as_string(scene) == content and _result("ignored_assignment").contains("import"),
+		"a closed scene must not assign a duplicate whose metadata still points at the original cache")
+	await _complete_turn()
+	_write(scene, content)
+	var imported_copy := directory.path_join("imported_copy.png")
+	_send("Duplicate an image into an indexed folder and verify its use.")
+	_call("ready_texture", {"operation": "duplicate", "path": source, "destination": imported_copy})
+	card = view._change_cards.get("ready_texture")
+	_expect(is_instance_valid(card), "prepare an indexed copy for the control")
+	if not is_instance_valid(card):
+		await _complete_turn()
+		return
+	card._apply.pressed.emit()
+	await _settle()
+	_expect(not controller._startup_check.has_changes(), "a successful asset-only copy still has no launch obligation")
+	assignment["texture_path"] = imported_copy
+	var metadata := imported_copy + ".import"
+	var current := FileAccess.get_file_as_string(metadata)
+	var redirected := current.replace(Operation._cache_prefix(imported_copy), Operation._cache_prefix(source))
+	_call("stale_import_assignment", assignment, "propose_sprite_texture_change")
+	card = view._change_cards.get("stale_import_assignment")
+	_expect(is_instance_valid(card), "review an indexed copy before independent metadata drift")
+	if is_instance_valid(card):
+		_write(metadata, redirected)
+		card._apply_button.pressed.emit()
+		_write(metadata, current)
+		_expect(_result("stale_import_assignment").contains("import") and FileAccess.get_file_as_string(scene) == content,
+			"Apply rechecks the duplicate's import remap without changing the reviewed scene")
+	_call("ready_assignment", assignment, "propose_sprite_texture_change")
+	card = view._change_cards.get("ready_assignment")
+	_expect(is_instance_valid(card), "a correctly reimported copy still permits a closed-scene assignment: " + _result("ready_assignment"))
+	if is_instance_valid(card):
+		card._apply_button.pressed.emit()
+		await _settle()
+		var binding: Dictionary = controller._capture_startup_binding(scene)
+		_expect(binding.get("success", false), "the correct source, sidecar and cache qualify for startup: " + str(binding.get("error", "")))
+		_write(metadata, redirected)
+		_expect(not controller._startup_check.is_fresh(binding, Tools._validate_path), "redirected reimport metadata invalidates the source binding")
+		_write(metadata, current)
+		var cache := Operation._cache_prefix(imported_copy) + "ctex"
+		var held := cache + ".fixture-held"
+		_expect(DirAccess.rename_absolute(cache, held) == OK, "temporarily withhold the imported cache")
+		if FileAccess.file_exists(held):
+			_expect(not controller._startup_check.is_fresh(binding, Tools._validate_path), "missing cache invalidates the source binding")
+			DirAccess.rename_absolute(held, cache)
+		_expect(controller._startup_check.is_fresh(binding, Tools._validate_path), "restoring the exact import restores the source binding")
+	await _complete_turn()
+	DirAccess.remove_absolute(ignored.path_join(".gdignore"))
+	for path in [scene, source, source + ".import", copy, sidecar, imported_copy, imported_copy + ".import"]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(ignored)
+	fs.scan()
+	await _settle()
+
+
+func _runtime_cleanup_warning(directory: String) -> void:
+	var controller = view.agent_controller
+	var scene := directory.path_join("startup_control.tscn")
+	var deleted := directory.path_join("unused_runtime.tscn")
+	var original := '[gd_scene format=3]\n[node name="Unused" type="Node"]\n'
+	_write(deleted, original)
+	fs.scan()
+	await _settle()
+	_send("Create a scene, check it, and remove the unused level.")
+	_call("cleanup_control", {"scene_path": scene, "base_hash": "", "operations": [{"operation": "create_scene", "root_name": "ControlScene", "root_type": "Node"}]}, "propose_scene_changes")
+	var card = view._change_cards.get("cleanup_control")
+	_expect(is_instance_valid(card), "prepare a saved runtime scene as the prior startup binding")
+	if not is_instance_valid(card):
+		await _complete_turn()
+		return
+	card._apply_button.pressed.emit()
+	await _settle()
+	var state = controller._startup_check
+	var revision: int = state.revision
+	var binding: Dictionary = controller._capture_startup_binding(scene)
+	_expect(state.accept(binding, {"status": "passed", "scene_path": scene, "criteria": state.DEFAULT_CRITERIA}, Tools._validate_path)
+		and state.has_fresh_result(Tools._validate_path), "start with an accepted synthetic verdict bound to real saved bytes")
+	_call("runtime_cleanup", {"operation": "delete", "path": deleted})
+	card = view._change_cards.get("runtime_cleanup")
+	_expect(is_instance_valid(card), "review the runtime Delete before injecting backup cleanup failure")
+	if is_instance_valid(card):
+		OS.set_environment("ORCA_TEST_FAULT_INJECTION", "1")
+		Tools._set_replacement_test_faults({"backup_cleanup_failure": 1})
+		card._apply.pressed.emit()
+		Tools._clear_replacement_test_faults()
+		OS.unset_environment("ORCA_TEST_FAULT_INJECTION")
+		_expect(controller._proposals["runtime_cleanup"]["status"] == "applied_recovery" and not FileAccess.file_exists(deleted),
+			"runtime Delete committed with a cleanup warning")
+		_expect(state.revision == revision + 1 and state.changed_paths.get(deleted, {}).get("absent", false)
+			and not state.has_fresh_result(Tools._validate_path), "a committed Delete with cleanup invalidates the earlier passing startup binding")
+		_expect(str(controller._capture_startup_binding(scene).get("error", "")).contains("recovery"),
+			"pending file recovery must block startup credit for the new revision")
+	await _complete_turn()
+	if is_instance_valid(card):
+		_expect(state.status == "blocked" and state.reason.contains("recovery"), "the final startup card explains the recovery requirement")
+		card._revert.pressed.emit()
+		await _settle()
+		_expect(FileAccess.get_file_as_string(deleted) == original, "cleanup-qualified runtime Delete retains exact Revert")
+	_remove_test_backups(directory)
+
+
+func _crlf_move_reimport(directory: String) -> void:
+	var source := directory.path_join("crlf_move.png")
+	var moved := directory.path_join("crlf_moved.png")
+	var image := Image.create(9, 9, false, Image.FORMAT_RGB8)
+	image.fill(Color.LIME)
+	image.save_png(source)
+	fs.scan()
+	await _settle()
+	var original := FileAccess.get_file_as_string(source + ".import").replace("\r\n", "\n").replace("\n", "\r\n")
+	_expect(original.contains("\r\n"), "write a valid CRLF texture sidecar")
+	_write(source + ".import", original)
+	var moved_file := await _apply({"operation": "rename", "path": source, "destination": moved})
+	if moved_file == null: return
+	var sidecar := moved + ".import"
+	var imported := FileAccess.get_file_as_string(sidecar)
+	_expect(not imported.contains("\r") and imported.contains(Operation._cache_prefix(moved)), "Godot reimports the moved PNG with LF metadata")
+	var changed := imported.replace("mipmaps/generate=false", "mipmaps/generate=true")
+	_expect(changed != imported, "the mipmap parameter is present in the Godot sidecar")
+	_write(sidecar, changed)
+	_expect(moved_file.revert(_allow, _helper()).begins_with("Error:") and FileAccess.get_file_as_string(sidecar) == changed,
+		"a meaningful import-parameter edit after reimport still blocks Revert")
+	_write(sidecar, imported)
+	var result := moved_file.revert(_allow, _helper())
+	_expect(result.begins_with("Reverted") and FileAccess.get_file_as_string(source + ".import") == original and not FileAccess.file_exists(moved),
+		"Revert accepts Godot's LF rewrite and restores the original CRLF recovery bytes: " + result)
+	await _settle()
+
+
+func _registered_global_class(directory: String) -> void:
+	var original := directory.path_join("registered_class.gd")
+	var renamed := directory.path_join("renamed_class.gd")
+	var source := "class_name OrcaFileOperationFixtureClass\nextends Node2D\n"
+	_write(original, source)
+	fs.scan()
+	await _settle()
+	_expect(_global_class_path() == original, "Godot has registered the exact closed script")
+	var uid := FileAccess.get_file_as_string(original + ".uid")
+	var operation := await _apply({"operation": "rename", "path": original, "destination": renamed})
+	if operation != null:
+		_expect(_global_class_path() == renamed and FileAccess.get_file_as_string(renamed) == source
+			and not uid.is_empty() and FileAccess.get_file_as_string(renamed + ".uid") == uid,
+			"Rename preserves the global class and UID at its new path after scanning")
+		await _undo(operation)
+		_expect(_global_class_path() == original and FileAccess.get_file_as_string(original) == source
+			and FileAccess.get_file_as_string(original + ".uid") == uid and not FileAccess.file_exists(renamed),
+			"Revert restores the registered class, its identity and exact source (registered path: %s, UID: %s, restored UID: %s)" %
+				[_global_class_path(), uid.strip_edges(), FileAccess.get_file_as_string(original + ".uid").strip_edges()])
+	for path in [original, original + ".uid", renamed, renamed + ".uid"]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	fs.scan()
+	await _settle()
+
+
+func _global_class_path() -> String:
+	for candidate in ProjectSettings.get_global_class_list():
+		if candidate["class"] == "OrcaFileOperationFixtureClass": return candidate["path"]
+	return ""
+
+
+func _removed_destination_parent(directory: String) -> void:
+	var original_parent := directory.path_join("parent_from")
+	var destination_parent := directory.path_join("parent_to")
+	DirAccess.make_dir_absolute(original_parent)
+	var source := original_parent.path_join("file.txt")
+	var destination := destination_parent.path_join("file.txt")
+	var arguments := {"operation": "move", "path": source, "destination": destination}
+	var content := "Keep the exact file without recreating a removed folder."
+	_write(source, content)
+	for late in [false, true]:
+		DirAccess.make_dir_absolute(destination_parent)
+		var operation := Operation.new()
+		_expect(operation.prepare("removed_parent", arguments).get("success", false), "an existing parent permits review")
+		var calls := [0]
+		var authorized := func():
+			calls[0] += 1
+			if late and calls[0] == 2: DirAccess.remove_absolute(destination_parent)
+			return true
+		if not late: DirAccess.remove_absolute(destination_parent)
+		var result := operation.apply(authorized, _helper())
+		_expect(result.begins_with("Conflict:") and not DirAccess.dir_exists_absolute(destination_parent)
+			and FileAccess.get_file_as_string(source) == content, "Move must not recreate an unreviewed missing parent (commit-time: %s): %s" % [late, result])
+		await _settle()
+		if result.begins_with("Applied"):
+			await _undo(operation)
+			DirAccess.remove_absolute(destination_parent)
+	DirAccess.make_dir_absolute(destination_parent)
+	var move := await _apply(arguments)
+	if move == null: return
+	DirAccess.remove_absolute(original_parent)
+	var inverse := move.revert(_allow, _helper())
+	_expect(not inverse.begins_with("Reverted") and not DirAccess.dir_exists_absolute(original_parent)
+		and FileAccess.get_file_as_string(destination) == content, "Revert does not recreate an unreviewed parent")
+	await _settle()
+	if FileAccess.file_exists(destination):
+		DirAccess.make_dir_absolute(original_parent)
+		await _undo(move)
+		_expect(FileAccess.get_file_as_string(source) == content and not FileAccess.file_exists(destination),
+			"after the user restores the parent, Revert moves the exact file back")
+
+
+func _bom_reference_scan(directory: String) -> void:
+	var csharp := directory.path_join("unrelated.cs")
+	var note := directory.path_join("bom_note.txt")
+	var renamed := directory.path_join("bom_renamed.txt")
+	var csharp_source := "\uFEFF// Unrelated valid UTF-8 with a byte-order mark.\r\n"
+	_write(csharp, csharp_source)
+	_write(note, "unrelated content")
+	for arguments in [{"operation": "rename", "path": note, "destination": renamed}, {"operation": "delete", "path": note}]:
+		var operation := await _apply(arguments)
+		if operation != null: await _undo(operation)
+		_expect(FileAccess.get_file_as_bytes(csharp) == csharp_source.to_utf8_buffer(), "reference scan preserves unrelated BOM-prefixed source")
+	DirAccess.remove_absolute(csharp)
+	var resource := directory.path_join("bom_resource.tres")
+	var moved_resource := directory.path_join("moved_resource.tres")
+	# Godot's resource loader does not accept a BOM on a scene header. Use
+	# an unindexed owner to test byte preservation in Orca's lexical scan.
+	var unindexed := directory.path_join("bom_serialized")
+	DirAccess.make_dir_absolute(unindexed)
+	_write(unindexed.path_join(".gdignore"), "")
+	var owner := unindexed.path_join("bom_owner.tscn")
+	var scene := '\uFEFF[gd_scene format=3]\n[ext_resource type="Curve" path="%s" id="1"]\n[node name="Owner" type="Node"]\nmetadata/curve = ExtResource("1")\n' % resource
+	_write(resource, '[gd_resource type="Curve" format=3]\n[resource]\n')
+	_write(owner, scene)
+	var move := await _apply({"operation": "rename", "path": resource, "destination": moved_resource})
+	if move != null:
+		_expect(FileAccess.get_file_as_bytes(owner) == scene.replace(resource, moved_resource).to_utf8_buffer(), "permitted scene rewrites retain the BOM and unrelated bytes")
+		await _undo(move)
+		_expect(FileAccess.get_file_as_bytes(owner) == scene.to_utf8_buffer(), "Revert restores the complete BOM-prefixed owner")
+	for path in [owner, resource, moved_resource]:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(unindexed.path_join(".gdignore"))
+	DirAccess.remove_absolute(unindexed)
+	fs.scan()
+	await _settle()
+
+
+func _oversized_capture_recovery(directory: String) -> void:
+	var path := directory.path_join("grown_capture.txt")
+	var original := "saved bytes\n"
+	var captured := original.to_utf8_buffer()
+	captured.resize(Tools.MAX_READ_FILE_BYTES + 1)
+	var preload_library := OS.get_environment("LD_PRELOAD")
+	for occupied in [false, true]:
+		_write(path, original)
+		OS.set_environment("LD_PRELOAD", OS.get_environment("ORCA_TEST_FILE_SYSCALL_LIBRARY"))
+		OS.set_environment("ORCA_TEST_GROW_CAPTURE", "1")
+		OS.set_environment("ORCA_TEST_FAULT_INJECTION", "1")
+		if occupied: Tools._set_replacement_test_faults({"competing_save_before_restore": 1})
+		var result := Tools._write_file_safely(path, "candidate", original.sha256_text(), true)
+		Tools._clear_replacement_test_faults()
+		OS.unset_environment("ORCA_TEST_FAULT_INJECTION")
+		OS.unset_environment("ORCA_TEST_GROW_CAPTURE")
+		if preload_library.is_empty(): OS.unset_environment("LD_PRELOAD")
+		else: OS.set_environment("LD_PRELOAD", preload_library)
+		if occupied:
+			var recovery := str(result["message"]).get_slice("Recovery copy: ", 1)
+			_expect(result["outcome"] == Tools.SafeWriteOutcome.RECOVERY_FAILURE
+				and FileAccess.get_file_as_string(path) == "independent fault-injected bytes\n"
+				and not recovery.is_empty() and FileAccess.get_file_as_bytes(recovery) == captured,
+				"a new destination occupant wins and the entire oversized capture is retained")
+		else:
+			_expect(result["outcome"] == Tools.SafeWriteOutcome.CONFLICT and FileAccess.get_file_as_bytes(path) == captured,
+				"restore the exact grown capture to a vacant name without reading it into the writer")
+		_remove_test_backups(directory)
+	DirAccess.remove_absolute(path)
+
+
+func _private_recovery_paths(directory: String) -> void:
+	var controller = view.agent_controller
+	var path := directory.path_join("private_recovery.txt")
+	var original := "original\n"
+	var local := {}
+	var observer := func(id, _status, message): local[id] = message
+	controller.edit_resolved.connect(observer)
+	var cases := [
+		[{"competing_save_before_publish": 1}, "Recovery required:"],
+		[{"replacement_failure": 1, "competing_save_before_restore": 1}, "Recovery required:"],
+		[{"backup_cleanup_failure": 1}, "Cleanup required:"],
+		[{"temporary_verification_failure": 1, "temporary_cleanup_failure": 1}, "Error:"],
+	]
+	for index in cases.size():
+		_write(path, original)
+		_send()
+		var id := "private_recovery_" + str(index)
+		_call(id, {"filepath": path, "base_hash": original.sha256_text(),
+			"edits": [{"start_line": 1, "end_line": 1, "replacement": "candidate"}]}, "apply_patch")
+		var card = view._change_cards.get(id)
+		_expect(is_instance_valid(card), "prepare a reviewed patch before injecting a recovery path")
+		if not is_instance_valid(card):
+			await _complete_turn()
+			break
+		OS.set_environment("ORCA_TEST_FAULT_INJECTION", "1")
+		Tools._set_replacement_test_faults(cases[index][0])
+		card._apply_button.pressed.emit()
+		Tools._clear_replacement_test_faults()
+		OS.unset_environment("ORCA_TEST_FAULT_INJECTION")
+		var receipt := _result(id)
+		var project_root := ProjectSettings.globalize_path("res://")
+		_expect(str(local.get(id, "")).contains(project_root), "the live card retains the absolute recovery location")
+		_expect(receipt.begins_with(cases[index][1]) and receipt.contains(path) and not receipt.contains(project_root)
+			and not receipt.contains(".orca_backup_") and not receipt.contains(".orca_tmp_"),
+			"provider continuation keeps the outcome and reviewed project path without the local recovery location (case %d)" % index)
+		await _complete_turn()
+		var dir := DirAccess.open(directory)
+		dir.include_hidden = true
+		for name in dir.get_files():
+			if name.begins_with(".orca_backup_") or name.begins_with(".orca_tmp_"): dir.remove(name)
+	controller.edit_resolved.disconnect(observer)
+
+
 func _apply(args: Dictionary) -> Operation:
 	var operation := Operation.new()
 	var proposal := operation.prepare("fixture", args)
@@ -776,8 +1202,8 @@ func _write(path: String, text: String) -> void:
 	file.close()
 
 
-func _send() -> void:
-	view.prompt_input.text = "Organize files. Do not run the game."
+func _send(prompt: String = "Organize files. Do not run the game.") -> void:
+	view.prompt_input.text = prompt
 	view._on_send_button_pressed()
 
 

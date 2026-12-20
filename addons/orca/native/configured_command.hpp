@@ -110,7 +110,7 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     }
     SECURITY_ATTRIBUTES inheritance{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     Handle reader, writer, null_input, job, child, thread;
-    if (!CreatePipe(&reader.value, &writer.value, &inheritance, 0) ||
+    if (!CreatePipe(&reader.value, &writer.value, &inheritance, 128 * 1024) ||
         !SetHandleInformation(reader.value, HANDLE_FLAG_INHERIT, 0)) { out.send("failed"); return; }
     null_input.value = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
         &inheritance, OPEN_EXISTING, 0, nullptr);
@@ -160,19 +160,22 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     }
     const auto drain = [&] {
         char buffer[8192];
-        for (int pass = 0; pass < 8; ++pass) {
+        bool progress = false;
+        for (int pass = 0; pass < 16; ++pass) {
             DWORD available = 0, count = 0;
             if (!PeekNamedPipe(reader.value, nullptr, 0, nullptr, &available, nullptr) || !available) break;
             const auto limit = available < sizeof(buffer) ? available : static_cast<DWORD>(sizeof(buffer));
             if (!ReadFile(reader.value, buffer, limit, &count, nullptr) || !count) break;
             out.append(buffer, count);
+            progress = true;
         }
+        return progress;
     };
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     const char *state = "exited";
     while (true) {
-        drain();
-        const auto waited = WaitForSingleObject(child.value, 20);
+        const bool progress = drain();
+        const auto waited = WaitForSingleObject(child.value, progress ? 0 : 1);
         if (waited == WAIT_OBJECT_0) break;
         if (waited != WAIT_TIMEOUT) { state = "failed"; break; }
         if (client_stopped()) { state = "stopped"; break; }
@@ -219,7 +222,7 @@ static bool terminate_group(pid_t leader) {
 static void execute(const std::vector<std::string> &argv, const std::string &directory, int seconds, Transcript &out) {
     asset_import::Paths work, executable;
     struct stat file{};
-    if (!work.open_parent(directory_probe(directory)) || !executable.open_parent(argv[0]) ||
+    if (!work.open_parent(directory_probe(directory)) || !executable.open_parent(argv[0], nullptr, false) ||
         fstatat(executable.parent, executable.name.c_str(), &file, AT_SYMLINK_NOFOLLOW) ||
         !S_ISREG(file.st_mode) || !(file.st_mode & (S_IXUSR | S_IXGRP | S_IXOTH))) {
         out.send("failed");
@@ -265,10 +268,12 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     close(launch[1]);
     if (child < 0) { close(stream[0]); close(launch[0]); out.send("failed"); return; }
     setpgid(child, child); // The child repeats this before it can execute.
+    bool output_open = true;
     const auto drain = [&] {
         char buffer[8192];
         for (int pass = 0; pass < 8; ++pass) {
             const auto count = read(stream[0], buffer, sizeof(buffer));
+            if (!count) output_open = false;
             if (count <= 0) break;
             out.append(buffer, static_cast<size_t>(count));
         }
@@ -276,7 +281,7 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
     const char *state = "exited";
     while (true) {
-        drain();
+        if (output_open) drain();
         siginfo_t observed{};
         if (waitid(P_PID, static_cast<id_t>(child), &observed, WEXITED | WNOHANG | WNOWAIT)) {
             if (errno == EINTR) continue;
@@ -286,7 +291,10 @@ static void execute(const std::vector<std::string> &argv, const std::string &dir
         if (observed.si_pid == child) break;
         if (client_stopped()) { state = "stopped"; break; }
         if (std::chrono::steady_clock::now() >= deadline) { state = "timeout"; break; }
-        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        // Wake as soon as output or Stop is available. Each drain is
+        // bounded so a continuously writable child cannot delay cancellation.
+        pollfd activity[]{{STDIN_FILENO, POLLIN, 0}, {output_open ? stream[0] : -1, POLLIN, 0}};
+        poll(activity, 2, 10);
     }
     // Keep the leader unreaped until termination so its group identity cannot
     // be reused. A deliberately detached POSIX child is outside this group.

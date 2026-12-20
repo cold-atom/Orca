@@ -152,10 +152,12 @@ struct Paths {
     ~Paths() {
         if (parent >= 0) close(parent);
     }
-    bool open_parent(const std::string &path, const Paths *excluded = nullptr, bool portable_names = true) {
+    bool open_parent(const std::string &path, const Paths *excluded = nullptr, bool portable_name = true) {
         if (path.empty() || path.front() != '/') return false;
         std::vector<std::string> parts;
-        if (!split(path, 1, parts, portable_names) || parts.empty()) return false;
+        // Existing POSIX directories use native names. Keep portable leaf
+        // validation for project asset destinations.
+        if (!split(path, 1, parts, false) || parts.empty() || (portable_name && !safe_component(parts.back()))) return false;
         parent = open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
         if (parent < 0 || (excluded && same_parent(*excluded))) return false;
         for (size_t i = 0; i + 1 < parts.size(); ++i) {
@@ -359,10 +361,15 @@ static int project_file_step(const std::string &encoded_path, const std::string 
     }
     const bool published = ready && publish_file(file, destination.parent, stage, destination);
     const auto failure = errno;
-    const bool confirmed = published && names_file(file, destination.parent, destination.name) &&
-        names_file(file, destination.parent, stage) && !unlinkat(destination.parent, stage.c_str(), 0);
+    const bool can_clean = published && names_file(file, destination.parent, destination.name) &&
+        names_file(file, destination.parent, stage);
+    const bool cleaned = can_clean && !unlinkat(destination.parent, stage.c_str(), 0);
+    const bool confirmed = can_clean && names_file(file, destination.parent, destination.name);
     close(file);
-    if (published) return confirmed ? 0 : 3;
+    if (published) {
+        if (!confirmed) return 3;
+        return cleaned ? 0 : 4;
+    }
     return ready && failure == EEXIST ? 2 : 1;
 #endif
 }
@@ -523,7 +530,7 @@ struct ReferenceSearch {
                 WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, entry.cFileName, -1, name.data(), length, nullptr, nullptr);
                 name.pop_back();
             }
-            if (!visit(name) || (entry.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)) continue;
+            if (!visit(name) || (entry.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_HIDDEN))) continue;
             const auto relative = prefix + name;
             if (entry.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
                 if (depth < 8 && relative.size() < 512) scan(absolute + "/" + name, relative + "/", depth + 1);

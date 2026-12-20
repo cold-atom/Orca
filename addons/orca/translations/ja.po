@@ -3075,6 +3075,9 @@ msgstr "設定済みコマンドはエディター内でのみ利用できます
 msgid "Command settings are unavailable or another editor is changing them."
 msgstr "コマンド設定を利用できないか、別のエディターが変更中です。"
 
+msgid "That reference folder changed in another editor."
+msgstr "その参照フォルダーは別のエディターで変更されました。"
+
 msgid "That command already exists or changed in another editor."
 msgstr "そのコマンドは既に存在するか、別のエディターで変更されました。"
 

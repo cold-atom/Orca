@@ -118,7 +118,61 @@ func _run() -> void:
 	_expect(not controller.is_busy() and card._status.text.contains("was stopped"), "Stop resolves the running command rather than only hiding its card")
 	await create_timer(1.1).timeout
 	_expect(not FileAccess.file_exists(directory.path_join("late.txt")), "the owned child did not survive cancellation")
+	await _test_native_directory_name()
+	await _test_disable_during_command()
 	_finish()
+
+
+func _test_native_directory_name() -> void:
+	var path := directory.path_join("Build workspace: v1")
+	DirAccess.make_dir_absolute(path)
+	var args := _arguments("inspect", ["0"])
+	_expect(Commands.save("native-name", executable, path, args, 5).is_empty(), "POSIX working directory is accepted by Settings")
+	var with_slash := Commands.save("slash", executable, path + "/", args, 5)
+	_expect(with_slash.is_empty() and Commands.records().get("slash", {}).get("directory") == path,
+		"a directory's trailing slash is normalized at Settings save: " + with_slash)
+	_send("Run the approved test in the POSIX workspace.")
+	_call("posix-name", {"command_id": "native-name"})
+	var card = view._tool_cards.get("posix-name")
+	_expect(is_instance_valid(card), "native directory command has a review")
+	if is_instance_valid(card): card._allow.pressed.emit()
+	await _await_result("posix-name")
+	_expect(_result("posix-name").contains("code 0") and FileAccess.file_exists(path.path_join("ran.txt")),
+		"the approved command actually launches in the accepted POSIX directory")
+	await _finish_turn()
+
+
+func _test_disable_during_command() -> void:
+	var long_args := _arguments("inspect", ["0", "x".repeat(1800), "y".repeat(1800), "z".repeat(1800)])
+	_expect(Commands.save("transfer", executable, directory, long_args, 5).is_empty(), "prepare staggered argument transfer")
+	for phase: String in ["transfer", "slow"]:
+		var output := directory.path_join("ran.txt" if phase == "transfer" else "started.txt")
+		if FileAccess.file_exists(output): DirAccess.remove_absolute(output)
+		if not EditorInterface.is_plugin_enabled("orca"): EditorInterface.set_plugin_enabled("orca", true)
+		for _frame in 8: await process_frame
+		var plugin = Harness.orca_plugin(root)
+		_expect(is_instance_valid(plugin) and is_instance_valid(plugin.chat_window), "the real dock is enabled before command " + phase)
+		if not is_instance_valid(plugin) or not is_instance_valid(plugin.chat_window): return
+		var dock = plugin.chat_window
+		dock._start_new_session()
+		var owner = dock.agent_controller
+		var transport := Harness.TestApi.new()
+		owner.set_api_client_for_testing(transport)
+		owner.send_user_message("Run the exact fixture command.")
+		transport.complete({"content": "", "tool_calls": [{"id": phase, "type": "function",
+			"function": {"name": Commands.NAME, "arguments": JSON.stringify({"command_id": phase})}}]})
+		owner.resolve_configured_command(phase, owner._active_turn_id, true)
+		_expect(owner._active_command_call_id == phase, "the owned command is waiting on the helper")
+		if phase == "slow":
+			var deadline := Time.get_ticks_msec() + 4000
+			while not FileAccess.file_exists(output) and Time.get_ticks_msec() < deadline: await process_frame
+			_expect(FileAccess.file_exists(output), "a real owned command group started before disable")
+		EditorInterface.set_plugin_enabled("orca", false)
+		_expect(not is_instance_valid(owner), "unloading Orca releases the original command controller")
+		await create_timer(1.2).timeout
+		_expect(not FileAccess.file_exists(directory.path_join("late.txt")), "the running command's child exits with the owner pipe")
+		if phase == "transfer":
+			_expect(not FileAccess.file_exists(output), "unloading during argument transfer never launches the command")
 
 
 func _arguments(mode: String, extra: Array[String] = []) -> PackedStringArray:

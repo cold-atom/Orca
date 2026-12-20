@@ -17,6 +17,16 @@ def main() -> int:
     if mode == "flood":
         print("discard-this-start" + "x" * 60000 + "retain-this-end")
         return 0
+    if mode in ("sustained", "stream_until_stop"):
+        Path("streaming.txt").touch()
+        block = b"x" * 65536
+        if mode == "stream_until_stop":
+            while True:
+                sys.stdout.buffer.write(block)
+        for _ in range(512):
+            sys.stdout.buffer.write(block)
+        sys.stdout.buffer.write(b"end-of-sustained-output\n")
+        return 0
     if mode == "wait":
         Path("started.txt").touch()
         time.sleep(30)

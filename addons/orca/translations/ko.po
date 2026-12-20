@@ -3075,6 +3075,9 @@ msgstr "설정된 명령은 에디터에서만 사용할 수 있습니다."
 msgid "Command settings are unavailable or another editor is changing them."
 msgstr "명령 설정을 사용할 수 없거나 다른 에디터에서 변경 중입니다."
 
+msgid "That reference folder changed in another editor."
+msgstr "다른 편집기에서 해당 참조 폴더가 변경되었습니다."
+
 msgid "That command already exists or changed in another editor."
 msgstr "해당 명령이 이미 있거나 다른 에디터에서 변경되었습니다."
 

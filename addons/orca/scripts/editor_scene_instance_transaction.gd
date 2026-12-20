@@ -185,12 +185,6 @@ func _safe_saved_snapshot(content: String) -> Dictionary:
 	return {"success": true, "snapshot": _after.duplicate(true)}
 
 
-func _matches_save_receipt(receipt: Dictionary) -> bool:
-	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return false
-	var history := EditorInterface.get_editor_undo_redo().get_history_undo_redo(_history_id)
-	return receipt.get("history") is WeakRef and receipt["history"].get_ref() == history and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
-
-
 func record_saved_state(receipt: Dictionary) -> void:
 	if not _applied or not _check_identity(false).is_empty() or not _history_matches() or not _matches_save_receipt(receipt): return
 	var live := _live_snapshot()

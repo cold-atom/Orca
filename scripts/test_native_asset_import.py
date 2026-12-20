@@ -156,6 +156,13 @@ class NativeAssetImportTest(unittest.TestCase):
         self.assertEqual(target.read_bytes(), b"original settings\r\n")
         self.assertFalse(backup.exists())
 
+        # Verify the native outcome separately from the editor's synchronization.
+        self.assertEqual(step("capture"), 0)
+        self.assertEqual(step("publish", {**env, "ORCA_TEST_STAGING_UNLINK_FAIL": "1"}), 4)
+        self.assertEqual(target.read_bytes(), b"proposed settings\n")
+        self.assertEqual(stage.read_bytes(), target.read_bytes())
+        self.assertEqual(backup.read_bytes(), b"original settings\r\n")
+
     def test_no_commit_on_cancel(self) -> None:
         process = self.start(self.source, self.target)
         self.read_snapshot(process)
@@ -278,12 +285,58 @@ class NativeAssetImportTest(unittest.TestCase):
         self.assertEqual(self.references("test.wav"), ["FILE test.wav", "OK"])
         self.assertEqual(self.references("../"), ["OK"])
 
+    @unittest.skipUnless(os.name == "nt", "Windows Hidden attribute fixture")
+    def test_reference_search_skips_hidden_attributes(self) -> None:
+        import ctypes
+        import stat
+
+        visible = self.source.parent / "visible.png"
+        hidden = self.source.parent / "concealed.png"
+        folder = self.source.parent / "concealed folder"
+        visible.touch()
+        hidden.touch()
+        folder.mkdir()
+        (folder / "nested.png").touch()
+        set_attributes = ctypes.WinDLL("kernel32", use_last_error=True).SetFileAttributesW
+        set_attributes.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32]
+        set_attributes.restype = ctypes.c_int
+        for path in (hidden, folder):
+            self.assertTrue(set_attributes(str(path), path.stat().st_file_attributes | stat.FILE_ATTRIBUTE_HIDDEN))
+        self.assertEqual(self.references(".png"), ["FILE visible.png", "OK"])
+
     def test_reference_search_reports_incomplete_coverage_at_result_limit(self) -> None:
         for index in range(50):
             (self.source.parent / f"{index}.png").touch()
         lines = self.references(".png")
         self.assertEqual(len(lines), 41)
         self.assertEqual(lines[-1], "PARTIAL")
+
+    @unittest.skipIf(os.name == "nt", "POSIX colon-bearing directory fixture")
+    def test_existing_posix_directories_use_native_names(self) -> None:
+        project = self.parent.parent / "Game: Demo"
+        library = self.parent.parent / "Music: 2025"
+        project.mkdir()
+        library.mkdir()
+        target = project / "song.wav"
+        with self.subTest("asset destination ancestors"):
+            process = self.start(self.source, target)
+            self.read_snapshot(process)
+            self.commit(process, b"OK\n")
+            self.assertEqual(target.read_bytes(), self.data)
+        self.parent = project
+        with self.subTest("text project identity and external ancestors"):
+            note = library / "note.md"
+            process = self.start_text(note, 0)
+            self.upload_text(process, b"")
+            self.commit(process, b"OK\n")
+            self.assertEqual(note.read_bytes(), b"")
+        with self.subTest("confirmed reference root"):
+            self.source = library / "test.wav"
+            self.source.write_bytes(self.data)
+            self.assertEqual(self.references(".wav"), ["FILE test.wav", "OK"])
+        with self.subTest("portable project destination"):
+            process = self.start(self.source, project / "nonportable: file.wav")
+            self.assertEqual(process.communicate(timeout=5), (b"DESTINATION\n", b""))
 
     @unittest.skipIf(os.name == "nt", "POSIX FIFO and unprivileged symlink fixtures")
     def test_symlinks_fifos_and_renamed_destination_parents(self) -> None:

@@ -48,7 +48,9 @@ func _run() -> void:
 	_test_symlink_boundary(fixture_absolute)
 	_test_patch_lifecycle()
 	_test_patch_validation()
+	_test_patch_bom()
 	_test_competing_patch_saves()
+	_test_oversized_competing_save()
 	_test_safe_replacement_faults()
 	_test_gdscript_patch_lifecycle()
 	_test_raw_scene_script_guard()
@@ -418,6 +420,28 @@ func _test_gdscript_patch_lifecycle() -> void:
 	_expect(_read(script_path) == original, "noncanonical retained proposal fields must not be written")
 
 
+func _test_patch_bom() -> void:
+	var path := _fixture_path.path_join("bom_patch.txt")
+	var original := "original\n"
+	_write(path, original)
+	var edits := [{"start_line": 1, "end_line": 1, "replacement": "\uFEFFreplacement"}]
+	var proposal := Tools.prepare_file_patch("bom", path, original.sha256_text(), edits)
+	_expect(not proposal.get("success", false) and str(proposal.get("error", "")).contains("BOM"),
+		"a new leading BOM is rejected before review")
+	if proposal.get("success", false):
+		var applied := Tools.apply_file_edit(proposal)
+		_expect(FileAccess.get_file_as_bytes(path) == original.to_utf8_buffer(), "a rejected BOM candidate never replaces saved bytes: " + applied)
+		_write(path, original)
+	edits[0]["replacement"] = "ordinary"
+	proposal = Tools.prepare_file_patch("nofollow_bom", path, original.sha256_text(), edits)
+	var changed := ("\uFEFF" + original).to_utf8_buffer()
+	_write(path, "\uFEFF" + original)
+	_expect(Tools.apply_file_edit(proposal).begins_with("Error:") and FileAccess.get_file_as_bytes(path) == changed,
+		"a competing BOM insertion is not the reviewed raw file even when Godot decodes the same text")
+	var existing := Tools.prepare_file_patch("existing_bom", path, original.sha256_text(), edits)
+	_expect(not existing.get("success", false), "an existing leading BOM is refused when patch/Revert cannot retain the exact bytes")
+
+
 func _test_competing_patch_saves() -> void:
 	var original := "reviewed original\n"
 	var independent := "independent save\n"
@@ -472,6 +496,27 @@ func _test_competing_patch_saves() -> void:
 		return true
 	_expect(Tools.revert_file_edit(created).begins_with("Error:") and _read(new_path) == independent,
 		"Revert of a created file must preserve a competing save at the removal boundary")
+
+
+func _test_oversized_competing_save() -> void:
+	var path := _fixture_path.path_join("oversized_save.txt")
+	var original := "reviewed\n"
+	var oversized := "a".repeat(Tools.MAX_READ_FILE_BYTES + 1)
+	for revert in [false, true]:
+		_write(path, original)
+		var proposal := Tools.prepare_file_patch("large_save", path, original.sha256_text(),
+			[{"start_line": 1, "end_line": 1, "replacement": "reviewed patch"}])
+		if revert:
+			_expect(Tools.apply_file_edit(proposal).begins_with("Applied"), "prepare the committed version before a Revert race")
+		proposal["_write_authorization"] = func():
+			_write(path, oversized)
+			return true
+		var result := Tools.revert_file_edit(proposal) if revert else Tools.apply_file_edit(proposal)
+		_expect(result.begins_with("Error:") and FileAccess.file_exists(path) and FileAccess.get_sha256(path) == oversized.sha256_text()
+			and not _has_replacement_artifacts(ProjectSettings.globalize_path(_fixture_path)),
+			"an oversized competing save remains at its path without recovery during %s: %s" % ["Revert" if revert else "Apply", result])
+		var retained := result.get_slice("Recovery copy: ", 1)
+		if not retained.is_empty() and FileAccess.file_exists(retained): DirAccess.remove_absolute(retained)
 
 
 func _test_safe_replacement_faults() -> void:

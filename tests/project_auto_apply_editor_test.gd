@@ -317,6 +317,42 @@ func _historical_recovery() -> void:
 		controller.inspect_script_change(main["id"])
 		controller.revert_edit(main["id"])
 		_expect(_hash("res://project.godot") == main["old_hash"], "historical configuration recovery restores exact bytes and live state")
+	await _stacked_settings_recovery()
+
+
+func _stacked_settings_recovery() -> void:
+	var path := "res://project.godot"
+	var setting := "display/window/size/viewport_width"
+	var original := FileAccess.get_file_as_bytes(path)
+	var width: int = ProjectSettings.get_setting(setting)
+	_expect(controller.set_project_auto_apply_enabled(true), "authorize the two independent settings checkpoints")
+	var checkpoints: Array[String] = []
+	for increment in [131, 151]:
+		var id := "viewport_" + str(increment)
+		controller.send_user_message("Review the next viewport width. Do not run the game.")
+		_call(id, "propose_project_settings_changes", {"base_hash": _hash(path),
+			"changes": [{"setting_path": setting, "value": width + increment}]})
+		await _finish_turn()
+		_expect(ProjectSettings.get_setting(setting) == width + increment, "the staged viewport edit synchronizes live state")
+		checkpoints.append(controller._proposals.get(id, {}).get("_checkpoint_id", ""))
+	var stored: Dictionary = store.load_session(session["id"])
+	_expect(controller.start_new_session() and controller.restore_project_changes(stored["project_changes"]), "restore both settings checkpoints from actual saved History")
+	if checkpoints.any(func(id): return id.is_empty()): return
+	var after_first: PackedByteArray = str(controller._project_change_records[checkpoints[0]]["new_content"]).to_utf8_buffer()
+	_expect(not controller.recovered_script_change(checkpoints[0]).get("exact_applied_state", true), "the older checkpoint was initially ineligible")
+	controller.revert_edit(checkpoints[0])
+	_expect(ProjectSettings.get_setting(setting) == width + 151, "the older checkpoint cannot rewind the newer setting")
+	controller.revert_edit(checkpoints[1])
+	_expect(ProjectSettings.get_setting(setting) == width + 131 and FileAccess.get_file_as_bytes(path) == after_first,
+		"reverting the latest checkpoint exposes the earlier exact applied state")
+	ProjectSettings.set_setting(setting, width + 121)
+	controller.revert_edit(checkpoints[0])
+	_expect(ProjectSettings.get_setting(setting) == width + 121 and FileAccess.get_file_as_bytes(path) == after_first,
+		"fresh recovery eligibility still preserves an independently changed live setting")
+	ProjectSettings.set_setting(setting, width + 131)
+	controller.revert_edit(checkpoints[0])
+	_expect(ProjectSettings.get_setting(setting) == width and FileAccess.get_file_as_bytes(path) == original,
+		"the next explicit Revert refreshes eligibility and restores the original live setting and bytes")
 
 
 func _checkpoint(record: Dictionary) -> bool:

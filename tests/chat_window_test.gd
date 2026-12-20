@@ -12,6 +12,11 @@ const SceneChangeCard = preload("res://addons/orca/scripts/scene_change_card.gd"
 const ModeSwitchCard = preload("res://addons/orca/scripts/mode_switch_card.gd")
 const DiffUtils = preload("res://addons/orca/scripts/diff_utils.gd")
 const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
+const SessionStore = preload("res://addons/orca/scripts/session_store.gd")
+
+class FittingStore extends SessionStore:
+	func save_session(session: Dictionary, _make_active: bool = true) -> Dictionary:
+		return {"success": true, "session": _fit_session(_sanitize_session(session))}
 
 class FakeAgent:
 	extends RefCounted
@@ -118,6 +123,7 @@ func _run() -> void:
 	await _test_expanded_diff_content()
 	await process_frame
 	_test_recovery_event_persistence(view)
+	_test_startup_receipt_retention(view)
 	await process_frame
 	view._session = {}
 	view._has_session_content = false
@@ -594,6 +600,35 @@ func _test_interrupted_turn_resumability(view) -> void:
 	view._on_turn_request_cancelled(52, AgentController.CancellationRecovery.UNSAFE)
 	_expect(not view._session_resumable and view._session_resume_tainted, "an unsafe interrupted tool turn should remain tainted")
 	_expect(not view.prompt_input.editable and view.send_button.disabled and view.mode_button.disabled and view.prompt_input.placeholder_text.contains("Start a new chat"), "unsafe interruption should keep the composer and mode locked")
+
+
+func _test_startup_receipt_retention(view) -> void:
+	var original_store = view.session_store
+	view.session_store = FittingStore.new()
+	for byte_pressure in [false, true]:
+		var turn := 72 if byte_pressure else 71
+		var filler_count := 65 if byte_pressure else SessionStore.MAX_EVENTS - 1
+		view._active_turn_id = turn
+		view._session = view.session_store.create_session(1, "fixture", "fixture")
+		for _index in filler_count:
+			view._append_session_event({"type": "message", "kind": "assistant", "text": "earlier"})
+		view._on_startup_check_updated(turn, {"status": "pending", "changed_file_count": 1})
+		if byte_pressure:
+			var content := "𐍈".repeat(SessionStore.MAX_MESSAGE_CHARS)
+			for index in filler_count: view._session["events"][index]["text"] = content
+		var note := {"type": "change", "kind": "external_text", "id": "saved_note", "status": "applied"}
+		view._append_session_event(note)
+		view._save_current_session()
+		var fitted: Array = view._session["events"]
+		_expect(fitted.size() < filler_count + 2 and fitted[-1].get("status") == "applied",
+			"the real %s retention bound shifts the startup receipt before it is updated" % ("byte" if byte_pressure else "event count"))
+		view._on_startup_check_updated(turn, {"status": "skipped", "reason": "Execution was disabled for this turn.", "changed_file_count": 1})
+		var events: Array = view._session["events"]
+		var startup := events.filter(func(event): return event.get("type") == "startup_check")
+		var notes := events.filter(func(event): return event.get("type") == "change" and event.get("id") == "saved_note")
+		_expect(startup.size() == 1 and startup[0].get("status") == "skipped", "startup evidence updates the exact retained event after trimming")
+		_expect(notes.size() == 1 and notes[0].get("status") == "applied", "startup evidence never rewrites the separate external save receipt")
+	view.session_store = original_store
 
 
 func _test_live_tool_grouping(view) -> void:

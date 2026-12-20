@@ -21,6 +21,34 @@ in the imported disposable copy, with `XDG_DATA_HOME` set to
 
 ## Normal-editor fixture runner
 
+### 1.13.0 review regressions
+
+Run with each `GODOT_BIN` (4.7.2 and 4.8). `project_files_editor_test.gd`
+exercises stale/reimported image dependencies, runtime Deletes with cleanup,
+CRLF metadata, registered classes, missing parents, BOMs, oversized captures,
+typed settings synchronization and local-only recovery paths.
+`startup_verification_editor_test.gd` exercises multiple saved sprite
+assignments and real background Save All. `scene_instance_editor_test.gd`
+covers an immediate Revert during a filesystem scan and a later explicit retry.
+`project_auto_apply_editor_test.gd` restores stacked settings checkpoints newest
+first with the live/disk conflict checks still active.
+
+`disk_helper_editor_test.gd` builds two local binary-free ZIPs and tests a plain
+install, a catalog without a cached helper, and the exact catalog with its
+separately provisioned helper. Build the native helper before running it.
+The configured-command and asset editor suites disable the actual plugin during
+transfers, a running command and post-commit receipt handling. The asset suite
+also checks the view-only permission reset and stale reference removal.
+
+`chat_window_test.gd` exercises the real count and byte fitting routines for
+startup History receipts. The Cloud editor case measures real script/selection
+capture at 32K and 64K with synthetic integration metadata. Component and local
+transport fixtures cover the configured/discovered context fallback, legacy
+Cloud history, compact finalization and Anthropic ID projection. For release
+checks, run `python3 tests/release_test_gate_test.py`; it does not contact
+GitHub or dispatch a workflow. The Windows Hidden-attribute case runs in the
+native helper suite only on Windows.
+
 ### Project files and engine compatibility
 
 Run `python3 tests/run_editor_test.py project_files_editor_test.gd` once per

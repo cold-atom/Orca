@@ -8,6 +8,60 @@ This document is the living technical source of truth for Orca. It records what 
 
 Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the current continuation state, and `ORCA.md` for the shorter product overview.
 
+## Orca 1.13.0: release-review reliability
+
+- Disk proposals that require the native helper report missing readiness before
+  opening review. The writer independently revalidates the pinned helper at
+  commit. A binary-free local ZIP can pin a separately built helper; see
+  [local and offline setup](docs/UPDATES.md#local-test-zip-and-offline-helper-setup).
+  Folder-only reviews and native Undo remain independent of the helper.
+- Reviewed relocations and recovery require existing parents except for explicit
+  folder-creation steps. For a byte-identical move of a registered GDScript
+  class, compile at its current registered path, retain relative dependency
+  checks, then refresh the removed and added paths in order after commit.
+  Regenerated import metadata is bound as Godot's exact LF output, separately
+  from the original recovery bytes. The live texture checker parses section
+  headers by line and hashes raw sidecar bytes, including CRLF.
+- Ordinary text edits use exact UTF-8 with no leading BOM or NUL. The guarded
+  writer compares raw hashes. Reference inspection can scan BOM-prefixed text
+  and preserves that prefix during any permitted lexical rewrite. Existing
+  scene/resource replacements defer their requested scan and refuse a scan or
+  import already in progress; retrying a blocked Revert rechecks the bytes.
+- Capture checks the destination size again. An oversized captured regular file
+  can be returned to a vacant destination by the native helper without reading
+  the full file in the editor. A verified POSIX publication with failed staging
+  unlink is a cleanup warning; typed settings still synchronize from committed
+  bytes. Recovery locations stay local; provider receipts retain outcome and
+  project-relative scope. Restored checkpoints recheck eligibility on explicit
+  Revert, including when a newer checkpoint has just been reversed.
+- Unloading Orca invalidates authorization during native helper transfers.
+  Before commit, private pipes close; the command supervisor owns group/job
+  cleanup. After commit, bounded asset/text receipt handling may finish without
+  the controller, and scoped import observers disconnect. An unsafe Stop or
+  provider failure uses the view-only restoration reset for project and Blender
+  grants, preserving user-owned remembered preferences. Startup History
+  updates match a stable receipt ID and exact turn across count/byte trimming.
+- Reference removal checks the displayed grant under the settings writer lock.
+  The panel refreshes on visibility. Windows excludes Hidden files and folders
+  before matching or descending. POSIX existing directory chains use native
+  names without weakening link checks or portable asset destination names.
+  The native command supervisor keeps the 48 KiB output tail and drains promptly
+  under sustained output, checking Stop and the deadline between bounded batches.
+- A failed known-window budget can omit optional automatic editor and integration
+  context with an explicit notice before falling back to no-tools finalization.
+  User content, root guidance, active call/result pairs and reserves are retained.
+  The no-tools attempt budgets the compact prompt before dispatch. Local discovery
+  limits stay endpoint-scoped; an unrecognized reported alias can inherit the
+  selected model's discovery limit at the same endpoint.
+- Older Cloud catalogs receive receipts for unsupported historical function names
+  or argument combinations. Mapping only affects complete exchanges on outgoing
+  copies. Anthropic maps incompatible historical Chat IDs and their matching
+  results together; current native IDs and signed blocks stay exact.
+- Release preparation uses strict component diagnostics. Publication checks the
+  exact packaged commit still matches the selected tag and has a successful
+  Tests workflow attempt with both Godot matrix jobs. Offline fixtures cover
+  stale tags, wrong runs and missing/failed jobs; there was no workflow dispatch.
+
 ## Orca 1.13.0: open-scene Sprite2D textures and external text saves
 
 `propose_sprite_texture_change(scene_path, base_hash, node_path, texture_path)`
@@ -42,6 +96,8 @@ Review and Revert still bind the exact Undo history. Startup verification also
 checks the reviewed import revision and respects no-run.
 Strict authenticated Cloud `live_sprite_texture` plus `scene_authoring` enable
 the current-tab variant. Older catalogs can still offer their closed-file route.
+In the editor, a closed-file texture assignment also requires the source's
+own native import remap and canonical cache paths at review and Apply.
 
 `save_external_text(text, destination?)` is a singleton Work tool. A user-named
 absolute or `~/` path can populate the exact review. Match a complete quoted
@@ -116,7 +172,12 @@ import (for example, under `.gdignore`), Revert accepts unchanged committed
 bytes. After observing the exact expected rewrite, Revert binds it instead.
 Other import metadata changes block Revert. Startup must see the expected
 metadata on disk for moved/copied assets; disk evidence alone is not runtime
-verification.
+verification. Asset-only file operations retain up to 32 expected image imports
+in the active turn without triggering a startup test. A later saved scene
+dependency must bind the copied source, exact expected metadata and standard
+Godot texture cache checksums before the run can verify it. A committed runtime
+operation with a cleanup warning records its changed paths and invalidates
+earlier startup evidence; recovery blocks automatic verification.
 
 `project_file_references.gd` scans saved text without loading resource owners.
 Only exact absolute `ext_resource` path fields in `.tscn`/`.tres` are rewritten.
@@ -734,8 +795,10 @@ See [workflow guide](docs/PROJECT_WORKFLOW.md).
   script overrides, may be reported uncovered.
   For an editor change require its original turn/transaction, matching live state
   and Undo revision, plus matching saved contents. Native transforms can validate
-  different serialization with the existing bounded public save receipt, without
-  loading resources. Other editor edits with unproven serialization stay blocked.
+   different serialization with the existing bounded public save receipt, without
+   loading resources. Other editor edits with unproven serialization stay blocked.
+   For live Sprite2D edits verify every outstanding assignment and its import
+   revision; only a later texture assignment to the same native node supersedes it.
 - Controller checks use one reserved action round and three action units within
   existing 24-round/192-call/three-launch caps, without fabricating function calls.
   Missing targets, dirty buffers, recovery uncertainty, incompatible criteria or
@@ -1556,7 +1619,10 @@ the original review. Native setters preserve earlier edits without saving/reload
 A public `EditorPlugin.scene_saved` callback captures at most one bounded 2 MiB
 file hash plus weak root/history identity, Undo version/index/count/action. The
 controller retains the latest receipt for at most eight scene paths, including
-saves during provider continuations. Its existing one-transaction-per-frame idle
+saves during provider continuations. For Save All, use the exact background root
+among the open scenes and its previously bound weak Undo identity if Godot
+returns history ID `0`. The retained receipt is usable only after the native
+scene history can be independently matched again. The one-transaction-per-frame idle
 observer validates receipts against the exact applied live snapshot and saved
 target/source identities; explicit Work Revert also performs this validation.
 A matching receipt can bind the actual saved file containing earlier unsaved edits,
@@ -3336,6 +3402,16 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-21 — 1.13.0 medium-severity release review (unreleased)
+
+- Reproduced startup, saved-scene, disk recovery, editor teardown and History,
+  helper setup and provider continuation failures with isolated fixtures. Added
+  permanent coverage for every finding. The Windows Hidden attribute and release
+  workflow were verified by inspection and have platform-specific or offline tests.
+- The scene scan fixture confirmed concurrent writes on both engines. The
+  original intermittent Godot diagnostic did not independently recur. Guarded
+  Revert is retryable once the scan settles.
 
 ### 2026-12-21 — 1.13.0 high-severity review fixes (unreleased)
 

@@ -2,6 +2,7 @@
 extends RefCounted
 
 const MAX_SELECTION_CHARS := 12000
+const MAX_EXCERPT_CHARS := 12000
 const CONTEXT_RADIUS := 30
 const MAX_EDITOR_PATH_CHECKS := 256
 const EditorSceneInspector = preload("res://addons/orca/scripts/editor_scene_inspector.gd")
@@ -52,12 +53,18 @@ static func capture() -> Dictionary:
 			code_edit = current_editor.get_base_editor() as CodeEdit
 		if code_edit != null:
 			var caret_line := code_edit.get_caret_line(0)
-			var all_lines := code_edit.text.split("\n")
 			var first_line := maxi(0, caret_line - CONTEXT_RADIUS)
-			var last_line := mini(all_lines.size() - 1, caret_line + CONTEXT_RADIUS)
+			var last_line := mini(code_edit.get_line_count() - 1, caret_line + CONTEXT_RADIUS)
 			var excerpt := PackedStringArray()
+			var remaining := MAX_EXCERPT_CHARS
 			for line_index in range(first_line, last_line + 1):
-				excerpt.append("%d | %s" % [line_index + 1, all_lines[line_index]])
+				if remaining <= 0: break
+				var line := "%d | %s" % [line_index + 1, code_edit.get_line(line_index)]
+				if line.length() > remaining:
+					excerpt.append(line.left(maxi(0, remaining - 1)) + "…")
+					break
+				excerpt.append(line)
+				remaining -= line.length() + 1
 			script_context.merge({
 				"caret_line": caret_line + 1,
 				"caret_column": code_edit.get_caret_column(0) + 1,

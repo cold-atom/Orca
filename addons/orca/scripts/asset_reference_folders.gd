@@ -62,12 +62,13 @@ static func add(alias: String, path: String) -> String:
 	return _change(alias, normalized)
 
 
-static func remove(alias: String) -> String:
-	if not Engine.is_editor_hint() or not valid_alias(alias): return ""
-	return _change(alias, "")
+static func remove(alias: String, expected_grant: String) -> String:
+	if not Engine.is_editor_hint() or not valid_alias(alias) or expected_grant.is_empty():
+		return "That reference folder changed in another editor."
+	return _change(alias, "", expected_grant)
 
 
-static func _change(alias: String, new_path: String) -> String:
+static func _change(alias: String, new_path: String, expected_grant: String = "") -> String:
 	var path := _store_path()
 	var lock := path + ".lock"
 	if not Paths.no_links(lock) or DirAccess.make_dir_recursive_absolute(path.get_base_dir()) != OK or DirAccess.make_dir_absolute(lock) != OK:
@@ -75,7 +76,10 @@ static func _change(alias: String, new_path: String) -> String:
 	var current := _load(path)
 	var error := ""
 	if new_path.is_empty():
-		current.erase(alias)
+		if current.get(alias, {}).get("grant") != expected_grant:
+			error = "That reference folder changed in another editor."
+		else:
+			current.erase(alias)
 	elif current.has(alias):
 		error = "That reference name is already in use."
 	elif current.size() >= LIMIT:
@@ -137,7 +141,9 @@ static func search(arguments: Dictionary, snapshot: Dictionary, executable: Stri
 		return _result("completed", "Approved reference folders: " + ", ".join(aliases) if not aliases.is_empty() else "No reference folders are approved for this turn.")
 	if not valid_alias(alias) or not snapshot.has(alias) or snapshot[alias] != current.get(alias, {}):
 		return _result("failed", "This reference is unavailable or changed. List aliases or start a new turn after changing Settings.")
-	if not authorized.call() or executable.is_empty():
+	if not Import._still_authorized(authorized):
+		return _result("cancelled", "Reference search was stopped or its folder approval changed.")
+	if executable.is_empty():
 		return _result("failed", "Reference search requires the matching verified Orca native helper.")
 	var process := OS.execute_with_pipe(executable, ["--asset-reference-v1"], false)
 	if process.is_empty(): return _result("failed", "The Orca reference helper could not start.")
@@ -147,7 +153,7 @@ static func search(arguments: Dictionary, snapshot: Dictionary, executable: Stri
 	var output := PackedByteArray()
 	var status := ""
 	var deadline := Time.get_ticks_msec() + 8500
-	while output.size() <= 22000 and Time.get_ticks_msec() < deadline and authorized.call() and records().get(alias, {}) == snapshot[alias]:
+	while output.size() <= 22000 and Time.get_ticks_msec() < deadline and Import._still_authorized(authorized) and records().get(alias, {}) == snapshot[alias]:
 		var exited := not OS.is_process_running(pid)
 		var chunk := pipe.get_buffer(4096)
 		output.append_array(chunk)
@@ -161,7 +167,7 @@ static func search(arguments: Dictionary, snapshot: Dictionary, executable: Stri
 		if chunk.is_empty() and exited: break
 		await tree.process_frame
 	Import._close(process, status.is_empty())
-	if not authorized.call() or records().get(alias, {}) != snapshot[alias]:
+	if not Import._still_authorized(authorized) or records().get(alias, {}) != snapshot[alias]:
 		return _result("cancelled", "Reference search was stopped or its folder approval changed.")
 	if status not in ["OK", "PARTIAL"]:
 		return _result("failed", "The reference folder could not be searched. Check that it still exists and contains no linked path components.")

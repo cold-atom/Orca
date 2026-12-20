@@ -12,6 +12,9 @@ class ReadyHostedController extends Controller:
 	func _profile_allows_tools(_profile: Dictionary) -> bool: return true
 	func _turn_allows_external_save() -> bool: return _turn_provider_config.get("hosted_external_text_save") == true
 	func _asset_helper_executable() -> String: return "verified-helper-fixture"
+	var sent := {}
+	func _send_hosted_request(_turn: int, _request: int, definitions: Array) -> void:
+		sent = {"messages": message_history.duplicate(true), "tools": definitions.duplicate(true)}
 
 func _init() -> void:
 	call_deferred("_run")
@@ -92,6 +95,9 @@ func _run() -> void:
 		push_error("Compact complete scene results must permit old 32k safe finalization and full 64k continuation without dropping properties, tool protocol or response reserves")
 		quit(1)
 		return
+	if not _actual_pressure_finalization(profile, followup, final_primary):
+		quit(1)
+		return
 	print("Hosted defaults: PASS")
 	quit()
 
@@ -131,4 +137,28 @@ func _optional_work_greetings(controller: ReadyHostedController, messages: Array
 		active_names.sort()
 		expected.sort()
 		passed = passed and result.get("success", false) and active_names == expected
+	return passed
+
+
+func _actual_pressure_finalization(profile: Dictionary, history: Array, compact_prompt: String) -> bool:
+	var controller := ReadyHostedController.new()
+	root.add_child(controller)
+	controller._turn_provider_config = profile.merged({"hosted_context_window": 32768, "hosted_output_tokens": 8192})
+	controller.message_history = history.duplicate(true)
+	controller.message_history[-1]["content"] += "e".repeat(900)
+	var pressured_history := controller.message_history.duplicate(true)
+	controller._context_message_index = 1
+	controller._is_running = true
+	controller._active_turn_id = 1
+	controller._tool_rounds = 1
+	controller._turn_has_tool_history = true
+	controller._turn_tool_receipts.append({"name": "inspect_editor_scene", "outcome": "completed"})
+	controller._edit_permission_prompt_dirty = false
+	var sent := controller._send_current_request()
+	var request := controller.sent
+	var passed: bool = sent and request.get("tools") == [] and request["messages"][0]["content"] == compact_prompt \
+		and request["messages"].slice(2, 5) == pressured_history.slice(2, 5) and controller._last_request_budget.has("context_pressure")
+	print("Actual no-tools finalization: ", controller._last_request_budget)
+	controller.free()
+	if not passed: push_error("A compact final reply must dispatch through the real context-pressure path with the complete tool exchange")
 	return passed

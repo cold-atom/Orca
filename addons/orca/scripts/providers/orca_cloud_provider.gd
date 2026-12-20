@@ -9,6 +9,15 @@ const HISTORY_CAPABILITIES := {
 	"find_reference_assets": "hosted_asset_references",
 	"run_configured_command": "hosted_configured_commands",
 	"propose_file_operation": "hosted_project_files",
+	"find_project_files": "hosted_project_exploration",
+	"read_project_skill_file": "hosted_project_exploration",
+	"propose_sprite_texture_change": "hosted_scene_authoring",
+	"find_project_symbols": "hosted_code_navigation",
+	"find_symbol_references": "hosted_code_navigation",
+	"inspect_animation": "hosted_focused_inspection",
+	"inspect_mcp": "hosted_mcp_inspection",
+	"blender_workspace": "hosted_blender_workspaces",
+	"blender_session": "hosted_blender_sessions",
 }
 
 
@@ -55,7 +64,7 @@ static func project_history(messages: Array, config: Dictionary) -> Array:
 
 static func _without_historical_continuation(message: Dictionary) -> Dictionary:
 	var projected := message.duplicate()
-	for field in ["reasoning_content", "reasoning", "reasoning_details", "_orca_responses", "_orca_anthropic", "_orca_zhipu"]:
+	for field in ["reasoning_content", "reasoning", "reasoning_details", "_orca_chat_binding", "_orca_responses", "_orca_anthropic", "_orca_zhipu"]:
 		projected.erase(field)
 	if message.get("tool_calls", []).any(func(call): return call is Dictionary and call.has("extra_content")):
 		var calls: Array = message["tool_calls"].duplicate(true)
@@ -77,22 +86,22 @@ static func _project_unavailable_tools(messages: Array, index: int, message: Dic
 		results[result.get("tool_call_id")] = result_index
 	# Never split an active, provider-owned continuation envelope. Historical
 	# calls can be projected only after the whole batch's pairing is established.
-	if message.has("reasoning_content"):
-		return message
+	for field in ["reasoning_content", "reasoning", "reasoning_details", "_orca_chat_binding", "_orca_responses", "_orca_anthropic", "_orca_zhipu"]:
+		if message.has(field): return message
 	var seen := {}
 	var kept := []
 	var receipts := PackedStringArray()
 	var removed := []
 	for call in calls:
-		if not call is Dictionary or not call.get("function") is Dictionary or not results.has(call.get("id")) or seen.has(call["id"]) or call.has("extra_content"):
+		if not call is Dictionary or not call.get("function") is Dictionary or not results.has(call.get("id")) \
+			or seen.has(call["id"]) or call.size() > 3 or call["function"].size() > 2:
 			return message
 		seen[call["id"]] = true
 		var name = call["function"].get("name")
 		var result_index: int = results[call["id"]]
 		var result: Dictionary = messages[result_index]
 		if result.has("name") and result["name"] != name: return message
-		var supported = config.get(HISTORY_CAPABILITIES.get(name, ""))
-		if HISTORY_CAPABILITIES.has(name) and not (typeof(supported) == TYPE_BOOL and supported):
+		if not _supports_history_call(call["function"], config):
 			removed.append(result_index)
 			receipts.append(_historical_receipt(name, str(result.get("content", ""))))
 		else:
@@ -107,6 +116,39 @@ static func _project_unavailable_tools(messages: Array, index: int, message: Dic
 	return projected
 
 
+static func _advertises(config: Dictionary, capability: String) -> bool:
+	return typeof(config.get(capability)) == TYPE_BOOL and config[capability]
+
+
+static func _supports_history_call(function: Dictionary, config: Dictionary) -> bool:
+	var name = function.get("name")
+	if HISTORY_CAPABILITIES.has(name) and not _advertises(config, HISTORY_CAPABILITIES[name]): return false
+	if name not in ["import_local_asset", "inspect_scene", "list_directory", "propose_scene_changes"]: return true
+	var raw = function.get("arguments")
+	if not raw is String or raw.length() > 128 * 1024: return false
+	var json := JSON.new()
+	if json.parse(raw) != OK or not json.data is Dictionary: return false
+	var parsed: Dictionary = json.data
+	match name:
+		"import_local_asset":
+			return not str(parsed.get("source_path", "")).begins_with("reference://") or _advertises(config, "hosted_asset_references")
+		"inspect_scene", "list_directory":
+			if _advertises(config, "hosted_focused_inspection"): return true
+			var extensions := ["scope", "node_path", "property_filter", "max_depth"] if name == "inspect_scene" else ["include_sidecars"]
+			return not parsed.keys().any(func(key): return key in extensions)
+		"propose_scene_changes":
+			var operations = parsed.get("operations", [])
+			if not operations is Array or operations.size() > 16: return false
+			for operation in operations:
+				if not operation is Dictionary: return false
+				if operation.has("position") and not _advertises(config, "hosted_scene_instances"): return false
+				if operation.has("node_paths") and not (_advertises(config, "hosted_scene_instances") and _advertises(config, "hosted_instance_removal")): return false
+				if operation.get("operation") == "add_node" and not _advertises(config, "hosted_scene_authoring") \
+					and (operation.has("texture_path") or operation.get("node_type") not in ["Node", "Node2D", "Node3D", "Control"]):
+					return false
+	return true
+
+
 static func _historical_receipt(name: String, receipt: String) -> String:
 	match name:
 		"save_external_text":
@@ -116,7 +158,7 @@ static func _historical_receipt(name: String, receipt: String) -> String:
 		"find_reference_assets": return "Earlier search of local asset reference folders. The filenames are unavailable in this request."
 		"run_configured_command": return "Earlier configured command attempt. The original result is unavailable in this request."
 		"propose_file_operation": return "Earlier project file operation. Inspect the current project before relying on its outcome."
-	return ""
+	return "An earlier tool exchange used an unavailable function or argument. Inspect current state before relying on its outcome."
 
 
 func normalize_models(response) -> Array[Dictionary]:

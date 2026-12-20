@@ -202,7 +202,9 @@ func _collect(path: String) -> String:
 			if not target.is_empty():
 				# This is a permitted Godot rewrite, not the committed disk state.
 				var imported := content.replace(marker, 'source_file="' + target + '"').replace(_cache_prefix(path), _cache_prefix(target))
-				_reimport_hashes[target + suffix] = imported.sha256_text()
+				# Godot writes its regenerated ConfigFile with LF. Keep original
+				# bytes (including CRLF) separately for skipped imports and recovery.
+				_reimport_hashes[target + suffix] = imported.replace("\r\n", "\n").sha256_text()
 		_record(side, "" if target.is_empty() else target + suffix, data, content.to_utf8_buffer())
 	if not uid.is_empty():
 		var number := ResourceUID.text_to_id(uid)
@@ -305,6 +307,9 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 			for suffix in [".uid", ".import"]:
 				if not current.has(path + suffix) and not _matches(path + suffix, ""): return "Unexpected sidecar: " + path + suffix
 		if not _matches(path, _digest(current[path])): return "Path changed, is unsafe or already exists: " + path
+		var parent := path.get_base_dir()
+		if desired[path] != null and desired.get(parent) != FOLDER and not DirAccess.dir_exists_absolute(parent):
+			return "Required parent directory is missing: " + parent
 		if current[path] is String:
 			var folder := DirAccess.open(path)
 			if folder == null: return "Cannot inspect " + path
@@ -316,7 +321,21 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 				child = folder.get_next()
 		if path.get_extension().to_lower() == "gd" and desired[path] is PackedByteArray:
 			var text: String = desired[path].get_string_from_utf8()
-			if text.to_utf8_buffer() != desired[path] or text.contains("@tool") or text.contains("_static_init") or not Diagnostics.validate_source(path, text).valid: return "Unsupported or invalid GDScript: " + path
+			var validation_path := path
+			if current[path] == null and _operation in ["move", "rename"] and text.contains("class_name"):
+				var previous = _mapping[path] if _mapping.has(path) else _mapping.find_key(path)
+				if previous != null and current.get(previous) == desired[path] and desired.get(previous) == null:
+					# Godot still registers the current file as this class.
+					# Compile those exact bytes at its registered path. The
+					# reference scan independently denies relative relocations.
+					for registered in ProjectSettings.get_global_class_list():
+						if Time.get_ticks_msec() >= _deadline: return "Global class inspection exceeded its time bound."
+						if registered.get("path") == previous:
+							validation_path = previous
+							break
+			if text.to_utf8_buffer() != desired[path] or text.contains("@tool") or text.contains("_static_init") \
+				or not Diagnostics.validate_source(validation_path, text).valid:
+				return "Unsupported or invalid GDScript: " + path
 	for path: String in _mapping:
 		for resource: String in [path, _mapping[path]]:
 			if resource.is_empty() or not desired[resource] is PackedByteArray: continue
@@ -480,6 +499,10 @@ static func _needs_file_helper(current: Dictionary, desired: Dictionary) -> bool
 	return false
 
 
+func requires_native_helper() -> bool:
+	return _needs_file_helper(_before, _after)
+
+
 func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, helper: String) -> String:
 	# Publish parents and candidates before removing sources. Recheck every path
 	# at the write boundary; undo only steps whose exact outputs still match.
@@ -541,6 +564,13 @@ func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, hel
 func _sync_editor_paths(current: Dictionary, desired: Dictionary) -> void:
 	# A filesystem scan alone can leave a deleted UID mapped to a missing path.
 	# Update only the reviewed identities, after verifying every disk write.
+	var registered_moves := {}
+	if _operation in ["move", "rename"]:
+		for entry in ProjectSettings.get_global_class_list():
+			var path: String = entry["path"]
+			if not current.get(path) is PackedByteArray or desired.get(path) != null: continue
+			var target = _mapping[path] if _mapping.has(path) else _mapping.find_key(path)
+			if target != null and desired.get(target) == current[path]: registered_moves[path] = target
 	for source: String in _mapping:
 		for path: String in [source, _mapping[source]]:
 			if path.is_empty() or current[path] is String or desired[path] is String or current[path] == desired[path]: continue
@@ -558,14 +588,22 @@ func _sync_editor_paths(current: Dictionary, desired: Dictionary) -> void:
 				ResourceUID.add_id(number, path)
 			elif ResourceUID.get_id_path(number) in [source, _mapping[source]]:
 				ResourceUID.set_id(number, path)
+	# Refresh the removed class first, then its destination. A full scan can
+	# delay re-registering a class when the original filename reappears quickly.
+	var filesystem := EditorInterface.get_resource_filesystem()
+	for path in registered_moves:
+		filesystem.update_file(path)
+		filesystem.update_file(registered_moves[path])
 
 
 static func _replace(path: String, original, candidate, helper: String) -> Dictionary:
 	var expected := _digest(original)
 	if not _safe(path):
 		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The project path is now unsafe.")
+	if not DirAccess.dir_exists_absolute(path.get_base_dir()):
+		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The required parent directory is missing.")
 	if candidate is PackedByteArray or original is PackedByteArray:
-		return Paths._commit_disk_file(path, candidate, expected, helper, MAX_BYTES)
+		return Paths._commit_disk_file(path, candidate, expected, helper, MAX_BYTES, Callable(), false)
 	if not _matches(path, expected):
 		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The directory state changed.")
 	var error := DirAccess.remove_absolute(path) if candidate == null else DirAccess.make_dir_absolute(path)

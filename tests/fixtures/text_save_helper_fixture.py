@@ -1,12 +1,43 @@
 #!/usr/bin/env python3
-"""Hold an external-save fixture after committing until the editor sends Stop."""
+"""Hold disposable helper operations at known transfer and receipt boundaries."""
 
+import os
 from pathlib import Path
 import sys
 import time
 
 
 source = sys.stdin.buffer
+marker = os.environ.get("ORCA_TEST_HELPER_UNLOAD_MARKER")
+if marker and sys.argv[1] == "--asset-reference-v1":
+    source.readline()
+    source.readline()
+    Path(marker).write_text(str(os.getpid()))
+    source.read()
+    raise SystemExit(0)
+if marker and sys.argv[1] == "--asset-import-v1":
+    data = Path(source.readline().decode().rstrip("\n")).read_bytes()
+    target = Path(source.readline().decode().rstrip("\n"))
+    source.readline()
+    print(f"DATA {len(data)}", flush=True)
+    if target.name == "unload_wave.wav":
+        sys.stdout.buffer.write(data[:2048])
+        sys.stdout.buffer.flush()
+        Path(marker).write_text(str(os.getpid()))
+        source.read()
+    else:
+        sys.stdout.buffer.write(data)
+        sys.stdout.buffer.flush()
+        if source.readline() == b"commit\n":
+            target.write_bytes(data)
+            Path(marker).write_text(str(os.getpid()))
+            release = Path(marker + ".release")
+            deadline = time.monotonic() + 5
+            while not release.is_file() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            print("OK", flush=True)
+    raise SystemExit(0)
+
 target = Path(source.readline().decode().rstrip("\n"))
 source.readline()
 source.readline()
@@ -15,6 +46,10 @@ print("READY", flush=True)
 chunks = []
 for offset in range(0, size, 2048):
     chunks.append(source.read(min(2048, size - offset)))
+    if marker and target.name == "unload_text.md":
+        Path(marker).write_text(str(os.getpid()))
+        source.read()
+        raise SystemExit(0)
     print("NEXT", flush=True)
 if source.readline() == b"commit\n":
     with target.open("xb") as file:
@@ -23,5 +58,5 @@ if source.readline() == b"commit\n":
     deadline = time.monotonic() + 7
     while not release.is_file() and time.monotonic() < deadline:
         time.sleep(0.01)
-    if release.is_file() and target.name == "confirmed.md":
+    if release.is_file() and target.name in ("confirmed.md", "unload_confirmed.md"):
         print("OK", flush=True)

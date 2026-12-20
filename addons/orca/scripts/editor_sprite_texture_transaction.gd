@@ -219,6 +219,11 @@ func _safe_saved_snapshot(content: String) -> Dictionary:
 	return {"success": content.sha256_text() == _observed_saved_hash, "snapshot": _after}
 
 
+func applied_texture_target_id() -> int:
+	var node: Node = _node.get_ref() if _node != null else null
+	return node.get_instance_id() if _applied and is_instance_valid(node) else 0
+
+
 func matches_saved_startup(content: String, receipt: Dictionary) -> bool:
 	if not _applied or not _check_identity(false).is_empty() or EditorContext.has_unsaved_file(_proposal["filepath"]): return false
 	if _live_snapshot()["snapshot"] != _after: return false
@@ -284,12 +289,8 @@ static func _import_identity(path: String, image: Dictionary) -> Dictionary:
 		return {}
 	var cache_base := "res://.godot/imported/".path_join(path.get_file() + "-" + path.md5_text())
 	var cache := cache_base + ".ctex"
-	var settings := _read_bounded(path + ".import", 16384).get_string_from_utf8()
-	var remap := settings.get_slice("[remap]", 1).get_slice("[", 0).split("\n")
-	for required in ['importer="texture"', 'type="CompressedTexture2D"', "path=" + var_to_str(cache)]:
-		if remap.count(required) != 1: return {}
-	for line in remap:
-		if line.begins_with("path.") or line == "valid=false": return {}
+	var remap := Sprites._texture_remap(path)
+	if remap.get("paths") != PackedStringArray([cache]): return {}
 	var digest := _read_bounded(cache_base + ".md5", 256).get_string_from_ascii().split("\n")
 	var bytes := _read_bounded(cache, MAX_CACHE_BYTES)
 	if not _valid_cache(bytes): return {}
@@ -301,7 +302,7 @@ static func _import_identity(path: String, image: Dictionary) -> Dictionary:
 	var sha256 := HashingContext.new()
 	sha256.start(HashingContext.HASH_SHA256)
 	sha256.update(bytes)
-	return {"path": cache, "sha256": sha256.finish().hex_encode(), "source": image["sha256"], "import_settings": settings.sha256_text()}
+	return {"path": cache, "sha256": sha256.finish().hex_encode(), "source": image["sha256"], "import_settings": remap["sha256"]}
 
 
 static func _read_bounded(path: String, limit: int) -> PackedByteArray:

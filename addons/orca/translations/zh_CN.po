@@ -3075,6 +3075,9 @@ msgstr "已配置的命令只能在编辑器中使用。"
 msgid "Command settings are unavailable or another editor is changing them."
 msgstr "命令设置不可用，或另一个编辑器正在修改这些设置。"
 
+msgid "That reference folder changed in another editor."
+msgstr "该参考文件夹已在另一个编辑器中更改。"
+
 msgid "That command already exists or changed in another editor."
 msgstr "该命令已存在，或已在另一个编辑器中更改。"
 

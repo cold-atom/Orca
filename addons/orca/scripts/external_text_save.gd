@@ -87,8 +87,11 @@ static func destination_error(path: String, project_root: String) -> String:
 		return "Choose an absolute local file path."
 	if path.to_utf8_buffer().size() > MAX_PATH_BYTES or AssetTransfer._has_controls(path):
 		return "The destination path is too long or contains unsupported characters."
-	for part in path.substr(prefix).split("/"):
-		if part in ["", ".", ".."] or not part.is_valid_filename() or (windows and (part.ends_with(" ") or part.ends_with("."))):
+	var parts := path.substr(prefix).split("/")
+	for index in parts.size():
+		var part := parts[index]
+		if part in ["", ".", ".."] or ((windows or index == parts.size() - 1) and not part.is_valid_filename()) \
+			or (windows and (part.ends_with(" ") or part.ends_with("."))):
 			return "Choose a canonical file path without aliases, traversal, or special characters."
 	var name := path.get_file().to_lower()
 	if name.trim_prefix(".").contains(".") and name.get_extension() not in ["md", "txt"]:
@@ -102,7 +105,7 @@ static func destination_error(path: String, project_root: String) -> String:
 
 static func apply(proposal: Dictionary, executable: String, tree: SceneTree, authorized: Callable) -> Dictionary:
 	var path: String = proposal["destination_path"]
-	if not authorized.call() or proposal["project_root"] != AssetTransfer.project_root():
+	if not AssetTransfer._still_authorized(authorized) or proposal["project_root"] != AssetTransfer.project_root():
 		return _result("cancelled", "The text save was cancelled before writing.")
 	var error := destination_error(path, proposal["project_root"])
 	if not error.is_empty(): return _result("failed", error)
@@ -120,15 +123,15 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	var uploaded := reply == "READY"
 	if uploaded:
 		for offset in range(0, bytes.size(), CHUNK_BYTES):
-			if not authorized.call() or not pipe.store_buffer(bytes.slice(offset, offset + CHUNK_BYTES)):
+			if not AssetTransfer._still_authorized(authorized) or not pipe.store_buffer(bytes.slice(offset, offset + CHUNK_BYTES)):
 				uploaded = false
 				break
 			reply = await AssetTransfer._read_line(pipe, tree, pid, deadline, authorized)
 			uploaded = reply == "NEXT"
 			if not uploaded: break
-	if not uploaded or not authorized.call() or Time.get_ticks_msec() >= deadline:
+	if not uploaded or not AssetTransfer._still_authorized(authorized) or Time.get_ticks_msec() >= deadline:
 		AssetTransfer._close(process, true)
-		if not authorized.call(): return _result("cancelled", "The text save was cancelled before writing.")
+		if not AssetTransfer._still_authorized(authorized): return _result("cancelled", "The text save was cancelled before writing.")
 		if reply == "DESTINATION": return _result("failed", "Choose an existing local folder without links.")
 		if reply == "PROJECT": return _result("failed", "The helper could not verify the active project folder. Nothing was saved.")
 		return _result("failed", "The matching text-save helper did not accept the reviewed file. No text was saved.")

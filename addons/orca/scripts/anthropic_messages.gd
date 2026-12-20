@@ -29,9 +29,15 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 	if not error.is_empty(): return _failure(error)
 	var system := PackedStringArray()
 	var turns: Array = []
-	var pending: Array[String] = []
+	var pending := {}
 	var results: Array = []
-	for message in messages:
+	var latest_user := -1
+	for index in range(messages.size() - 1, -1, -1):
+		if messages[index] is Dictionary and messages[index].get("role") == "user":
+			latest_user = index
+			break
+	for index in messages.size():
+		var message = messages[index]
 		if typeof(message) != TYPE_DICTIONARY: return _failure("Invalid Anthropic input message.")
 		var role = message.get("role")
 		if role == "system":
@@ -40,9 +46,9 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 			continue
 		if role == "tool":
 			var id = message.get("tool_call_id")
-			if not _identifier(id) or id not in pending or typeof(message.get("content")) != TYPE_STRING: return _failure("Unmatched or invalid Anthropic tool result.")
+			if not id is String or not pending.has(id) or typeof(message.get("content")) != TYPE_STRING: return _failure("Unmatched or invalid Anthropic tool result.")
+			results.append({"type": "tool_result", "tool_use_id": pending[id], "content": message["content"]})
 			pending.erase(id)
-			results.append({"type": "tool_result", "tool_use_id": id, "content": message["content"]})
 			if pending.is_empty():
 				_append_turn(turns, "user", results)
 				results = []
@@ -77,14 +83,21 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 			var calls = message.get("tool_calls", [])
 			if typeof(calls) != TYPE_ARRAY or calls.size() > MAX_CALLS or (role != "assistant" and not calls.is_empty()): return _failure("Invalid Anthropic input calls.")
 			for call in calls:
-				if typeof(call) != TYPE_DICTIONARY or call.get("type") != "function" or not _identifier(call.get("id")) or typeof(call.get("function")) != TYPE_DICTIONARY or not _identifier(call["function"].get("name")): return _failure("Invalid Anthropic function call.")
+				if typeof(call) != TYPE_DICTIONARY or call.get("type") != "function" or typeof(call.get("function")) != TYPE_DICTIONARY or not _identifier(call["function"].get("name")): return _failure("Invalid Anthropic function call.")
+				var id = call.get("id")
+				if not _identifier(id) and (index >= latest_user or not id is String or id.is_empty() or id.length() > 256):
+					return _failure("Invalid Anthropic function call.")
 				var input := _parse_input(call["function"].get("arguments"))
 				if not input.get("success", false): return input
 				content.append({"type": "tool_use", "id": call["id"], "name": call["function"]["name"], "input": input["input"]})
 		for block in content:
 			if block["type"] != "tool_use": continue
-			if block["id"] in pending: return _failure("Duplicate Anthropic tool-use ID in one batch.")
-			pending.append(block["id"])
+			var id: String = block["id"]
+			if pending.has(id): return _failure("Duplicate Anthropic tool-use ID in one batch.")
+			# Signed and current-turn IDs already passed the native check.
+			# Only an unsigned historical Chat batch can reach this mapping.
+			if not _identifier(id): block["id"] = _historical_tool_id(id, content)
+			pending[id] = block["id"]
 		if not content.is_empty(): _append_turn(turns, role, content)
 	if not pending.is_empty(): return _failure("Anthropic request is missing tool results.")
 	if turns.is_empty() or turns[-1]["role"] != "user": return _failure("Anthropic request must end with a user message or matching tool results.")
@@ -102,6 +115,16 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 		if serial_tools: body["tool_choice"]["disable_parallel_tool_use"] = true
 	Provider.new().apply_chat_options(body, str(config.get("reasoning_effort", "default")))
 	return {"success": true, "body": body}
+
+
+static func _historical_tool_id(id: String, blocks: Array) -> String:
+	var base := "orca_history_" + id.sha256_text()
+	var wire := base
+	# Keep even deliberately similar already-valid IDs distinct in this batch.
+	for suffix in range(1, MAX_BLOCKS + 1):
+		if not blocks.any(func(block): return block.get("id") == wire): break
+		wire = "%s_%d" % [base, suffix]
+	return wire
 
 
 static func _append_turn(turns: Array, role: String, blocks: Array) -> void:

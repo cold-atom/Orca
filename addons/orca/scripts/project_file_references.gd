@@ -135,8 +135,12 @@ func _inspect(path: String) -> String:
 	var bytes := file.get_buffer(size)
 	if bytes.size() != size or file.get_length() != size or bytes.has(0): return "Unsupported text resource: " + path
 	_remaining -= bytes.size()
-	var text := bytes.get_string_from_utf8()
-	if text.to_utf8_buffer() != bytes: return "Expected UTF-8: " + path
+	# Godot strips a UTF-8 BOM during decoding. Keep it outside the text
+	# scan and restore the exact prefix on reviewed reference rewrites.
+	var bom := bytes.size() >= 3 and bytes[0] == 0xef and bytes[1] == 0xbb and bytes[2] == 0xbf
+	var body := bytes.slice(3) if bom else bytes
+	var text := body.get_string_from_utf8()
+	if text.to_utf8_buffer() != body: return "Expected UTF-8: " + path
 	var moving := _paths.has(path) and not deleting
 	if deleting:
 		# Revert validates GDScript at its saved path before writing anything.
@@ -209,5 +213,6 @@ func _inspect(path: String) -> String:
 			return "Unresolved reference to %s in %s." % [source, path]
 	if cursor > 0:
 		originals[path] = bytes
-		replacements[path] = final_text.to_utf8_buffer()
+		var replacement := final_text.to_utf8_buffer()
+		replacements[path] = bytes.slice(0, 3) + replacement if bom else replacement
 	return ""

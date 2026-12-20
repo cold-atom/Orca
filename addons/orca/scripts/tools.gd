@@ -54,7 +54,7 @@ enum SafeWriteOutcome {
 	RECOVERY_FAILURE,
 	CONFLICT,
 }
-enum DiskFileStepResult { COMPLETED, FAILED, OCCUPIED }
+enum DiskFileStepResult { COMPLETED, FAILED, OCCUPIED, UNCONFIRMED, COMPLETED_CLEANUP_WARNING }
 
 static var _replacement_test_faults := {}
 static var _replacement_test_write_index := 0
@@ -401,7 +401,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 	if include_edit_tools:
 		definitions.append({"type": "function", "function": {
 			"name": "propose_sprite_texture_change",
-			"description": "Review one local Sprite2D texture reference in a saved closed non-inherited scene. Read base_hash and choose a project PNG/JPEG/WebP. Text-only editing never loads scene scripts.",
+			"description": "Review one local Sprite2D texture reference in a saved closed non-inherited scene. Read base_hash and choose an imported project PNG/JPEG/WebP. Text-only editing never loads scene scripts.",
 			"parameters": {"type": "object", "additionalProperties": false, "required": ["base_hash", "scene_path", "node_path", "texture_path"], "properties": {
 				"base_hash": {"type": "string", "maxLength": 64}, "scene_path": {"type": "string", "maxLength": 512},
 				"node_path": {"type": "string", "maxLength": 512, "description": "Canonical saved path such as ./Player/Sprite."},
@@ -1142,13 +1142,9 @@ static func prepare_file_patch(change_id: String, filepath: String, base_hash: S
 	var existed := FileAccess.file_exists(filepath)
 	var old_content := ""
 	if existed:
-		var file := FileAccess.open(filepath, FileAccess.READ)
-		if file == null:
-			return {"success": false, "error": "Could not open the existing file for review."}
-		if file.get_length() > MAX_READ_FILE_BYTES:
-			return {"success": false, "error": "The existing file exceeds the 2 MiB patch-read limit."}
-		old_content = file.get_as_text()
-		file.close()
+		var saved := _read_text_file(filepath)
+		if not saved.get("success", false): return saved
+		old_content = saved["content"]
 	if existed and base_hash != old_content.sha256_text():
 		return {"success": false, "error": "base_hash does not match the current file. Read the file again before patching it."}
 	if not existed and not base_hash.is_empty():
@@ -1157,7 +1153,12 @@ static func prepare_file_patch(change_id: String, filepath: String, base_hash: S
 	if not patch_result.get("success", false):
 		return patch_result
 	var new_content: String = patch_result["content"]
-	if new_content.length() > MAX_READ_FILE_BYTES or new_content.to_utf8_buffer().size() > MAX_READ_FILE_BYTES:
+	if new_content.begins_with("\uFEFF"):
+		return {"success": false, "error": "A text patch cannot add a leading UTF-8 BOM."}
+	var new_bytes := new_content.to_utf8_buffer()
+	if new_bytes.has(0):
+		return {"success": false, "error": "A text patch cannot contain NUL bytes."}
+	if new_content.length() > MAX_READ_FILE_BYTES or new_bytes.size() > MAX_READ_FILE_BYTES:
 		return {"success": false, "error": "Proposed file content exceeds the 2 MB safety limit."}
 	var scene_patch_error := _scene_script_patch_error(filepath, old_content, new_content)
 	if not scene_patch_error.is_empty(): return {"success": false, "error": scene_patch_error}
@@ -1987,13 +1988,9 @@ static func _apply_file_edit(proposal: Dictionary) -> String:
 	if current_exists != proposal["existed"]:
 		return _edit_conflict(proposal, "The file's existence changed after this edit was proposed.")
 	if current_exists:
-		var current_file := FileAccess.open(filepath, FileAccess.READ)
-		if current_file == null:
-			return "Error: Could not verify the current file before applying changes."
-		if current_file.get_length() > MAX_READ_FILE_BYTES:
-			return "Error: The current file exceeds the bounded patch verification limit."
-		current_content = current_file.get_as_text()
-		current_file.close()
+		var read := _read_text_file(filepath)
+		if not read.get("success", false): return _edit_conflict(proposal, read["error"])
+		current_content = read["content"]
 	if current_content.sha256_text() != old_hash:
 		return _edit_conflict(proposal, "The file changed after this edit was proposed. Review a fresh diff before applying it.")
 	if current_content != old_content:
@@ -2078,14 +2075,9 @@ static func _revert_file_edit(proposal: Dictionary) -> String:
 	if not FileAccess.file_exists(filepath):
 		return _edit_conflict(proposal, "The edited file no longer exists.")
 
-	var current_file := FileAccess.open(filepath, FileAccess.READ)
-	if current_file == null:
-		return "Error: Could not verify the file before reverting it."
-	if current_file.get_length() > MAX_READ_FILE_BYTES:
-		return "Error: The current file exceeds the bounded revert verification limit."
-	var current_content := current_file.get_as_text()
-	current_file.close()
-	if current_content.sha256_text() != proposal.get("new_hash", ""):
+	var read := _read_text_file(filepath)
+	if not read.get("success", false): return _edit_conflict(proposal, read["error"])
+	if str(read["content"]).sha256_text() != proposal.get("new_hash", ""):
 		return _edit_conflict(proposal, "The file changed after Orca applied it. Revert was blocked to protect those changes.")
 
 	var authorization: Callable = proposal.get("_write_authorization", Callable())
@@ -2134,30 +2126,41 @@ static func _read_text_file(filepath: String) -> Dictionary:
 	var bytes = _read_disk_bytes(ProjectSettings.globalize_path(filepath), MAX_READ_FILE_BYTES)
 	if bytes == null:
 		return {"success": false, "error": "Could not read " + filepath}
-	return {"success": true, "content": bytes.get_string_from_utf8()}
+	var content: String = bytes.get_string_from_utf8()
+	if bytes.has(0) or content.to_utf8_buffer() != bytes:
+		return {"success": false, "error": "Text edits require valid UTF-8 without a leading BOM: " + filepath}
+	return {"success": true, "content": content}
 
 
 static func _write_file_safely(filepath: String, content: String, expected_hash: String, expected_exists: bool, authorization: Callable = Callable()) -> Dictionary:
 	if expected_exists and expected_hash.is_empty():
 		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Existing files require a reviewed hash.")
-	return _commit_disk_file(filepath, content.to_utf8_buffer(), expected_hash if expected_exists else "",
-		NativeHelper.installed_executable(), MAX_READ_FILE_BYTES, authorization, true)
+	var candidate := content.to_utf8_buffer()
+	if content.begins_with("\uFEFF") or candidate.has(0):
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Text edits cannot publish a leading UTF-8 BOM or NUL bytes.")
+	return _commit_disk_file(filepath, candidate, expected_hash if expected_exists else "",
+		NativeHelper.installed_executable(), MAX_READ_FILE_BYTES, authorization)
 
 
 static func _remove_file_safely(filepath: String, expected_hash: String, authorization: Callable = Callable()) -> Dictionary:
 	if expected_hash.is_empty():
 		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Existing files require a reviewed hash.")
 	return _commit_disk_file(filepath, null, expected_hash, NativeHelper.installed_executable(),
-		MAX_READ_FILE_BYTES, authorization, true)
+		MAX_READ_FILE_BYTES, authorization)
 
 
 static func _commit_disk_file(filepath: String, candidate, expected_hash: String, helper: String, byte_limit: int,
-		authorization: Callable = Callable(), text_hash: bool = false, create_parents: bool = true) -> Dictionary:
+		authorization: Callable = Callable(), create_parents: bool = true) -> Dictionary:
 	if helper.is_empty():
 		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Safe disk edits require the matching verified Orca native helper.")
 	var path_error := _validate_path(filepath, true)
 	if not path_error.is_empty():
 		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, path_error)
+	var scan_error := "Wait for the editor filesystem scan or import to finish, then try again."
+	# An existing text scene/resource is briefly absent during capture.
+	var protect_dependency_read := not expected_hash.is_empty() and filepath.get_extension().to_lower() in ["tscn", "tres"]
+	if protect_dependency_read and _editor_filesystem_busy():
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, scan_error)
 	var test_write_index := 0
 	if OS.get_environment("ORCA_TEST_FAULT_INJECTION") == "1":
 		_replacement_test_write_index += 1
@@ -2190,14 +2193,15 @@ static func _commit_disk_file(filepath: String, candidate, expected_hash: String
 		var current = _read_disk_bytes(absolute_path, byte_limit)
 		if current != null:
 			original_hash = _disk_bytes_hash(current)
-		var compared: String = current.get_string_from_utf8().sha256_text() if text_hash and current != null else original_hash
-		if compared != expected_hash:
+		if original_hash != expected_hash:
 			return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + _cleanup_temporary_file(temporary_path))
 	elif FileAccess.file_exists(absolute_path) or DirAccess.dir_exists_absolute(absolute_path):
 		return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + _cleanup_temporary_file(temporary_path))
 
 	if authorization.is_valid() and authorization.call() != true:
 		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Edit authorization ended before replacement." + _cleanup_temporary_file(temporary_path))
+	if protect_dependency_read and _editor_filesystem_busy():
+		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, scan_error + _cleanup_temporary_file(temporary_path))
 	if not _validate_path(filepath, true).is_empty():
 		return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + _cleanup_temporary_file(temporary_path))
 
@@ -2206,6 +2210,8 @@ static func _commit_disk_file(filepath: String, candidate, expected_hash: String
 		# Verify the actual entry taken off the destination, not the entry
 		# seen before rename. These can differ when another editor saves.
 		_inject_competing_save(absolute_path, "competing_save_before_capture")
+		if FileAccess.file_exists(absolute_path) and FileAccess.get_size(absolute_path) > byte_limit:
+			return _safe_write_result(SafeWriteOutcome.CONFLICT, conflict + " The new save exceeds the size limit." + _cleanup_temporary_file(temporary_path))
 		backup_path = parent_path.path_join(".orca_backup_" + token)
 		var capture := _native_disk_step(helper, "--capture-project-file-v1", absolute_path, token)
 		if capture in [DiskFileStepResult.FAILED, DiskFileStepResult.OCCUPIED]:
@@ -2242,20 +2248,26 @@ static func _commit_disk_file(filepath: String, candidate, expected_hash: String
 		if expected_exists and not _restore_captured_file(helper, absolute_path, token, original_hash, byte_limit):
 			return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "Replacement failed and the original could not be restored." + _retained_recovery_copy(backup_path) + cleanup)
 		return _safe_write_result(SafeWriteOutcome.NOT_COMMITTED_FAILURE, "Could not replace the destination file." + cleanup)
-	if publication != DiskFileStepResult.COMPLETED or (candidate != null and _disk_file_hash(absolute_path, byte_limit) != candidate_hash):
+	if publication not in [DiskFileStepResult.COMPLETED, DiskFileStepResult.COMPLETED_CLEANUP_WARNING] \
+		or (candidate != null and _disk_file_hash(absolute_path, byte_limit) != candidate_hash):
 		var retained := _retained_recovery_copy(backup_path)
 		if FileAccess.file_exists(temporary_path):
 			retained += " Retained temporary copy: " + temporary_path
 		return _safe_write_result(SafeWriteOutcome.RECOVERY_FAILURE, "File publication could not be confirmed." + retained)
+	var warning := ""
+	if publication == DiskFileStepResult.COMPLETED_CLEANUP_WARNING:
+		warning = "Publication succeeded, but the staging file could not be removed. Retained temporary copy: " + temporary_path
 	if expected_exists:
 		# On POSIX, an outside writer that held the displaced file open can
 		# still finish its save to the captured file while publication runs.
 		if _disk_file_hash(backup_path, byte_limit) != original_hash:
-			return _safe_write_result(SafeWriteOutcome.COMMITTED_CLEANUP_WARNING, "The captured file could not be reverified for cleanup." + _retained_recovery_copy(backup_path))
-		var cleanup_error := ERR_CANT_CREATE if _consume_replacement_test_fault("backup_cleanup_failure") else DirAccess.remove_absolute(backup_path)
-		if cleanup_error != OK:
-			return _safe_write_result(SafeWriteOutcome.COMMITTED_CLEANUP_WARNING, "Replacement succeeded, but the private backup could not be removed. Recovery copy: " + backup_path)
-	return _safe_write_result(SafeWriteOutcome.COMMITTED_SUCCESS)
+			warning += " The captured file could not be reverified for cleanup." + _retained_recovery_copy(backup_path)
+		else:
+			var cleanup_error := ERR_CANT_CREATE if _consume_replacement_test_fault("backup_cleanup_failure") else DirAccess.remove_absolute(backup_path)
+			if cleanup_error != OK:
+				warning += " Replacement succeeded, but the private backup could not be removed. Recovery copy: " + backup_path
+	return _safe_write_result(SafeWriteOutcome.COMMITTED_SUCCESS) if warning.is_empty() else \
+		_safe_write_result(SafeWriteOutcome.COMMITTED_CLEANUP_WARNING, warning.strip_edges())
 
 
 static func _native_disk_step(helper: String, operation: String, path: String, token: String) -> int:
@@ -2263,10 +2275,18 @@ static func _native_disk_step(helper: String, operation: String, path: String, t
 
 
 static func _restore_captured_file(helper: String, path: String, token: String, captured_hash: String, byte_limit: int) -> bool:
-	if captured_hash.is_empty() or _consume_replacement_test_fault("restore_failure"):
-		return false
+	if _consume_replacement_test_fault("restore_failure"): return false
+	if captured_hash.is_empty():
+		# A writer can enlarge its open file between the size check and
+		# capture. Restore the held entry without reading its unbounded data.
+		var backup := path.get_base_dir().path_join(".orca_backup_" + token)
+		var directory := DirAccess.open(backup.get_base_dir())
+		if directory == null or directory.is_link(backup.get_file()) or not directory.file_exists(backup.get_file()) \
+			or FileAccess.get_size(backup) <= byte_limit:
+			return false
 	_inject_competing_save(path, "competing_save_before_restore")
-	return _native_disk_step(helper, "--restore-project-file-v1", path, token) == DiskFileStepResult.COMPLETED and _disk_file_hash(path, byte_limit) == captured_hash
+	return _native_disk_step(helper, "--restore-project-file-v1", path, token) == DiskFileStepResult.COMPLETED \
+		and (captured_hash.is_empty() or _disk_file_hash(path, byte_limit) == captured_hash)
 
 
 static func _retained_recovery_copy(path: String) -> String:
@@ -2367,6 +2387,21 @@ static func _append_recorded_cleanup(result: String, proposal: Dictionary) -> St
 	return result + details
 
 
+static func model_edit_receipt(result: String, path: String, status: String) -> String:
+	# Only the live change card needs the generated staging/recovery paths.
+	var root := ProjectSettings.globalize_path("res://")
+	if root.is_empty() or not (result.contains("Recovery copy: " + root) or result.contains("Retained temporary copy: " + root)):
+		return result
+	var target := path.left(512) if path.begins_with("res://") else "the reviewed file"
+	match status:
+		"applied_recovery":
+			return "Cleanup required: Applied the reviewed change to %s. See the local change card." % target
+		"apply_recovery_required":
+			return "Recovery required: The change to %s could not be confirmed. See the local change card." % target
+		_:
+			return "Error: The change to %s was blocked. See the local change card for recovery details." % target
+
+
 static func _cleanup_temporary_file(path: String) -> String:
 	if path.is_empty():
 		return ""
@@ -2426,8 +2461,16 @@ static func _scan_filesystem() -> void:
 		return
 	var resource_filesystem := EditorInterface.get_resource_filesystem()
 	if resource_filesystem != null:
-		resource_filesystem.scan()
+		# Let synchronous follow-up writes settle before starting a reader of
+		# the project. A later action still refuses any scan already in flight.
+		resource_filesystem.call_deferred("scan")
 	EditorInterface.get_script_editor().reload_open_files()
+
+
+static func _editor_filesystem_busy() -> bool:
+	if not Engine.is_editor_hint(): return false
+	var filesystem := EditorInterface.get_resource_filesystem()
+	return filesystem != null and (filesystem.is_scanning() or filesystem.is_importing())
 
 
 static func _verification_schema() -> Dictionary:

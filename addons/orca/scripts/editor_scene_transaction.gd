@@ -173,9 +173,22 @@ func _matches_save_receipt(receipt: Dictionary) -> bool:
 	return _matches_save_identity(receipt) and receipt.get("version") == _version and receipt.get("index") == _action_index and receipt.get("count") == _history_count and receipt.get("action") == _action_name
 
 
+func save_history_binding() -> Dictionary:
+	if not Engine.is_editor_hint() or not _applied or _history_id <= 0: return {}
+	var root: Node = _root.get_ref()
+	if not is_instance_valid(root): return {}
+	var manager := EditorInterface.get_editor_undo_redo()
+	if manager.get_object_history_id(root) != _history_id: return {}
+	var history := manager.get_history_undo_redo(_history_id)
+	return {"root": _root, "history_id": _history_id, "history": weakref(history)} if history != null else {}
+
+
 func _matches_save_identity(receipt: Dictionary) -> bool:
 	if receipt.get("path") != _proposal["filepath"] or not receipt.get("root") is WeakRef or receipt["root"].get_ref() != _root.get_ref(): return false
-	var history := EditorInterface.get_editor_undo_redo().get_history_undo_redo(_history_id)
+	var manager := EditorInterface.get_editor_undo_redo()
+	var root: Node = _root.get_ref()
+	if not is_instance_valid(root) or manager.get_object_history_id(root) != _history_id: return false
+	var history := manager.get_history_undo_redo(_history_id)
 	return history != null and receipt.get("history") is WeakRef and receipt["history"].get_ref() == history
 
 

@@ -442,6 +442,7 @@ func _run() -> void:
 	await _test_context_pressure_finalization()
 	await _test_compact_scene_tool_continuation()
 	await _test_context_budget_integration()
+	await _test_discovered_context_budgets()
 	await _test_context_compaction_after_cancel()
 	await _test_plan_revert_denial()
 	_finish()
@@ -2317,6 +2318,43 @@ func _test_context_budget_integration() -> void:
 		_expect(not continuation.any(func(message): return str(message.get("content", "")).begins_with("old ")), "session continuation should persist only retained model context")
 		_expect(not continuation.any(func(message): return message.get("content") == ContextBudget.COMPACTION_NOTICE), "the internal compaction notice should not enter persisted user/assistant continuation")
 	ModelMetadata.remove_runtime_metadata("openai", "orca-budget-test")
+	await _free_controller(controller)
+
+
+func _test_discovered_context_budgets() -> void:
+	var service = preload("res://addons/orca/scripts/provider_model_service.gd").new()
+	var lm_url := "http://127.0.0.1:1234/v1"
+	var lm = preload("res://addons/orca/scripts/provider_registry.gd").get_provider("lmstudio")
+	var models: Array[Dictionary] = lm.normalize_models({"models": [{"type": "llm", "key": "fixture-local-model",
+		"loaded_instances": [{"config": {"context_length": 8192}}]}]})
+	service._merge_public_metadata("lmstudio", models, lm_url)
+	var oversized := "Discovered context payload. ".repeat(2400)
+	for endpoint in [lm_url, "http://127.0.0.1:1235/v1"]:
+		var local_fixture := await _new_controller({"provider": "lmstudio", "model": "fixture-local-model", "base_url": endpoint})
+		var local = local_fixture["controller"]
+		local.send_user_message(oversized)
+		var scoped: bool = endpoint == lm_url
+		_expect(local_fixture["api"].requests.size() == (0 if scoped else 1) and local._last_request_budget.get("context_limit") == (8192 if scoped else 0),
+			"LM Studio's loaded context blocks oversized initial transport only at the discovered endpoint")
+		await _free_controller(local)
+	var qwen_url := "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+	var selected := "qwen3-coder-plus"
+	var discovered: Array[Dictionary] = [{"id": selected, "context_window": 16384}]
+	service._merge_public_metadata("qwen", discovered, qwen_url)
+	service.free()
+	var fixture := await _new_controller({"provider": "qwen", "model": selected, "base_url": qwen_url, "api_key": "synthetic"})
+	var controller = fixture["controller"]
+	controller.message_history = [{"role": "system", "content": "System"}, {"role": "user", "content": "Inspect the project."}]
+	controller._turn_provider_config = controller.profile.duplicate(true)
+	controller._last_usage_model = selected + "-20261220"
+	controller._tool_rounds = 1
+	controller.message_history.append({"role": "assistant", "content": "", "tool_calls": [
+		{"id": "read", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]})
+	controller.message_history.append({"role": "tool", "tool_call_id": "read", "content": oversized})
+	controller._is_running = true
+	_owned_request_id(controller)
+	_expect(not controller._send_current_request() and fixture["api"].requests.is_empty()
+		and controller._last_request_budget.get("context_limit") == 16384, "an unrecognized returned model ID retains the configured discovery limit on a tool continuation")
 	await _free_controller(controller)
 
 

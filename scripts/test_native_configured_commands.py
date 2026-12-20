@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -78,6 +79,33 @@ class ConfiguredCommandTest(unittest.TestCase):
         self.assertGreater(dropped, 0)
         self.assertNotIn(b"discard-this-start", output)
         self.assertIn(b"retain-this-end", output)
+
+    def test_sustained_output_does_not_delay_an_ordinary_exit(self) -> None:
+        state, code, output, dropped = self.finish(self.start(["sustained"]))
+        self.assertEqual((state, code), ("exited", 0))
+        self.assertEqual(len(output), 48 * 1024)
+        marker = b"end-of-sustained-output\n"
+        self.assertTrue(output.endswith(marker))
+        self.assertEqual(dropped + len(output), 32 * 1024 * 1024 + len(marker))
+
+    def test_stop_interrupts_sustained_output(self) -> None:
+        process = self.start(["stream_until_stop"])
+        deadline = time.monotonic() + 3
+        while not (self.directory / "streaming.txt").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue((self.directory / "streaming.txt").exists())
+        assert process.stdin is not None
+        process.stdin.write(b"stop\n")
+        process.stdin.flush()
+        self.assertEqual(self.finish(process)[0], "stopped")
+
+    @unittest.skipIf(os.name == "nt", "POSIX colon-bearing directory fixture")
+    def test_posix_working_directory_accepts_native_characters(self) -> None:
+        self.directory = self.directory.with_name("Build workspace: v1")
+        self.directory.mkdir()
+        self.assertEqual(self.finish(self.start(["inspect", "0"]))[:2], ("exited", 0))
+        evidence = json.loads((self.directory / "ran.txt").read_text(encoding="utf-8"))
+        self.assertEqual(evidence["cwd"], self.directory.as_posix())
 
     def test_launch_failure_is_distinct_from_a_subprocess_exit(self) -> None:
         invalid = self.directory / "invalid.exe"

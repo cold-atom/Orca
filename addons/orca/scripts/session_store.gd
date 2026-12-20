@@ -297,6 +297,12 @@ func _sanitize_event(raw) -> Dictionary:
 	}
 	match event_type:
 		"startup_check":
+			var id = raw.get("id")
+			var turn = raw.get("turn_id")
+			if id is String and id.length() == 32 and id.is_valid_hex_number(false) and id == id.to_lower() \
+				and typeof(turn) in [TYPE_INT, TYPE_FLOAT] and is_finite(float(turn)) and turn == floorf(turn) and turn > 0 and turn <= 9007199254740991:
+				event["id"] = id
+				event["turn_id"] = int(turn)
 			var status := str(raw.get("status", "blocked"))
 			event["status"] = status if status in preload("res://addons/orca/scripts/startup_verification.gd").STATUSES else "inconclusive"
 			event["reason"] = _bounded_text(str(raw.get("reason", "")), 512)

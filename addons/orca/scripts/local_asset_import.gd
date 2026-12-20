@@ -256,7 +256,7 @@ static func _tag(bytes: PackedByteArray, offset: int, tag: String) -> bool:
 static func apply(proposal: Dictionary, executable: String, tree: SceneTree, authorized: Callable) -> Dictionary:
 	var target: String = proposal["filepath"]
 	var source: String = proposal["source_path"]
-	if not Engine.is_editor_hint() or not authorized.call() or project_root() != proposal["project_root"]:
+	if not Engine.is_editor_hint() or not _still_authorized(authorized) or project_root() != proposal["project_root"]:
 		return _result("cancelled", "The asset import was cancelled before copying.")
 	var error := target_error(target, source)
 	if not error.is_empty(): return _result("failed", error)
@@ -271,13 +271,13 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	var header := await _read_line(pipe, tree, pid, Time.get_ticks_msec() + TRANSFER_MS, authorized)
 	if not header.begins_with("DATA ") or not header.substr(5).is_valid_int():
 		_close(process, true)
-		if not authorized.call(): return _result("cancelled", "The asset import was cancelled before copying.")
+		if not _still_authorized(authorized): return _result("cancelled", "The asset import was cancelled before copying.")
 		return _result("failed", _helper_error(header))
 	var count := header.substr(5).to_int()
 	var bytes := PackedByteArray()
 	var deadline := Time.get_ticks_msec() + TRANSFER_MS
 	if count > 0 and count <= MAX_BYTES:
-		while bytes.size() < count and authorized.call() and Time.get_ticks_msec() < deadline:
+		while bytes.size() < count and _still_authorized(authorized) and Time.get_ticks_msec() < deadline:
 			for batch in range(8):
 				var chunk := pipe.get_buffer(mini(65536, count - bytes.size()))
 				if chunk.is_empty(): break
@@ -285,7 +285,7 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 				if bytes.size() == count: break
 			if bytes.size() == count or not OS.is_process_running(pid): break
 			await tree.process_frame
-	if not authorized.call():
+	if not _still_authorized(authorized):
 		_close(process, true)
 		return _result("cancelled", "The asset import was cancelled before copying.")
 	if count <= 0 or bytes.size() != count or not _validate_bytes(bytes, target.get_extension().to_lower()):
@@ -297,7 +297,7 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	var hash := digest.finish().hex_encode()
 	bytes.clear()
 	error = target_error(target, source)
-	if not error.is_empty() or not authorized.call():
+	if not error.is_empty() or not _still_authorized(authorized):
 		_close(process, true)
 		return _result("failed", error) if not error.is_empty() else _result("cancelled", "The asset import was cancelled before copying.")
 	var observation := {"seen": false}
@@ -314,13 +314,13 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 		return _result("uncertain" if reply in ["", "CLEANUP", "UNCONFIRMED"] else "failed", _helper_error(reply, true) + " " + target)
 	deadline = Time.get_ticks_msec() + IMPORT_MS
 	var scan_requested := false
-	while not observation["seen"] and Time.get_ticks_msec() < deadline and authorized.call():
+	while not observation["seen"] and Time.get_ticks_msec() < deadline and _still_authorized(authorized):
 		if not scan_requested and not filesystem.is_scanning() and not filesystem.is_importing():
 			scan_requested = true
 			filesystem.scan()
 		await tree.process_frame
 	filesystem.resources_reimported.disconnect(observed)
-	var imported: bool = authorized.call() and observation["seen"] and _verified_import(target, hash, count)
+	var imported: bool = _still_authorized(authorized) and observation["seen"] and _verified_import(target, hash, count)
 	var message := ("Godot imported " if imported else "Copied; Godot import was not verified for ") + target + "."
 	if reply == "OK_CLEANUP": message += " The hidden staging file needs cleanup."
 	return {"status": "imported" if imported else "copied", "message": message, "sha256": hash, "size": count}
@@ -351,9 +351,15 @@ static func _verified_import(path: String, hash: String, size: int) -> bool:
 		and ClassDB.is_parent_class(kind, format[1]) and ResourceLoader.exists(path, format[1])
 
 
+static func _still_authorized(authorized: Callable) -> bool:
+	return authorized.is_valid() and authorized.call() == true
+
+
 static func _read_line(pipe: FileAccess, tree: SceneTree, pid: int, deadline: int, authorized: Callable = Callable()) -> String:
 	var line := PackedByteArray()
-	while Time.get_ticks_msec() < deadline and (not authorized.is_valid() or authorized.call()):
+	# Only a deliberately omitted callback permits drainage after commit.
+	# A bound callback that became invalid means the dock was unloaded.
+	while Time.get_ticks_msec() < deadline and (authorized.is_null() or _still_authorized(authorized)):
 		# Check first so that a process which exits after an empty read gets
 		# another read. Its final reply can remain buffered after it exits.
 		var exited := not OS.is_process_running(pid)
