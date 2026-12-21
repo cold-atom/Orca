@@ -13,6 +13,7 @@ const EndpointPolicy = preload("res://addons/orca/scripts/endpoint_policy.gd")
 const AgentCompatibilityProbe = preload("res://addons/orca/scripts/agent_compatibility_probe.gd")
 const SupportDiagnosticReport = preload("res://addons/orca/scripts/support_diagnostic_report.gd")
 const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
+const OrcaLogo = preload("res://addons/orca/scripts/orca_logo.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const UpdatePanel = preload("res://addons/orca/scripts/update_panel.gd")
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
@@ -1003,7 +1004,7 @@ func _build_about_view() -> ScrollContainer:
 
 	var logo_center := CenterContainer.new()
 	content.add_child(logo_center)
-	var logo := TextureRect.new()
+	var logo := OrcaLogo.new()
 	logo.name = "AboutLogo"
 	logo.texture = _about_logo_texture()
 	logo.custom_minimum_size = UiMetrics.scaled_vector(Vector2(72, 72))

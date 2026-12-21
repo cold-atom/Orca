@@ -47,6 +47,7 @@ CASES = {
     "editor_scene_script_test.gd": ["auto_apply_test.gd", "fixtures/editor_attach_scene.tscn", "fixtures/editor_attach_other.tscn", "fixtures/editor_attach_script.gd", "fixtures/editor_attach_tool.gd"],
     "auto_apply_editor_test.gd": ["auto_apply_test.gd", "fixtures/auto_apply_platforms.tscn", "fixtures/editor_transform_coin.tscn", "fixtures/editor_transform_coin.gd"],
     "editor_ui_scale_test.gd": ["startup_verification_editor_test.gd", "fixtures/gdscript_function_reader_fixture.gd"],
+    "image_picker_editor_test.gd": [],
     "remembered_edit_editor_test.gd": ["auto_apply_test.gd"],
     "update_editor_test.gd": [],
     "localization_editor_test.gd": [],
@@ -526,6 +527,10 @@ def main() -> int:
             print(f"run_editor_test: PASS {args.case} (two clean editor processes; {'X11/OpenGL' if args.graphical else 'headless'})")
             return 0
         command = [*common, *display]
+        if args.case == "image_picker_editor_test.gd":
+            # Exercise the embedded fallback without opening the user's OS portal.
+            env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(state / "no-portal")
+            command.append("--single-window")
         if args.ui_only:
             command += ["--", "--ui-only"]
         marker = {
@@ -550,6 +555,7 @@ def main() -> int:
             "editor_scene_script_test.gd": "editor_scene_script_test: PASS",
             "auto_apply_editor_test.gd": "auto_apply_editor_test: 0 failures",
             "editor_ui_scale_test.gd": "editor_ui_scale_test: PASS",
+            "image_picker_editor_test.gd": "image_picker_editor_test: PASS",
             "update_editor_test.gd": "Update editor: PASS",
             "project_inspection_editor_test.gd": "project_inspection_editor_test: PASS",
             "support_reminder_editor_test.gd": "support_reminder_editor_test: PASS",

@@ -1,8 +1,10 @@
 # Project exploration, authoring and startup checks
 
-These features shipped in [Orca 1.11.0](../CHANGELOG.md#1110---2026-12-05).
-[Orca 1.12.0](../CHANGELOG.md#1120) improves Work completion and expands the
-resource types eligible for linked-edit auto-save.
+[Orca 1.13.0](../CHANGELOG.md#1130) adds reviewed local asset imports, open-scene
+Sprite2D texture assignment, external text saves, project file operations, and
+configured commands. It builds on the project-editing features of
+[1.11.0](../CHANGELOG.md#1110---2026-12-05) and the Work completion and linked-edit
+auto-save improvements in [1.12.0](../CHANGELOG.md#1120).
 
 ## Choose the editing workflow once
 
@@ -33,7 +35,7 @@ pending. Godot Undo and explicit inverse actions preserve the editor workflow.
 History retains bounded source checkpoints for explicit conflict-checked recovery,
 never edit grants, native objects, script trust or automatic replay.
 
-## Find and import local assets (unreleased)
+## Find and import local assets
 
 In **Settings → System → Asset reference folders**, give your folder a
 name such as `art-library`, then choose the folder. Ask Orca to “Find icons in
@@ -82,7 +84,7 @@ including when Auto apply is on. Orca can create one new `.txt`, `.md`, or
 extensionless UTF-8 file of up to 32 KiB and leaves existing files intact. This
 workflow requires the matching verified native helper.
 
-## Run a configured development command (unreleased)
+## Run a configured development command
 
 Under **Settings → System → Configured commands**, save a name such as
 `test-game`, the absolute path of the executable, and its working directory.
@@ -137,8 +139,9 @@ Sprite2D in a saved closed scene. Details show the target, previous/new image an
 Apply or project Auto apply authorizes the change. It validates a native image and edits one
 saved texture reference without loading scene scripts or unrelated resources.
 Revert checks the exact applied scene and image identity before restoring source.
-Inherited scenes, arbitrary texture resources and live open-scene resource editing
-are outside this first contract.
+Inherited scenes and arbitrary texture resources are outside this file-editing
+workflow. For the current open scene, see [Assign an imported image to the open
+Sprite2D](#assign-an-imported-image-to-the-open-sprite2d).
 
 You can **add a Sprite2D, assign its image, then add a Camera2D** without removing
 the texture. Each addition has a review/result under the selected editing policy. The child-add path supports closed,

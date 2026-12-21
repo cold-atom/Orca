@@ -80,7 +80,7 @@ func _run() -> void:
 	_expect(remove_button.size.x <= UiMetrics.scaled(24) and remove_button.size.y <= UiMetrics.scaled(24), "thumbnail removal must stay compact with real editor font/theme: %s" % remove_button.size)
 	view._session_resumable = false
 	view._on_image_button_pressed()
-	_expect(not view._image_picker.visible, "unavailable image action must not open the picker even on a manually emitted action")
+	_expect(view._image_picker == null, "unavailable image action must not open the picker even on a manually emitted action")
 	view._session_resumable = true
 	view.task_list_panel.set_tasks([{"content": "Attachment layout check", "status": "in_progress"}])
 	view._draft_images = [record, record, record, record]

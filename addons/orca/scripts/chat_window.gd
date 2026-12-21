@@ -30,7 +30,6 @@ const ResponseAttribution = preload("res://addons/orca/scripts/response_attribut
 const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd")
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 const ImageAttachmentTray = preload("res://addons/orca/scripts/image_attachment_tray.gd")
-const ImageAttachmentWindow = preload("res://addons/orca/scripts/image_attachment_window.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const ScriptReferenceTray = preload("res://addons/orca/scripts/script_reference_tray.gd")
 const UpdatePanel = preload("res://addons/orca/scripts/update_panel.gd")
@@ -183,10 +182,9 @@ var _image_picker: FileDialog
 var _image_preview: AcceptDialog
 var _preview_texture: TextureRect
 var _submitted_image_draft: Dictionary = {}
+var _image_drop_target: Control
 var _image_drop_cue: PanelContainer
 var _image_drop_timer: Timer
-var _image_attachment_window: Window
-var _image_attachment_session_id := ""
 var _connection_setup_card: PanelContainer
 var _connection_overlay: Control
 var _connection_overlay_scroll: ScrollContainer
@@ -410,7 +408,7 @@ func _exit_tree() -> void:
 		mcp_service.shutdown()
 	if blender_service != null:
 		blender_service.shutdown()
-	_close_image_attachment_window()
+	_cancel_attachment_intake()
 	if session_store != null and not _session.is_empty() and _has_session_content:
 		_save_current_session()
 
@@ -431,8 +429,10 @@ func save_for_update() -> bool:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_DRAG_END:
-		_hide_image_drop_cue()
+	if what == NOTIFICATION_DRAG_BEGIN and _image_drop_target != null:
+		_begin_image_drag()
+	elif what == NOTIFICATION_DRAG_END:
+		_end_image_drag()
 	elif what == MainLoop.NOTIFICATION_TRANSLATION_CHANGED and is_node_ready():
 		_sync_localized_empty_state()
 		for label in chat_feed.find_children("*", "RichTextLabel", true, false):
@@ -589,18 +589,6 @@ func _setup_image_attachments() -> void:
 	_setup_image_intake(overlay_host)
 	composer.resized.connect(_position_attachment_tray)
 	composer.item_rect_changed.connect(_position_attachment_tray)
-	_image_attachment_window = ImageAttachmentWindow.new()
-	add_child(_image_attachment_window)
-	_image_attachment_window.files_dropped.connect(_on_attachment_window_files_dropped)
-	_image_attachment_window.browse_requested.connect(_browse_attachment_images)
-	_image_attachment_window.visibility_changed.connect(_on_attachment_window_visibility_changed)
-	_image_picker = FileDialog.new()
-	_image_picker.title = "Attach images"
-	_image_picker.access = FileDialog.ACCESS_FILESYSTEM
-	_image_picker.file_mode = FileDialog.FILE_MODE_OPEN_FILES
-	_image_picker.filters = PackedStringArray(["*.png,*.jpg,*.jpeg,*.webp ; Images"])
-	_image_picker.files_selected.connect(_on_images_selected)
-	_image_attachment_window.add_child(_image_picker)
 	image_button.pressed.connect(_on_image_button_pressed)
 	_image_preview = AcceptDialog.new()
 	_image_preview.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
@@ -621,26 +609,69 @@ func _setup_image_attachments() -> void:
 
 func _on_image_button_pressed() -> void:
 	_sync_send_availability()
-	if image_button.disabled:
+	if image_button.disabled or not _attachment_input_available():
 		return
 	_ensure_session()
-	_image_attachment_session_id = str(_session.get("id", ""))
-	_image_attachment_window.set_state(_draft_images.size())
-	_image_attachment_window.popup_centered()
-
-
-func _browse_attachment_images() -> void:
-	if not _attachment_window_accepts_intake():
+	var session_id := str(_session.get("id", ""))
+	if session_id.is_empty():
 		return
-	_image_picker.popup_centered_ratio(0.65)
+	# OS dialogs can return after navigation and don't track Window.visible.
+	# Each opening gets a distinct identity, even within the same conversation.
+	var picker := FileDialog.new()
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILES
+	picker.use_native_dialog = true
+	Localization.bind(picker, &"title", "Attach images")
+	picker.add_filter("*.png,*.jpg,*.jpeg,*.webp", Localization.message("Images"))
+	picker.files_selected.connect(_on_images_selected.bind(picker, session_id))
+	picker.canceled.connect(_on_images_selected.bind(PackedStringArray(), picker, session_id))
+	# Let the display server finish the transfer before closing its window.
+	picker.files_dropped.connect(_on_picker_files_dropped.bind(picker, session_id), CONNECT_DEFERRED)
+	_image_picker = picker
+	add_child(picker)
+	_pause_support_reminder()
+	picker.popup_file_dialog()
 
 
-func _on_images_selected(paths: PackedStringArray) -> void:
-	# Release FileDialog's exclusive ownership before checking the intake window.
-	if _image_picker != null:
-		_image_picker.hide()
-	if _attachment_window_accepts_intake():
+func _on_picker_files_dropped(paths: PackedStringArray, picker: FileDialog, session_id: String) -> void:
+	# Only the Godot fallback browser in its own OS window can isolate a
+	# desktop drop. The main editor's files_dropped signal also imports it.
+	if not is_instance_valid(picker) or picker != _image_picker or not picker.visible or picker.is_embedded():
+		return
+	if picker.get_window_id() != get_window().get_window_id() and get_last_exclusive_window() == picker:
+		_on_images_selected(paths, picker, session_id)
+
+
+func _on_images_selected(paths: PackedStringArray, picker: FileDialog, session_id: String) -> void:
+	if not is_instance_valid(picker) or picker != _image_picker:
+		return
+	_close_image_picker()
+	if session_id != str(_session.get("id", "")) or not _attachment_input_available():
+		return
+	if not paths.is_empty():
 		_attach_image_files(paths)
+	prompt_input.grab_focus()
+
+
+func _close_image_picker() -> void:
+	if _image_picker == null:
+		return
+	var picker := _image_picker
+	_image_picker = null
+	picker.hide()
+	picker.queue_free()
+	_pause_support_reminder()
+
+
+func _attachment_input_available() -> bool:
+	if _image_picker != null or not main_content.is_visible_in_tree() or not _session_resumable or not prompt_input.editable:
+		return false
+	if get_last_exclusive_window() != get_window() or mode_overlay.visible:
+		return false
+	for dialog in [_image_preview, _new_session_dialog, _workspace_popup]:
+		if dialog != null and dialog.visible:
+			return false
+	return true
 
 
 func _image_intake_error(count: int) -> String:
@@ -694,10 +725,7 @@ func _accept_prepared_images(prepared: Array) -> bool:
 
 
 func _show_image_intake_error(message: String) -> void:
-	if _image_attachment_window != null and _image_attachment_window.visible:
-		_image_attachment_window.set_state(_draft_images.size(), message)
-	else:
-		_add_message("Attachments", message, Color.INDIAN_RED, "error")
+	_add_message("Attachments", message, Color.INDIAN_RED, "error")
 
 
 func _clipboard_has_image() -> bool:
@@ -727,7 +755,7 @@ func _try_paste_image() -> bool:
 func _image_file_paths_error(paths: PackedStringArray) -> String:
 	for path in paths:
 		if path.length() > 4096 or path.to_utf8_buffer().has(0) or path.get_extension().to_lower() not in ["png", "jpg", "jpeg", "webp"]:
-			return "Drop PNG, JPEG, or WebP still-image files only."
+			return "Only PNG, JPEG and WebP still images can be attached."
 		if not path.begins_with("res://") and (not path.is_absolute_path() or path.contains("://")):
 			return "Only local image files can be attached."
 	return ""
@@ -749,25 +777,42 @@ func _image_paths_from_drag(data) -> PackedStringArray:
 
 func _setup_image_intake(overlay_host: Control) -> void:
 	prompt_input.image_paste_handler = _try_paste_image
-	for target in [prompt_input, composer]:
-		target.set_drag_forwarding(Callable(), _can_drop_image_data.bind(target), _drop_image_data.bind(target))
-	for target in [composer_content, composer_actions, mode_selector, mode_button, model_label, image_button, send_button]:
+	# A temporary Control covers nested message cards, buttons and thumbnails
+	# only during a Godot image drag. Text and script drags keep their own targets.
+	_image_drop_target = Control.new()
+	_image_drop_target.name = "ImageDropTarget"
+	_image_drop_target.mouse_filter = Control.MOUSE_FILTER_STOP
+	_image_drop_target.hide()
+	overlay_host.add_child(_image_drop_target)
+	_image_drop_target.mouse_exited.connect(_hide_image_drop_cue)
+	chat_scroll.item_rect_changed.connect(_position_image_drop_target)
+	composer.item_rect_changed.connect(_position_image_drop_target)
+	for target in [_image_drop_target, prompt_input, composer, composer_content, composer_actions, mode_selector, mode_button, model_label, image_button, send_button]:
 		target.set_drag_forwarding(Callable(), _can_drop_image_data.bind(target), _drop_image_data.bind(target))
 	_image_drop_cue = PanelContainer.new()
 	_image_drop_cue.name = "ImageDropCue"
 	_image_drop_cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var accent := _composer_focus_style.border_color if _composer_focus_style != null else Color(0.42, 0.7, 0.9)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.12, 0.125, 0.14, 0.97)
-	style.border_color = Color(0.46, 0.48, 0.52)
-	style.set_border_width_all(UiMetrics.scaled_int(1))
+	style.bg_color = Color(accent, 0.13)
+	style.border_color = Color(accent, 0.95)
+	style.set_border_width_all(UiMetrics.scaled_int(2))
 	style.set_corner_radius_all(UiMetrics.scaled_int(8))
 	style.set_content_margin_all(UiMetrics.scaled(8))
 	_image_drop_cue.add_theme_stylebox_override("panel", style)
 	var label := Label.new()
 	label.text = "Drop images to attach"
+	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var background := StyleBoxFlat.new()
+	background.bg_color = Color(0.075, 0.09, 0.11, 0.96)
+	background.set_corner_radius_all(UiMetrics.scaled_int(6))
+	background.set_content_margin_all(UiMetrics.scaled(6))
+	label.add_theme_stylebox_override("normal", background)
+	label.add_theme_color_override("font_color", Color.WHITE)
 	label.add_theme_font_size_override("font_size", _meta_font_size)
 	_image_drop_cue.add_child(label)
 	overlay_host.add_child(_image_drop_cue)
@@ -777,23 +822,49 @@ func _setup_image_intake(overlay_host: Control) -> void:
 	_image_drop_timer.wait_time = 0.15
 	_image_drop_timer.timeout.connect(_refresh_image_drop_cue)
 	add_child(_image_drop_timer)
-	main_content.visibility_changed.connect(_hide_image_drop_cue)
 	main_content.visibility_changed.connect(func():
 		if not main_content.is_visible_in_tree():
-			_close_image_attachment_window()
+			_cancel_attachment_intake()
+		elif get_viewport().gui_is_dragging():
+			_begin_image_drag()
 	)
 
 
+func _begin_image_drag() -> void:
+	if not _attachment_input_available():
+		return
+	var paths := _image_paths_from_drag(get_viewport().gui_get_drag_data())
+	if paths.is_empty() or not _image_intake_error(paths.size()).is_empty():
+		return
+	_pause_support_reminder()
+	_image_drop_target.show()
+	_position_image_drop_target()
+
+
+func _position_image_drop_target() -> void:
+	if not _image_drop_target.visible:
+		return
+	var area := chat_scroll.get_global_rect().merge(composer.get_global_rect()).intersection(main_content.get_global_rect())
+	_image_drop_target.global_position = area.position
+	_image_drop_target.size = area.size
+
+
 func _can_drop_image_data(_position: Vector2, data, target: Control) -> bool:
+	if not target.is_visible_in_tree() or not _attachment_input_available():
+		_hide_image_drop_cue()
+		return false
 	var paths := _image_paths_from_drag(data)
-	var accepted := target.is_visible_in_tree() and not paths.is_empty() and _image_intake_error(paths.size()).is_empty() and get_last_exclusive_window() == get_window()
-	if not accepted:
+	var accepted := not paths.is_empty() and _image_intake_error(paths.size()).is_empty()
+	if paths.is_empty() and target != _image_drop_target:
 		var scripts := _script_paths_from_drag(data)
-		accepted = target.is_visible_in_tree() and not scripts.is_empty() and _script_intake_error(scripts).is_empty() and get_last_exclusive_window() == get_window()
+		accepted = not scripts.is_empty() and _script_intake_error(scripts).is_empty()
 	if accepted:
-		(_image_drop_cue.get_child(0) as Label).text = "Drop images to attach" if not paths.is_empty() else "Drop scripts to attach"
-		_image_drop_cue.size = prompt_input.size
-		_image_drop_cue.global_position = prompt_input.global_position
+		var area := _image_drop_target if target == _image_drop_target else prompt_input
+		var label := _image_drop_cue.get_child(0) as Label
+		label.text = "Drop images to attach" if not paths.is_empty() else "Drop scripts to attach"
+		label.custom_minimum_size.x = clampf(area.size.x - UiMetrics.scaled(16), 0, UiMetrics.scaled(224))
+		_image_drop_cue.size = area.size
+		_image_drop_cue.global_position = area.global_position
 		_image_drop_cue.show()
 		_image_drop_timer.start()
 	else:
@@ -801,14 +872,15 @@ func _can_drop_image_data(_position: Vector2, data, target: Control) -> bool:
 	return accepted
 
 
-func _drop_image_data(_position: Vector2, data, _target: Control) -> void:
+func _drop_image_data(_position: Vector2, data, target: Control) -> void:
 	_hide_image_drop_cue()
-	if not _target.is_visible_in_tree() or get_last_exclusive_window() != get_window():
+	if not target.is_visible_in_tree() or not _attachment_input_available():
 		return
 	var paths := _image_paths_from_drag(data)
 	if not paths.is_empty():
-		_attach_image_files(paths)
-	else:
+		if _attach_image_files(paths):
+			prompt_input.grab_focus()
+	elif target != _image_drop_target:
 		var scripts := _script_paths_from_drag(data)
 		if not scripts.is_empty():
 			_attach_script_paths(scripts)
@@ -911,42 +983,22 @@ func _hide_image_drop_cue() -> void:
 
 
 func _refresh_image_drop_cue() -> void:
-	if get_viewport().gui_is_dragging() and Rect2(Vector2.ZERO, composer.size).has_point(composer.get_local_mouse_position()):
-		_can_drop_image_data(Vector2.ZERO, get_viewport().gui_get_drag_data(), composer)
+	var target := _image_drop_target if _image_drop_target.visible else composer
+	if get_viewport().gui_is_dragging() and Rect2(Vector2.ZERO, target.size).has_point(target.get_local_mouse_position()):
+		_can_drop_image_data(Vector2.ZERO, get_viewport().gui_get_drag_data(), target)
 	else:
 		_hide_image_drop_cue()
 
 
-func _attachment_window_accepts_intake() -> bool:
-	if not is_instance_valid(_image_attachment_window) or not _image_attachment_window.visible or not main_content.is_visible_in_tree():
-		return false
-	if _image_attachment_session_id.is_empty() or _image_attachment_session_id != str(_session.get("id", "")):
-		return false
-	if get_last_exclusive_window() != get_window():
-		return false
-	if (_image_preview != null and _image_preview.visible) or mode_overlay.visible or (_new_session_dialog != null and _new_session_dialog.visible):
-		return false
-	return true
+func _end_image_drag() -> void:
+	_hide_image_drop_cue()
+	if _image_drop_target != null:
+		_image_drop_target.hide()
 
 
-func _on_attachment_window_files_dropped(paths: PackedStringArray) -> void:
-	if _attachment_window_accepts_intake() and not _image_picker.visible:
-		_attach_image_files(paths)
-
-
-func _on_attachment_window_visibility_changed() -> void:
-	if not _image_attachment_window.visible:
-		_image_attachment_session_id = ""
-		if _image_picker != null:
-			_image_picker.hide()
-
-
-func _close_image_attachment_window() -> void:
-	_image_attachment_session_id = ""
-	if is_instance_valid(_image_picker):
-		_image_picker.hide()
-	if is_instance_valid(_image_attachment_window):
-		_image_attachment_window.hide()
+func _cancel_attachment_intake() -> void:
+	_close_image_picker()
+	_end_image_drag()
 
 
 func _remove_draft_image(index: int) -> void:
@@ -959,8 +1011,6 @@ func _refresh_attachment_tray() -> void:
 	if _attachment_tray == null:
 		return
 	_attachment_tray.configure(_draft_images)
-	if _image_attachment_window != null:
-		_image_attachment_window.set_state(_draft_images.size())
 	call_deferred("_position_attachment_tray")
 	_sync_send_availability()
 
@@ -1048,7 +1098,7 @@ func _sync_image_button(capability: String) -> void:
 	elif _draft_images.size() >= ImageAttachments.MAX_IMAGES:
 		image_button.tooltip_text = "Four images attached. Remove an image to add another."
 	else:
-		Localization.bind(image_button, &"tooltip_text", "%s supports image input. Opens a separate drop/Browse window. Paste screenshots or drag project images onto the input. Dropping desktop files on the main editor imports them; use the attachment window instead.", [Config.get_model()])
+		Localization.bind(image_button, &"tooltip_text", "Choose up to four images for %s (PNG, JPEG or WebP).\nPaste screenshots or drag images from Godot's FileSystem into chat.\nGodot imports desktop files dropped here and can overwrite project files with the same name.", [Config.get_model()])
 	if _session_resumable and capability != "supported" and agent_controller != null and ImageAttachments.has_images(agent_controller.message_history):
 		image_button.tooltip_text += "\nPrevious session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels."
 
@@ -2431,7 +2481,7 @@ func _on_settings_done() -> void:
 
 
 func _sync_model_ui() -> void:
-	_close_image_attachment_window()
+	_cancel_attachment_intake()
 	var model := Config.get_model().strip_edges()
 	model_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	Localization.clear(model_label, &"text")
@@ -2479,7 +2529,7 @@ func _start_new_session() -> void:
 		blender_service.last_import.clear()
 	if _edit_permission_dialog != null:
 		_edit_permission_dialog.hide()
-	_close_image_attachment_window()
+	_cancel_attachment_intake()
 	if agent_controller is AgentController: agent_controller.cancel_texture_refresh()
 	if not _save_current_session():
 		return
@@ -2546,7 +2596,7 @@ func _restore_session(session: Dictionary) -> bool:
 	if _live_auto_dialog != null: _live_auto_dialog.hide()
 	if _edit_permission_dialog != null:
 		_edit_permission_dialog.hide()
-	_close_image_attachment_window()
+	_cancel_attachment_intake()
 	var resumable := bool(session.get("clean", true)) and bool(session.get("resumable", true)) and not bool(session.get("truncated", false))
 	var previous_session_id := str(_session.get("id", ""))
 	if not session_store.set_active_session(str(session.get("id", ""))):
@@ -3277,7 +3327,7 @@ func _update_message_label(label: RichTextLabel, sender: String, message: String
 	if sender.is_empty():
 		Localization.bind(label, &"text", "[color=#%s]%s[/color]", [color.to_html(false), body])
 	else:
-		Localization.bind(label, &"text", "[b][color=#%s]%s:[/color][/b]\n%s", [color.to_html(false), Localization.source(_escape_bbcode(sender)) if sender in ["User", "System Error", "Storage Warning", "Recovery storage", "Recovery Ready", "History", "Change", "Script edits", "Save outside project", "Project files", "Import local asset", "Orca (incomplete)"] else _escape_bbcode(sender), body])
+		Localization.bind(label, &"text", "[b][color=#%s]%s:[/color][/b]\n%s", [color.to_html(false), Localization.source(_escape_bbcode(sender)) if sender in ["User", "Attachments", "System Error", "Storage Warning", "Recovery storage", "Recovery Ready", "History", "Change", "Script edits", "Save outside project", "Project files", "Import local asset", "Orca (incomplete)"] else _escape_bbcode(sender), body])
 	_queue_message_label_fit(label)
 
 
@@ -4016,7 +4066,7 @@ func _setup_support_reminder() -> void:
 	_support_card.minimum_size_changed.connect(func(): call_deferred("_position_support_overlay"))
 	chat_scroll.resized.connect(_position_support_overlay)
 	chat_scroll.item_rect_changed.connect(_position_support_overlay)
-	for surface in [self, main_content, mode_overlay, _connection_overlay, _edit_permission_dialog, _live_auto_dialog, _new_session_dialog, _workspace_popup, _image_picker, _image_preview, _image_attachment_window]:
+	for surface in [self, main_content, mode_overlay, _connection_overlay, _edit_permission_dialog, _live_auto_dialog, _new_session_dialog, _workspace_popup, _image_preview]:
 		if surface != null:
 			surface.visibility_changed.connect(_pause_support_reminder)
 	account_service.changed.connect(_pause_support_reminder)
@@ -4066,7 +4116,9 @@ func _support_idle() -> bool:
 		return false
 	if not agent_controller._pending_change_id.is_empty() or not agent_controller._pending_work_mode_call_id.is_empty() or prompt_input.has_focus() or not prompt_input.text.is_empty() or not _draft_images.is_empty() or not _draft_script_paths.is_empty():
 		return false
-	for surface in [mode_overlay, _connection_overlay, _edit_permission_dialog, _live_auto_dialog, _new_session_dialog, _workspace_popup, _image_picker, _image_preview, _image_attachment_window]:
+	if _image_picker != null:
+		return false
+	for surface in [mode_overlay, _connection_overlay, _edit_permission_dialog, _live_auto_dialog, _new_session_dialog, _workspace_popup, _image_preview]:
 		if surface != null and surface.visible:
 			return false
 	if account_service.state not in ["connected", "signed_out"] or account_service._refreshing or (update_service != null and update_service.busy()) or game_process_service.is_running():

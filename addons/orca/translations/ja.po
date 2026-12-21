@@ -1794,23 +1794,14 @@ msgstr "更新をキャンセルしました。"
 msgid "Attach images"
 msgstr "画像を添付"
 
-msgid "Attach images — Orca"
-msgstr "画像を添付 — Orca"
+msgid "Images"
+msgstr "画像"
 
 msgid "Image preview"
 msgstr "画像プレビュー"
 
-msgid "Drop images here"
-msgstr "ここに画像をドロップ"
-
-msgid "PNG, JPEG, or WebP · up to four images\nAttachments stay outside your project files."
-msgstr "PNG、JPEG、WebP · 最大 4 枚\n添付画像はプロジェクトファイルに保存されません。"
-
 msgid "Browse…"
 msgstr "参照…"
-
-msgid "%d / 4 images attached"
-msgstr "%d / 4 枚の画像を添付済み"
 
 msgid "Remove image"
 msgstr "画像を削除"
@@ -1839,11 +1830,14 @@ msgstr "画像入力への対応は未確認です。プロバイダー設定で
 msgid "Four images attached. Remove an image to add another."
 msgstr "4 枚の画像を添付済みです。追加するには画像を 1 枚削除してください。"
 
-msgid "%s supports image input. Opens a separate drop/Browse window. Paste screenshots or drag project images onto the input. Dropping desktop files on the main editor imports them; use the attachment window instead."
-msgstr "%s は画像入力に対応しています。ドロップ／参照用の別ウィンドウを開きます。スクリーンショットの貼り付けやプロジェクト画像のドラッグは入力欄で行えます。デスクトップのファイルをメインエディターにドロップするとインポートされるため、添付ウィンドウを使ってください。"
+msgid "Choose up to four images for %s (PNG, JPEG or WebP).\nPaste screenshots or drag images from Godot's FileSystem into chat.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "%s に添付する画像（PNG、JPEG、WebP）を最大 4 枚選択します。\nスクリーンショットを貼り付けるか、Godot の「ファイルシステム」から画像をチャットにドラッグできます。\nデスクトップからここにドロップしたファイルは Godot がインポートするため、プロジェクト内の同名ファイルが上書きされることがあります。"
 
-msgid "Drop PNG, JPEG, or WebP still-image files only."
-msgstr "PNG、JPEG、WebP の静止画像ファイルのみドロップしてください。"
+msgid "Attachments"
+msgstr "添付ファイル"
+
+msgid "Only PNG, JPEG and WebP still images can be attached."
+msgstr "添付できるのは PNG、JPEG、WebP の静止画像のみです。"
 
 msgid "Only local image files can be attached."
 msgstr "ローカルの画像ファイルのみ添付できます。"

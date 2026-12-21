@@ -80,8 +80,11 @@ cancellation and supported versions.
 
 ## Supported Version
 
-Security work targets the [latest stable Orca release](https://github.com/cold-atom/Orca/releases/latest)
-for Godot 4.7.2. Version 1.12.0 adds the Mistral and Z.ai providers and rejects
+Security work targets the [latest stable Orca release](https://github.com/cold-atom/Orca/releases/latest).
+Orca 1.13.0 supports Godot 4.7.2 and 4.8. It requires the matching verified
+native helper for regular disk edits and explicit review for project file
+operations, local asset imports, external text saves and configured commands.
+Version 1.12.0 adds the Mistral and Z.ai providers and rejects
 malformed line patch arguments before preparing an edit. Version 1.11.0 added
 unified exact-project Auto apply, source-bound startup checks,
 guarded linked scene edits and off-by-default metadata-only usage sharing.
@@ -145,7 +148,7 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
 - Explicit project-script references send project paths and bounded source snapshots to the selected endpoint, including in Chat-only profiles, and persist as plaintext local user-message context. Preparation rejects external/symlink/protected-addon paths, invalid UTF-8/NUL and oversized files; each of at most four scripts is capped at 300 lines / 16 KiB. Only exact active unsaved text is accepted, never as a patch hash. Inactive dirty buffers cannot silently fall back to saved source. Script-list payload controls are compared only to public current-editor identity and never scraped. Hover/drop do not read source or load/execute referenced scripts; clicking Open is an explicit navigation action. References do not enable tools, authorize mutations, or enter support reports; deletion/retention removes submitted snapshots.
 - Model-switch adaptation preserves original history and projects earlier images into fixed text placeholders for non-vision requests. Prior text/descriptions are still sent, but attachment pixels are omitted. Canonical records are validated before projection; current/new images remain capability-gated, and turn-bound image policy is private request metadata rather than provider payload or durable session state.
 - Image intake is explicit (picker, Paste, or drop), checks format/dimension/count/size limits, and prepares normalized PNG data. Vision support is checked separately from Agent-tool compatibility; an explicit unknown-profile setting is a user assertion, not a vision-quality probe. Godot decodes clipboard pixels before Orca can check the returned dimensions.
-- Desktop attachments use an Orca-owned separate native drop/Browse window. Desktop files dropped onto the main editor/dock still follow Godot's own project import behavior. Orca does not replace editor drop callbacks, delete imported project assets, or silently redirect project writes.
+- Choose external images with the image button or paste image pixels. The chat drop target handles Godot's internal project-image drags. Only the fallback file browser running in its own native window handles a desktop drop through Orca. **Godot imports desktop files dropped on its main window, including the Orca dock, and can overwrite same-named files in the selected project folder.** Orca never replaces editor drop callbacks, disconnects import listeners, redirects project writes or deletes imported assets to undo a drop.
 - Project context and file contents may be sent to the configured model provider. Use only providers and endpoints you trust.
 - Editable endpoints are strictly parsed and normalized. Loopback endpoints may use HTTP without confirmation; LAN and remote endpoints require explicit confirmation bound to their exact scheme, host, and effective port before credentials, prompts, or project context can be sent.
 - Changing a confirmed endpoint's scheme, host, or port requires confirmation again. Plain HTTP outside loopback is explicitly identified as unencrypted. Confirmation is informed consent, not certificate pinning, DNS pinning, or proof that the server will not forward received data.

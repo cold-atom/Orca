@@ -5,8 +5,13 @@ precede Asset Store moderation. Updating and native-helper installation are
 user-owned maintenance, never agent tools, and their public downloads require no
 Orca account or GitHub token.
 
-The latest published release is **1.12.0 — Mistral, Z.ai & Workflow Reliability**
-for Godot 4.7.2. It shipped on **2026-12-14 UTC** with a version-matched ZIP,
+[Download the latest stable release](https://github.com/cold-atom/Orca/releases/latest).
+**1.13.0 — Asset Workflows & Reviewed Saves** supports Godot 4.7.2 and 4.8
+with one addon ZIP. Regular disk edits require the matching verified helper
+regardless of provider. See the [1.13.0 changelog](../CHANGELOG.md#1130).
+
+**1.12.0 — Mistral, Z.ai & Workflow Reliability** shipped for Godot 4.7.2 on
+**2026-12-14 UTC** with a version-matched ZIP,
 checksum and four platform helpers. Updater regression covers direct upgrades
 from 1.11.0 and earlier supported versions, exact asset selection, same-version
 suppression and downgrade prevention. See the [changelog and CI results](../CHANGELOG.md#1120) and the
@@ -72,7 +77,7 @@ FileSystem dock. Orca retries when the editor detects the change.
 
 ### macOS Finder metadata blocks an update
 
-The **next release** recognizes bounded `.DS_Store` files with Finder's database
+Orca **1.11.0 and later** recognize bounded `.DS_Store` files with Finder's database
 signature, empty `.localized` markers and metadata-only AppleDouble `._<name>`
 sidecars alongside release-listed files or release-owned directories. AppleDouble
 headers/entries are checked; nonempty resource forks, unknown records, malformed
@@ -169,7 +174,7 @@ visibly and are separate from a missing helper.
 3. Package the binary-free addon and separate helpers together:
 
    ```bash
-    python3 scripts/package_release.py --version 1.12.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.12.0.zip
+   python3 scripts/package_release.py --version 1.13.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.13.0.zip
    ```
 
    Substitute the actual new version. The script refuses version mismatches,
@@ -274,6 +279,8 @@ not commit, tag, push or submit to Godot.
 
 When Publish is checked, Actions uses `release-notes.md` as the release description;
 only the ZIP, checksum and four helpers are attached as GitHub release assets.
+Publication requires a successful tag-push **Tests** run for the exact packaged
+commit, with both Godot 4.7.2 and 4.8 jobs passing. A passing branch run is separate.
 GitHub uses the `@mentions` in the description to display contributor avatars.
 With Publish off, the same Markdown is available for review or for a manual
 release draft using the tested assets. Finalize notes before tagging so the

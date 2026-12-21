@@ -1794,23 +1794,14 @@ msgstr "Actualización cancelada."
 msgid "Attach images"
 msgstr "Adjuntar imágenes"
 
-msgid "Attach images — Orca"
-msgstr "Adjuntar imágenes — Orca"
+msgid "Images"
+msgstr "Imágenes"
 
 msgid "Image preview"
 msgstr "Vista previa de imagen"
 
-msgid "Drop images here"
-msgstr "Arrastra imágenes aquí"
-
-msgid "PNG, JPEG, or WebP · up to four images\nAttachments stay outside your project files."
-msgstr "PNG, JPEG o WebP · hasta cuatro imágenes\nLos adjuntos no se guardan en los archivos del proyecto."
-
 msgid "Browse…"
 msgstr "Examinar…"
-
-msgid "%d / 4 images attached"
-msgstr "%d / 4 imágenes adjuntas"
 
 msgid "Remove image"
 msgstr "Quitar imagen"
@@ -1839,11 +1830,14 @@ msgstr "La compatibilidad con imágenes no está confirmada. Configúrala en los
 msgid "Four images attached. Remove an image to add another."
 msgstr "Hay cuatro imágenes adjuntas. Quita una para añadir otra."
 
-msgid "%s supports image input. Opens a separate drop/Browse window. Paste screenshots or drag project images onto the input. Dropping desktop files on the main editor imports them; use the attachment window instead."
-msgstr "%s admite imágenes. Abre una ventana independiente para arrastrar o examinar. Pega capturas o arrastra imágenes del proyecto al campo de texto. Los archivos del escritorio se importan al soltarlos en el editor principal; usa la ventana de adjuntos."
+msgid "Choose up to four images for %s (PNG, JPEG or WebP).\nPaste screenshots or drag images from Godot's FileSystem into chat.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "Elige hasta cuatro imágenes para %s (PNG, JPEG o WebP).\nPega capturas o arrastra imágenes al chat desde el panel Sistema de archivos de Godot.\nGodot importa los archivos que sueltas aquí desde el escritorio y puede sobrescribir archivos del proyecto con el mismo nombre."
 
-msgid "Drop PNG, JPEG, or WebP still-image files only."
-msgstr "Arrastra solo imágenes estáticas PNG, JPEG o WebP."
+msgid "Attachments"
+msgstr "Adjuntos"
+
+msgid "Only PNG, JPEG and WebP still images can be attached."
+msgstr "Solo se pueden adjuntar imágenes estáticas PNG, JPEG y WebP."
 
 msgid "Only local image files can be attached."
 msgstr "Solo se pueden adjuntar archivos de imagen locales."

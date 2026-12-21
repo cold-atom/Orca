@@ -2,7 +2,6 @@ extends SceneTree
 
 const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
 const Attachments = preload("res://addons/orca/scripts/image_attachments.gd")
-const ComposerInput = preload("res://addons/orca/scripts/composer_input.gd")
 
 class FakeChat extends "res://addons/orca/scripts/chat_window.gd":
 	var capability := "supported"
@@ -36,11 +35,13 @@ func _init() -> void:
 
 func _run() -> void:
 	get_root().size = Vector2i(300, 800)
+	var editor_connections := get_root().files_dropped.get_connections()
 	var view = ChatScene.instantiate()
 	view.set_script(FakeChat)
 	get_root().add_child(view)
 	await process_frame
 	view._setup_image_attachments()
+	view._session = {"id": "session_intake_fixture", "events": []}
 	for frame in range(4):
 		await process_frame
 	var image := Image.create(32, 24, false, Image.FORMAT_RGBA8)
@@ -74,13 +75,16 @@ func _run() -> void:
 	view._sync_model_ui()
 	_expect(view.image_button.disabled and view.image_icon_view.self_modulate.a < 0.6 and view.image_button.mouse_default_cursor_shape == Control.CURSOR_ARROW, "switching to a text-only model must disable and dim image action immediately")
 	view._on_image_button_pressed()
-	_expect(not view._image_attachment_window.visible and view.image_button.tooltip_text.contains("does not support"), "text-only model action must not open attachment window")
+	_expect(view._image_picker == null and view.image_button.tooltip_text.contains("does not support"), "text-only model action must not open a picker")
 	input.paste()
 	_expect(view._draft_images.size() == count and view.clipboard_reads == 2 and not view.errors.is_empty(), "unsupported profile must reject image before clipboard decoding")
 	view.capability = "supported"
 	view._sync_model_ui()
 	_expect(not view.image_button.disabled and view.image_icon_view.self_modulate.a == 1.0, "switching back to a vision model must restore the image action")
+	_expect(view.image_button.tooltip_text.contains("FileSystem") and view.image_button.tooltip_text.contains("imports") and view.image_button.tooltip_text.contains("overwrite"), "tooltip must distinguish project images from desktop imports and warn about overwrites")
 	view._session_resumable = false
+	view.image_button.pressed.emit()
+	_expect(view._image_picker == null, "view-only session must deny the picker even for a manually emitted action")
 	input.paste()
 	_expect(view.clipboard_reads == 2, "view-only session must reject image paste")
 	view.has_clipboard_image = false
@@ -126,95 +130,27 @@ func _run() -> void:
 	var reads: int = view.clipboard_reads
 	input.paste()
 	_expect(view._draft_images.size() == 4 and view.clipboard_reads == reads, "full tray must reject paste before decoding")
+	view.image_button.pressed.emit()
+	_expect(view._image_picker == null, "full tray must deny the picker")
 	view._remove_draft_image(3)
 	view._can_drop_image_data(Vector2.ZERO, data, view.prompt_input)
 	view._notification(Control.NOTIFICATION_DRAG_END)
 	_expect(not view._image_drop_cue.visible, "cancelled drag must clear cue")
-	var window: Window = view.get_window()
-	var editor_connections := window.files_dropped.get_connections().size()
-	view._session = {"id": "session_intake_fixture", "events": []}
-	view._image_attachment_session_id = "session_intake_fixture"
-	view._image_attachment_window.popup_centered()
-	_expect(view._image_attachment_window.force_native, "desktop drop target must request a separate native Window")
-	_expect(view._image_picker.get_parent() == view._image_attachment_window, "Browse dialog must be owned by attachment window")
-	view._image_attachment_window.files_dropped.emit(PackedStringArray([absolute]))
-	_expect(view._draft_images.size() == 4, "owned Window drop signal should attach an image")
-	view._remove_draft_image(3)
-	view.capability = "unsupported"
-	var file_reads: int = view.file_reads
-	view._image_attachment_window.files_dropped.emit(PackedStringArray([absolute]))
-	_expect(view.file_reads == file_reads and view._draft_images.size() == 3, "unsupported native drop must fail before reading files")
-	view.capability = "supported"
-	view._session["id"] = "session_other"
-	view._image_attachment_window.files_dropped.emit(PackedStringArray([absolute]))
-	_expect(view._draft_images.size() == 3, "stale attachment window must not add images to a different session")
-	view._session["id"] = "session_intake_fixture"
-	view._image_attachment_window.hide()
-	view._image_attachment_window.files_dropped.emit(PackedStringArray([absolute]))
-	_expect(view._draft_images.size() == 3 and view._image_attachment_session_id.is_empty(), "closing attachment window must invalidate pending intake without losing draft")
-	view._image_attachment_session_id = "session_intake_fixture"
-	view._image_attachment_window.popup_centered()
-	view.main_content.hide()
-	_expect(not view._image_attachment_window.visible and not view._attachment_window_accepts_intake(), "hidden settings/history view must close attachment window")
-	view.main_content.show()
-	view.capability = "unsupported"
-	view._drop_image_data(Vector2.ZERO, data, view.prompt_input)
-	_expect(view._draft_images.size() == 3, "profile changed after hover must deny drop")
-	view.capability = "supported"
-	view._image_picker.popup_centered(Vector2i(200, 200))
-	view._image_attachment_window.files_dropped.emit(PackedStringArray([absolute]))
-	_expect(view._draft_images.size() == 3, "visible picker must deny native window drop")
-	view._image_picker.hide()
-	view._image_attachment_session_id = "session_intake_fixture"
-	view._image_attachment_window.popup_centered()
-	view._image_picker.popup_centered(Vector2i(200, 200))
-	view._image_picker.files_selected.emit(PackedStringArray([absolute]))
-	_expect(view._draft_images.size() == 4, "Browse selection should use same owned-window intake")
-	_expect(not view._image_picker.visible, "Browse selection must release exclusive picker before intake")
-	view._remove_draft_image(3)
-	view._close_image_attachment_window()
-	view._on_images_selected(PackedStringArray([absolute]))
-	_expect(view._draft_images.size() == 3, "late picker selection after close must be ignored")
+	await _test_picker(view, absolute)
 	for frame in range(4):
 		await process_frame
 	_expect(view.chat_scroll.get_global_rect().is_equal_approx(conversation_rect), "paste/drop/cue must never reserve conversation space")
-	_expect(window.files_dropped.get_connections().size() == editor_connections, "Orca must never add or remove main-editor desktop drop listeners")
-	var attachment_window: Window = view._image_attachment_window
-	# Native GUI routing: force an internal file drag, then release over TextEdit.
-	view._draft_images.clear()
-	view._refresh_attachment_tray()
-	var drag_source := Control.new()
-	drag_source.position = Vector2(0, 0)
-	drag_source.size = Vector2(10, 10)
-	get_root().add_child(drag_source)
-	var move := InputEventMouseMotion.new()
-	move.position = view.prompt_input.global_position + view.prompt_input.size / 2
-	get_root().push_input(move)
-	drag_source.force_drag(data, null)
-	get_root().push_input(move)
-	await process_frame
-	var release := InputEventMouseButton.new()
-	release.button_index = MOUSE_BUTTON_LEFT
-	release.pressed = false
-	release.position = move.position
-	get_root().push_input(release)
-	await process_frame
-	_expect(view._draft_images.size() == 1 and view.prompt_input.text == "Keep my text", "real Control drag routing over TextEdit must attach image without inserting paths")
-	drag_source.force_drag("dragged text", null)
-	get_root().push_input(move)
-	await process_frame
-	get_root().push_input(release)
-	await process_frame
-	_expect(view.prompt_input.text.contains("dragged text") and view._draft_images.size() == 1, "normal native text drag must still insert text without image intake")
-	view._attach_image_files(PackedStringArray([absolute, absolute + "missing.png"]))
-	_expect(view._draft_images.size() == 1, "second-file decoding failure must not accept first prepared image")
-	drag_source.queue_free()
+	await _test_drop_targets(view, data)
+	_expect(get_root().files_dropped.get_connections() == editor_connections, "Orca must never add or remove main-editor desktop drop listeners")
+	view.image_button.pressed.emit()
+	var pending: FileDialog = view._image_picker
+	_expect(pending != null, "teardown fixture should have an outstanding selection")
 	view.queue_free()
 	input.queue_free()
 	DirAccess.remove_absolute(absolute)
 	await process_frame
-	_expect(not is_instance_valid(attachment_window), "plugin teardown must free owned attachment window")
-	_expect(window.files_dropped.get_connections().size() == editor_connections, "teardown must preserve main editor listeners")
+	_expect(not is_instance_valid(pending), "plugin teardown must dispose of the active picker")
+	_expect(get_root().files_dropped.get_connections() == editor_connections, "teardown must preserve main editor listeners")
 	if _failures.is_empty():
 		print("image_intake_test: PASS")
 		quit(0)
@@ -222,6 +158,142 @@ func _run() -> void:
 		for failure in _failures:
 			printerr("image_intake_test: ", failure)
 		quit(1)
+
+
+func _test_picker(view, absolute: String) -> void:
+	var selected := PackedStringArray([absolute])
+	var reads: int = view.file_reads
+	var draft: Array = view._draft_images.duplicate()
+	view.image_button.pressed.emit()
+	var first: FileDialog = view._image_picker
+	_expect(first != null and first.visible and first.get_parent() == view, "one click opens the fallback browser directly in the chat's window")
+	if first == null:
+		return
+	_expect(first.use_native_dialog and first.access == FileDialog.ACCESS_FILESYSTEM and first.file_mode == FileDialog.FILE_MODE_OPEN_FILES, "request the OS multi-file picker with filesystem access")
+	_expect(first.filters.size() == 1 and first.filters[0].begins_with("*.png,*.jpg,*.jpeg,*.webp"), "picker should advertise only the supported formats")
+	view.image_button.pressed.emit()
+	_expect(view._image_picker == first and not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": selected}, view.prompt_input), "a pending chooser blocks duplicate openings and competing drops")
+	first.canceled.emit()
+	_expect(view._image_picker == null and first.is_queued_for_deletion() and not first.visible and view._draft_images == draft, "cancel closes the browser and preserves the draft")
+	view.image_button.pressed.emit()
+	var current: FileDialog = view._image_picker
+	first.files_selected.emit(selected)
+	_expect(current != first and view._image_picker == current and view.file_reads == reads, "late selection after reopening the same session must not close or populate the new picker")
+	view._session.id = "session_other"
+	current.files_selected.emit(selected)
+	view._session.id = "session_intake_fixture"
+	_expect(view._image_picker == null and view.file_reads == reads, "a stale session must not read selected files")
+	view.image_button.pressed.emit()
+	current = view._image_picker
+	view.capability = "unsupported"
+	current.files_selected.emit(selected)
+	_expect(view.file_reads == reads and view._draft_images == draft, "capability drift must reject before decoding")
+	view.capability = "supported"
+	view.image_button.pressed.emit()
+	current = view._image_picker
+	view._sync_model_ui()
+	current.files_selected.emit(selected)
+	_expect(view._image_picker == null and view.file_reads == reads, "switching between vision profiles invalidates the old picker")
+	view.image_button.pressed.emit()
+	current = view._image_picker
+	view.main_content.hide()
+	current.files_selected.emit(selected)
+	view.image_button.pressed.emit()
+	_expect(view._image_picker == null and not current.visible and view.file_reads == reads, "hidden Settings/History view must close the picker and ignore late selection")
+	view.main_content.show()
+	view.image_button.pressed.emit()
+	view._image_picker.files_selected.emit(PackedStringArray([absolute, absolute]))
+	_expect(view._draft_images == draft and view.file_reads == reads, "over-limit multi-selection must be rejected as a batch before reads")
+	view._remove_draft_image(2)
+	view._set_request_active(true)
+	view.image_button.pressed.emit()
+	current = view._image_picker
+	# Godot hides its fallback before emitting files_selected. OS pickers never
+	# mark the FileDialog visible.
+	current.hide()
+	current.files_selected.emit(PackedStringArray([absolute, absolute]))
+	current.files_selected.emit(selected)
+	_expect(view._image_picker == null and view._draft_images.size() == 4 and view.file_reads == reads + 2, "multi-selection during a turn attaches each image exactly once for the next message")
+	_expect(view.prompt_input.text == "Keep my text" and view.prompt_input.has_selection(), "picker must preserve draft text and selection")
+	_expect(Attachments.valid_record(view._draft_images.back()) and not JSON.stringify(view._draft_images).contains(absolute), "draft stores normalized pixels without source paths")
+	view._set_request_active(false)
+	await process_frame
+
+
+func _test_drop_targets(view, data: Dictionary) -> void:
+	view._draft_images.clear()
+	view._refresh_attachment_tray()
+	var drag_source := Control.new()
+	drag_source.size = Vector2(10, 10)
+	get_root().add_child(drag_source)
+	for frame in 4:
+		await process_frame
+	var reads: int = view.file_reads
+	var middle: Vector2 = view.chat_scroll.get_global_rect().get_center()
+	await _hover(drag_source, data, middle)
+	_expect(view._image_drop_cue.visible and view._image_drop_cue.get_global_rect().encloses(view.chat_scroll.get_global_rect()) and view._image_drop_cue.get_global_rect().encloses(view.composer.get_global_rect()), "hover should highlight the full conversation and prompt")
+	_expect(not view._image_drop_cue.get_global_rect().intersects(view.header.get_global_rect()) and view.file_reads == reads, "hover must leave the header clear and read no files")
+	get_root().gui_cancel_drag()
+	_expect(not view._image_drop_target.visible and not view._image_drop_cue.visible, "cancellation must restore all chat controls")
+	await _hover(drag_source, data, middle)
+	view.capability = "unsupported"
+	await _release(middle)
+	_expect(view._draft_images.is_empty() and view.file_reads == reads, "profile changed after hover must deny drop")
+	view.capability = "supported"
+	await _hover(drag_source, data, middle)
+	await _release(middle)
+	_expect(view._draft_images.size() == 1 and view.file_reads == reads + 1, "a drop on empty conversation content must attach once")
+	view.empty_state.hide()
+	var card := Button.new()
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	view.chat_feed.add_child(card)
+	for frame in 4:
+		await process_frame
+	var point := card.get_global_rect().get_center()
+	await _hover(drag_source, {"type": "files_and_dirs", "files": data.files}, point)
+	await _release(point)
+	_expect(view._draft_images.size() == 2 and not view._image_drop_target.visible, "a nested clickable message card accepts images without keeping the drag surface")
+	var header: Vector2 = view.history_button.get_global_rect().get_center()
+	await _hover(drag_source, data, header)
+	await _release(header)
+	_expect(view._draft_images.size() == 2, "header actions are outside the chat target")
+	await _hover(drag_source, data, middle)
+	view.main_content.hide()
+	await _release(middle)
+	_expect(view._draft_images.size() == 2 and not view._image_drop_target.visible and not view._image_drop_cue.visible, "navigation during a drag clears both target and feedback")
+	view.main_content.show()
+	view._draft_images.clear()
+	view._refresh_attachment_tray()
+	var prompt: Vector2 = view.prompt_input.get_global_rect().get_center()
+	await _hover(drag_source, data, prompt)
+	await _release(prompt)
+	_expect(view._draft_images.size() == 1 and view.prompt_input.text == "Keep my text", "real Control drag over TextEdit must attach without inserting paths")
+	await _hover(drag_source, "dragged text", prompt)
+	_expect(not view._image_drop_target.visible, "ordinary text drags should not activate the image target")
+	await _release(prompt)
+	_expect(view.prompt_input.text.contains("dragged text") and view._draft_images.size() == 1, "normal native text drag must still insert text without image intake")
+	var absolute: String = data.files[0]
+	view._attach_image_files(PackedStringArray([absolute, absolute + "missing.png"]))
+	_expect(view._draft_images.size() == 1, "second-file decoding failure must not accept first prepared image")
+	drag_source.queue_free()
+
+
+func _hover(source: Control, data, point: Vector2) -> void:
+	var move := InputEventMouseMotion.new()
+	move.position = point
+	get_root().push_input(move)
+	source.force_drag(data, null)
+	get_root().push_input(move)
+	await process_frame
+
+
+func _release(point: Vector2) -> void:
+	var release := InputEventMouseButton.new()
+	release.button_index = MOUSE_BUTTON_LEFT
+	release.position = point
+	get_root().push_input(release)
+	await process_frame
 
 func _expect(condition: bool, message: String) -> void:
 	if not condition:

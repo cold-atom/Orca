@@ -139,6 +139,26 @@ func _test_animated_empty_logo(view) -> void:
 	_expect(logo.texture is AtlasTexture, "the empty state should use the animated Orca sprite sheet")
 	if logo.texture is AtlasTexture:
 		_expect(logo.texture.region.size == Vector2(194, 144), "animated Orca frames should preserve the SVG aspect ratio")
+		var frame: int = logo._frame
+		logo._set_month(Time.MONTH_NOVEMBER)
+		_expect(logo._hat == null and logo.texture.margin == Rect2(), "November uses the original animation")
+		logo._set_month(Time.MONTH_DECEMBER)
+		_expect(logo._hat != null and logo.texture.margin.position.y > 0, "December makes room for the imported hat")
+		for index in logo.FRAME_COUNT:
+			logo._set_frame(index)
+			var rect: Rect2 = logo._hat_rect()
+			if index >= 68 and index <= 91:
+				_expect(not rect.has_area(), "the hat should be submerged during the splash")
+			elif index < 60 or index >= 100:
+				_expect(rect.size == logo.HAT_SIZE, "the entire hat should follow the surfaced fin")
+			elif index == 64 or index == 96:
+				_expect(rect.has_area() and rect.end.y == 122, "the hat should be partially submerged at the waterline")
+			if rect.has_area():
+				_expect(rect.position.y >= -logo.HEADROOM and rect.end.y <= 122, "the hat should stay above the water and inside the logo slot")
+		logo._set_frame(frame)
+		logo._set_month(Time.MONTH_JANUARY)
+		_expect(logo._hat == null and logo.texture.margin == Rect2(), "January restores the unpadded animation")
+		logo._refresh_season()
 
 
 func _test_block_parser() -> void:

@@ -25,7 +25,7 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | --- | --- |
 | `addons/orca/orca.gd` | `EditorPlugin` lifecycle, toolbar integration, and dock registration. |
 | `addons/orca/scenes/chat_window.tscn` | Main Orca dock layout and composer. |
-| `addons/orca/scripts/chat_window.gd` | Structured conversation feed, streaming UI, modes, tool cards, approvals, and navigation actions. |
+| `addons/orca/scripts/chat_window.gd` | Conversation feed, streaming UI, modes, approvals, navigation, image picker and chat drop target. |
 | `addons/orca/scripts/response_attribution.gd` | Bounded model/mode metadata for controller, UI and history. |
 | `addons/orca/scripts/api_client.gd` | Nonblocking HTTP/SSE, streamed tool calls, timeouts and cancellation. |
 | `addons/orca/scripts/request_timeouts.gd` | Bounded timing, validated preferences and compatibility-test budgets. |
@@ -40,7 +40,6 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/image_attachment_tray.gd` | Composer and message thumbnail trays with removal and preview actions. |
 | `addons/orca/scripts/script_references.gd` | Script-reference validation, source snapshots and request projection. |
 | `addons/orca/scripts/script_reference_tray.gd` | Compact removable composer and navigable message script-reference chips. |
-| `addons/orca/scripts/image_attachment_window.gd` | Separate native image drop/Browse window that isolates desktop attachment intake from editor import. |
 | `addons/orca/scripts/local_asset_import.gd`, `addons/orca/native/asset_import.hpp` | Reviewed asset copy and import verification. |
 | `addons/orca/scripts/asset_reference_folders.gd`, `addons/orca/scripts/asset_reference_panel.gd` | Approved reference folders and filename discovery. |
 | `addons/orca/scripts/configured_commands.gd`, `addons/orca/native/configured_command.hpp` | Reviewed local commands and process supervision. |

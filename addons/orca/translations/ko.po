@@ -1794,23 +1794,14 @@ msgstr "업데이트가 취소되었습니다."
 msgid "Attach images"
 msgstr "이미지 첨부"
 
-msgid "Attach images — Orca"
-msgstr "이미지 첨부 — Orca"
+msgid "Images"
+msgstr "이미지"
 
 msgid "Image preview"
 msgstr "이미지 미리보기"
 
-msgid "Drop images here"
-msgstr "여기에 이미지 놓기"
-
-msgid "PNG, JPEG, or WebP · up to four images\nAttachments stay outside your project files."
-msgstr "PNG, JPEG, WebP · 최대 4개 이미지\n첨부 이미지는 프로젝트 파일에 저장되지 않습니다."
-
 msgid "Browse…"
 msgstr "찾아보기…"
-
-msgid "%d / 4 images attached"
-msgstr "%d / 4개 이미지 첨부됨"
 
 msgid "Remove image"
 msgstr "이미지 제거"
@@ -1839,11 +1830,14 @@ msgstr "이미지 지원이 확인되지 않았습니다. 제공업체 설정에
 msgid "Four images attached. Remove an image to add another."
 msgstr "이미지 4개가 첨부되었습니다. 추가하려면 이미지 하나를 제거하세요."
 
-msgid "%s supports image input. Opens a separate drop/Browse window. Paste screenshots or drag project images onto the input. Dropping desktop files on the main editor imports them; use the attachment window instead."
-msgstr "%s 모델은 이미지 입력을 지원합니다. 드롭/찾아보기용 별도 창을 엽니다. 스크린샷을 붙여넣거나 프로젝트 이미지를 입력란으로 끌어오세요. 데스크톱 파일을 메인 에디터에 놓으면 가져오기 처리되므로, 첨부 창을 사용하세요."
+msgid "Choose up to four images for %s (PNG, JPEG or WebP).\nPaste screenshots or drag images from Godot's FileSystem into chat.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "%s에 첨부할 이미지를 최대 4개까지 선택하세요(PNG, JPEG 또는 WebP).\n스크린샷을 붙여넣거나 Godot의 파일시스템 패널에서 채팅으로 이미지를 끌어오세요.\n바탕 화면에서 여기에 놓은 파일은 Godot가 가져오며 프로젝트에 있는 같은 이름의 파일을 덮어쓸 수 있습니다."
 
-msgid "Drop PNG, JPEG, or WebP still-image files only."
-msgstr "PNG, JPEG, WebP 정지 이미지 파일만 놓으세요."
+msgid "Attachments"
+msgstr "첨부 파일"
+
+msgid "Only PNG, JPEG and WebP still images can be attached."
+msgstr "PNG, JPEG, WebP 형식의 정지 이미지만 첨부할 수 있습니다."
 
 msgid "Only local image files can be attached."
 msgstr "로컬 이미지 파일만 첨부할 수 있습니다."

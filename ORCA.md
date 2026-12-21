@@ -39,8 +39,14 @@ closed levels receive text-preserving insertion. Position is included in the rev
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 
-**1.12.0 — Mistral, Z.ai & Workflow Reliability** is the latest release for Godot
-4.7.2, published on **2026-12-14 UTC**. It adds Mistral and Z.ai (GLM), puts
+**1.13.0 — Asset Workflows & Reviewed Saves** targets Godot 4.7.2 and 4.8.
+It adds reviewed asset imports, open-scene Sprite2D texture assignment, external
+text saves, project file operations and configured development commands. See the
+[1.13.0 changelog](CHANGELOG.md#1130) and
+[latest published release](https://github.com/cold-atom/Orca/releases/latest).
+
+**1.12.0 — Mistral, Z.ai & Workflow Reliability** shipped for Godot 4.7.2 on
+**2026-12-14 UTC**. It adds Mistral and Z.ai (GLM), puts
 Orca Cloud first in the provider picker, and improves Work completion, scene
 saving, Markdown tables, and context recovery after interruptions. See the
 [changelog](CHANGELOG.md#1120) and
@@ -185,7 +191,7 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
       - Provider, System, Account, and About use icon navigation. System offers English, Simplified Chinese, Spanish, Japanese and Korean since 1.7.0, with remembered live Orca-only switching; About links to docs, website, source, issues and discussions. Managed account credentials use the OS vault rather than EditorSettings.
 8. **Image References (1.3.0)**
     - Attach up to four bounded PNG/JPEG/WebP still images with floating previews, removal, and larger preview actions. Vision capability is model/endpoint-specific and independent of Agent-tool support.
-    - Paste screenshot pixels into the composer or drag existing project images from Godot's FileSystem dock. Desktop files use the image button's separate native drop/Browse window; dropping them onto the main editor still invokes Godot import.
+    - Click the image icon to browse files directly, paste screenshot pixels into the prompt, or drag project images from Godot's FileSystem dock onto the conversation or prompt. Godot imports desktop files dropped onto the editor, including the Orca dock.
      - Images are normalized and included in multimodal requests throughout tool follow-ups, with conservative image context reserves and deduplicated project-scoped local history. Submitted images restore after restart and are deleted with the conversation; pending drafts are memory-only.
       - Switch between vision and text-only models within the same session. Text-only requests use explicit placeholders for earlier images and retain prior descriptions; original images/previews stay intact and return to vision requests when still in retained context. New images require confirmed input support, and model/image policy changes apply to the next turn.
 
@@ -258,7 +264,7 @@ Our goal is to deepen Orca's project understanding and extend its controlled ins
 - **Debugging Assistant:** Bounded automatic post-launch observation, conservative runtime diagnostics, reviewed fixes, explicit reruns, and scoped startup/exit verification without claiming visual gameplay correctness.
 - **Local-First Focus:** Ensuring the plugin works flawlessly with locally-hosted, fast open-source models (like Llama 3 or Qwen) for privacy-conscious developers.
 - **Robustness:** Refining error handling for complex edge cases (e.g., massive files, connection timeouts) and creating better syntax parsing.
-- **Seamless Desktop Attachment Drops:** Investigate public cancellable Godot drop routing or propose an engine enhancement; retain the separate native window until direct composer drops can be proven not to import project files.
+- **Desktop attachment drops:** Seek a public Godot API that lets the chat consume file-manager drops before the editor copies files into the project. Require zero project changes for accepted and rejected drops.
 
 Progressive tool-schema disclosure remains a future optimization and is not currently implemented.
 

@@ -85,7 +85,7 @@ also checks that publication and restoration refuse occupied paths.
 broader workflow in a separate clean checkout per version: opening the
 development host itself in 4.8 can migrate its project and import settings.
 
-### Configured commands (unreleased)
+### Configured commands (1.13.0)
 
 ```bash
 python3 scripts/build_native_helper.py
@@ -102,7 +102,7 @@ actual process tree.
 Native cases test quoting, bounded output, timeout, launch failure versus exit
 127, and owned-tree cleanup on Stop and editor-pipe loss.
 
-### Local image and audio import (unreleased)
+### Local image and audio import (1.13.0)
 
 ```bash
 python3 scripts/build_native_helper.py
@@ -1177,15 +1177,44 @@ Script-reference preparation, path/UTF-8/count/record bounds, projection/budget/
 
 Manual model-switch acceptance: start with either a text-only or vision model, discuss an image, switch to text-only, and send a text follow-up in the same session. Check that prior text/descriptions are usable, previews remain clickable, and the image-action tooltip explains placeholders without an error card. Switch back to vision and ask about the retained image. Exercise a tool loop, settings changes during a turn, saved/restored history, and rejection/removal of unsupported new drafts. Normal compaction can remove old turns from model context while their visible transcript previews remain saved.
 
-Manual image gates: select PNG/JPEG/WebP using Browse in Orca's attachment window, inspect thumbnail/remove/preview behavior at narrow widths and different editor scales, send to a live vision-capable profile, exercise tool follow-ups, switch to a text-only profile, fail/cancel with a newer draft, restart and inspect saved previews, and delete the conversation. Paste real screenshot pixels with Ctrl/Cmd+V and context-menu Paste; verify normal text replacement/undo and text-only-model behavior. Drag project files from Godot's FileSystem dock onto the input and desktop files into the separate attachment window, confirming no project copies are created. Check close, session/profile change, full tray, malformed files, hidden Settings/History, and detached-editor behavior. Desktop files dropped on the main editor still trigger Godot import; the separate native window is required to isolate desktop intake. Headless tests use a fake clipboard; localhost tests do not establish live-provider vision quality.
+Manual image gates: click the image icon once and select external PNG/JPEG/WebP files. Verify the native picker and the Godot fallback in single-window mode, including a narrow dock, editor scaling, Cancel, repeat openings and multi-selection. Check thumbnail removal, preview, and preservation of the prompt. Drag project images from Godot's FileSystem over the empty chat, messages, thumbnails and prompt. Check hover, leaving the chat, cancellation, Settings/History, profile changes, a full tray, malformed files and a detached dock. Verify no project copies are created. Desktop drops onto the main editor still invoke Godot import; use a disposable project for any such checks.
 
-Native Linux/X11 drop regression (requires a real or virtual X11 display and `python-xlib`; not a headless suite):
+Paste real screenshot pixels with Ctrl/Cmd+V and context-menu Paste; verify text replacement, undo and text-only-model behavior. Send to a vision-capable profile, exercise tool follow-ups, switch to a text-only profile, fail/cancel with a newer draft, restart and inspect saved previews, then delete the conversation. Headless tests use a fake clipboard; localhost tests do not establish live-provider vision quality.
+
+File browser regression for [#26](https://github.com/cold-atom/Orca/issues/26):
 
 ```bash
+python3 tests/run_editor_test.py image_picker_editor_test.gd
+python3 tests/run_editor_test.py image_picker_editor_test.gd --graphical
 python3 tests/native_image_drop_test.py
 ```
 
-Set `GODOT_BIN` first. This launches a fixture-only Godot editor, sends real XDND file transfers to the owned native window, verifies accepted/unsupported drops and close invalidation, and hashes all non-generated project files to prove there are no project-file changes. It uses a temporary synthetic PNG outside the project, does not send provider requests, and cleans its temporary directory. CI does not currently install the X11 prerequisites. Verified on Godot 4.7.2 Linux/X11/Vulkan; other platforms/renderers remain manual gates. The native editor harness emits visible progress-dialog/RID/ObjectDB diagnostics; it waits for filesystem and teardown completion before exiting.
+Set `GODOT_BIN` first. The editor case uses an isolated project and `--single-window` with the OS portal unavailable. It checks the picker's parent, file field, buttons, selection and cancellation. The graphical run also checks the actual browser size; headless Godot reports a zero-sized screen. The optional native test requires Linux/X11, Vulkan and `python-xlib`. It first exercises single-window layout, then sends real XDND transfers to the standalone Godot file browser, checks acceptance and capability rejection with the editor import listener intact, and compares project files and `.godot/imported`. Both tests use synthetic images outside the project and make no provider requests. OS-native file choosers need separate checks.
+
+#### Desktop drops on the dock
+
+```bash
+python3 tests/native_image_drop_test.py --dock
+```
+
+**Open acceptance check: exits nonzero on stock Godot 4.7.2 and 4.8.**
+Run separately from the passing browser tests. The command starts `xvfb-run`
+for pointer automation and needs `xauth`, `python-xlib` and Vulkan with X11
+presentation support (Mesa lavapipe works). Set `GODOT_BIN` to the absolute
+engine path. Use only disposable projects: a desktop drop on the dock can
+overwrite an existing project asset.
+
+The driver targets the real editor window with the picker closed. It checks
+the empty conversation, a message, the prompt, multiple files, cancellation,
+invalid batches, a full tray, text-only and view-only states. A malformed PNG
+is tried only after the mixed batch stays out of the importer. During delayed
+transfers the pointer can cross the dock boundary, or the editor can switch
+session, profile or page before the paths arrive. Every chat case requires
+unchanged prompt text, the expected removable thumbnails and zero project
+writes. The test compares hashes after scans, including an existing same-name
+PNG, sidecars and import cache, and uses inotify to catch transient writes.
+Control drops check one ordinary import in the editor, header, Settings,
+History and after plugin unload. See the [engine proposal](../docs/NATIVE_FILE_DROPS.md).
 
 Run line-patch materialization and newline-preservation checks:
 

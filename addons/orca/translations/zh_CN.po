@@ -1794,23 +1794,14 @@ msgstr "更新已取消。"
 msgid "Attach images"
 msgstr "附加图像"
 
-msgid "Attach images — Orca"
-msgstr "附加图像 — Orca"
+msgid "Images"
+msgstr "图像"
 
 msgid "Image preview"
 msgstr "图像预览"
 
-msgid "Drop images here"
-msgstr "将图像拖放到此处"
-
-msgid "PNG, JPEG, or WebP · up to four images\nAttachments stay outside your project files."
-msgstr "PNG、JPEG 或 WebP · 最多四张图像\n附件不会写入项目文件。"
-
 msgid "Browse…"
 msgstr "浏览…"
-
-msgid "%d / 4 images attached"
-msgstr "已附加 %d / 4 张图像"
 
 msgid "Remove image"
 msgstr "移除图像"
@@ -1839,11 +1830,14 @@ msgstr "图像支持尚未确认。请在提供商设置中配置。"
 msgid "Four images attached. Remove an image to add another."
 msgstr "已附加四张图像。请先移除一张才能继续添加。"
 
-msgid "%s supports image input. Opens a separate drop/Browse window. Paste screenshots or drag project images onto the input. Dropping desktop files on the main editor imports them; use the attachment window instead."
-msgstr "%s 支持图像输入。点击打开独立的拖放/浏览窗口。可在输入框粘贴截图或拖放项目图像。桌面文件拖放到主编辑器会触发导入，请使用附件窗口。"
+msgid "Choose up to four images for %s (PNG, JPEG or WebP).\nPaste screenshots or drag images from Godot's FileSystem into chat.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "为 %s 选择最多四张图像（PNG、JPEG 或 WebP）。\n可粘贴截图，或从 Godot 的「文件系统」面板将图像拖入聊天区。\nGodot 会导入从桌面拖放到此处的文件，可能会覆盖项目中的同名文件。"
 
-msgid "Drop PNG, JPEG, or WebP still-image files only."
-msgstr "仅可拖放 PNG、JPEG 或 WebP 静态图像文件。"
+msgid "Attachments"
+msgstr "附件"
+
+msgid "Only PNG, JPEG and WebP still images can be attached."
+msgstr "只能附加 PNG、JPEG 或 WebP 格式的静态图像。"
 
 msgid "Only local image files can be attached."
 msgstr "仅可附加本地图像文件。"

@@ -12,10 +12,12 @@ All notable changes to Orca are documented in this file.
 - Assign an imported PNG, JPEG or WebP to an existing Sprite2D in the current open scene. One Godot Undo restores the previous texture; earlier unsaved edits stay intact.
 - Review the exact contents and destination before saving a new UTF-8 note outside the project. Supports Save As, `.txt`, `.md` and extensionless filenames such as `.handover`; existing files are preserved.
 - Review project folder creation, move, rename, duplicate and delete operations. Run saved development commands after reviewing each invocation.
+- Orca wears a Santa hat in the dock and About page during December.
 
 ### Fixed
 
 - [#24](https://github.com/cold-atom/Orca/issues/24): Stopping a turn safely keeps the conversation open when Orca can retain its completed work.
+- [#26](https://github.com/cold-atom/Orca/issues/26): The image icon opens the file browser directly, fixing clipped controls in single-window mode. Drag project images from Godot's FileSystem dock onto the conversation or prompt. Use the picker or paste for external images, since Godot imports desktop files dropped on the editor.
 - Configured commands recognize completed macOS process groups that only contain exited processes awaiting cleanup. Configured-command Settings also fit narrower docks.
 
 Matching managed tools require the Orca Cloud API/catalog update.

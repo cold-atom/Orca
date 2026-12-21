@@ -52,6 +52,13 @@ func _run() -> void:
 	_expect(compatibility != null and compatibility.text == "Godot 4.7.2 / 4.8", "the About page should state supported Godot compatibility")
 	_expect(license != null and license.text.contains("MIT License"), "the About page should state the plugin license")
 	_expect(logo != null and logo.texture != null, "the About page should display the Orca mark")
+	_expect((logo._hat != null) == (Time.get_date_dict_from_system().month == Time.MONTH_DECEMBER), "opening About should check the local month")
+	logo._set_month(Time.MONTH_DECEMBER)
+	_expect(logo._hat != null and logo._hat_rect().size == logo.HAT_SIZE, "About should display the full December hat")
+	_expect(logo._hat != null and is_equal_approx(logo._hat_rect().size.aspect(), logo._hat.get_size().aspect()), "the hat should preserve the website artwork's aspect ratio")
+	logo._set_month(Time.MONTH_JANUARY)
+	_expect(logo._hat == null and logo.texture.margin == Rect2(), "About should restore the original mark in January")
+	logo._refresh_season()
 	_expect(support_description != null and support_description.text.contains("strict-allowlist") and support_description.text.contains("excludes credentials"), "the About page should disclose the diagnostic report's privacy boundary")
 	_expect(copy_report != null, "the About page should expose the privacy-safe diagnostic copy action")
 	for link in [

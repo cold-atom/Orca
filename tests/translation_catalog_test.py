@@ -13,7 +13,7 @@ UI_FILES = (
     "settings_view", "chat_window", "history_view", "change_card",
     "input_map_change_card", "main_scene_change_card", "project_settings_change_card",
     "scene_change_card", "external_text_save_card", "tool_activity_card", "tool_activity_group", "card_header", "task_list_panel",
-    "mode_switch_card", "image_attachment_window", "image_attachment_tray",
+    "mode_switch_card", "image_attachment_tray",
     "script_reference_tray", "connection_setup_panel", "update_panel", "support_card", "startup_check_card",
     "local_asset_import_card", "asset_reference_panel", "configured_commands_panel", "configured_command_card", "project_file_card",
 )

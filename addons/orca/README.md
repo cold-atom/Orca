@@ -5,12 +5,11 @@ Orca is a safety-first AI development assistant integrated into the Godot editor
 This addon targets **Godot 4.7.2 and 4.8**. Orca **1.13.0 — Asset Workflows & Reviewed Saves**
 adds reviewed asset imports, open-scene Sprite2D texture assignment with Godot
 Undo, text saves outside the project, project file operations and configured
-development commands. See the [1.13.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1130).
-Disk edits, asset imports and external text saves need the matching verified
-native helper, including with BYOK and local providers.
+development commands. See the [1.13.0 changelog](https://github.com/cold-atom/Orca/blob/v1.13.0/CHANGELOG.md#1130).
+Disk edits, asset imports, external text saves and configured commands need the
+matching verified native helper, including with BYOK and local providers.
 
-The latest published stable release is
-[1.12.0 — Mistral, Z.ai & Workflow Reliability](https://github.com/cold-atom/Orca/releases/tag/v1.12.0).
+[Download the latest published release](https://github.com/cold-atom/Orca/releases/latest).
 
 **1.11.0 — Scene Editing & Cloud Reliability** was released
 for Godot 4.7.2. It adds expanded project Auto apply, linked scene placement and
@@ -131,7 +130,7 @@ or either support-link click retires it permanently; otherwise at most one later
 reminder can appear after sixty days and further use. Only bounded local usage
 counters are stored, without project/account identity, conversation data or telemetry.
 
-## Optional usage sharing (unreleased)
+## Optional usage sharing
 
 **Settings → System → Help improve Orca** offers explicit opt-in and a local
 **View report** preview. Sharing starts off and uses small daily counters with a
@@ -140,13 +139,13 @@ Disable sharing clears pending local reports and the identifier. Received linked
 reports expire after 30 days; identifier-free trends remain for 12 months. Prompts,
 code, project paths, credentials and raw logs are excluded. Existing community
 reminder counters are never uploaded or backfilled. See
-[the complete reporting contract](../../docs/ANALYTICS.md).
+[the complete reporting contract](https://github.com/cold-atom/Orca/blob/main/docs/ANALYTICS.md).
 
 ## Safety Model
 
 - Plan mode is read-only.
 - A Plan turn can ask once to switch to Work, but it waits for an explicit user decision and the switch does not approve a file change.
-- Work defaults to Review edits. The unreleased versioned project Auto apply choice authorizes supported Godot edits and necessary non-tool preparation for one session or this exact project. Older script-only grants need an explicit upgrade.
+- Work defaults to Review edits. Project Auto apply authorizes supported Godot edits and necessary non-tool preparation for one session or this exact project. Older script-only grants need an explicit upgrade.
 - File proposals use content hashes, validation, stale-state checks, and guarded revert data.
 - Project access, tool output, network inactivity, and Orca-owned game processes are bounded.
 - Root project instructions and skill catalog metadata are request-scoped guidance; skill bodies load only through the read-only `read_project_skill` tool.
@@ -155,7 +154,7 @@ reminder counters are never uploaded or backfilled. See
 
 Review recorded changes and use source control. Orca does not replace code review, backups, or project testing.
 
-## Project files (development build)
+## Project file operations
 
 In Work, try “Create `res://actors/enemies`” or “Move `res://slime.tscn` to
 `res://actors/enemies/slime.tscn`.” You can also rename files and folders,
@@ -175,7 +174,7 @@ data directory (`~/.local/share` by default on Linux, `%APPDATA%` on Windows,
 `~/Library/Application Support` on macOS). Copies retain project-relative
 paths. After checking your project, you can remove unneeded copies yourself.
 
-## Project Auto Apply & Recovery (unreleased)
+## Project Auto Apply & Recovery
 
 Click **Review edits** in an empty chat, or the small edit icon beside **ORCA** in an existing conversation, and confirm
 **Allow edits**, in idle Work or while reviewing a supported project change. Orca
@@ -241,10 +240,10 @@ Assistant cards show the full configured model ID on the left and the generating
 
 ## Image Attachments
 
-- Choose a vision-capable model, click the image icon, and use Browse or drop PNG/JPEG/WebP still images into Orca's separate attachment window. Up to four images can be attached per message.
-- Paste copied screenshot/image pixels into the input with Ctrl/Cmd+V or context-menu Paste. Existing project images can also be dragged from Godot's FileSystem dock.
+- Choose a vision-capable model and click the image icon to open the file browser. Select up to four PNG, JPEG or WebP still images per message. Choosing a file attaches it without copying it into your project.
+- Paste a screenshot into the prompt with Ctrl/Cmd+V or the context menu. Drag existing images from Godot's **FileSystem** dock anywhere over the conversation or prompt. The highlighted area shows where to drop them.
 - Thumbnails float above the input with Remove and larger-preview actions; submitted images restore with conversation history.
-- **Drop desktop files into the attachment window, not the main editor.** Godot imports desktop files dropped on its main window/dock into the selected project folder.
+- **For files outside the project, use the image icon or paste the image.** Godot imports files dropped from the desktop onto the editor, including the Orca dock. It can overwrite a file with the same name in the selected project folder.
 - Image capability is model/endpoint-specific. Unconfirmed profiles offer an explicit setting under Provider; vision support does not enable Agent tools.
 - Sessions can switch between vision and text-only models. Earlier images become placeholders only in text-only request copies; original previews/history remain intact and images return to vision requests when retained in context. New drafts still require confirmed image input, and active tool turns retain one model/image policy.
 - Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Documents, PDFs, animation, and automatic screenshots are not supported.

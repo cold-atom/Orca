@@ -35,11 +35,10 @@ Orca is an MIT-licensed AI agent built directly into the Godot editor. It combin
 
 Connect an **Orca Cloud account**, bring your own provider API key, or use a local model through **Ollama**, **LM Studio**, or another OpenAI-compatible server. Orca keeps the workflow visible: it shows what it is inspecting, validates supported edits, and applies changes under your chosen edit permissions.
 
-**1.12.0 — Mistral, Z.ai & Workflow Reliability** is the latest release. It adds
-dedicated Mistral and Z.ai providers, easier Orca Cloud setup, and improvements
-to Work, chat tables, and recovery after interrupted conversations. See the
-[changelog](CHANGELOG.md#1120) and
-[published release](https://github.com/cold-atom/Orca/releases/tag/v1.12.0).
+**1.13.0 — Asset Workflows & Reviewed Saves** adds reviewed asset imports,
+Sprite2D texture assignment in open scenes, external text saves, and reviewed
+file operations and development commands. See the [1.13.0 changelog](CHANGELOG.md#1130)
+or [download the latest published release](https://github.com/cold-atom/Orca/releases/latest).
 
 > Orca is not a general chatbot placed beside Godot. It is a Godot development tool designed around scenes, scripts, resources, project settings, editor state, and safe project changes.
 
@@ -53,7 +52,7 @@ Orca runs as a Godot `EditorPlugin` inside the editor. It can inspect the active
 
 - **Plan mode** is read-only. **Work mode** defaults to reviewed changes with Apply and Reject decisions.
 - Proposals are validated and checked for stale or unsaved files before application. Applied changes can be reverted when the current project state still matches.
-- In the development build, ask Work to create folders, move or rename files and folders, duplicate files, or delete with a recovery copy. [Project file operations](addons/orca/README.md#project-files-development-build) always require review.
+- Starting in 1.13.0, ask Work to create folders, move or rename files and folders, duplicate files, or delete with a recovery copy. [Project file operations](addons/orca/README.md#project-file-operations) always require review.
 - Optional project Auto apply covers supported Godot script, scene and configuration edits under an explicit exact-project grant, with durable checkpoints and guarded Undo/Revert.
 - Run a saved scene in a bounded Orca-owned process and inspect captured diagnostics without handing Orca arbitrary commands or process IDs.
 
