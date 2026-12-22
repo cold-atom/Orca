@@ -135,11 +135,13 @@ python3 tests/run_editor_test.py managed_settings_editor_test.gd
 
 The parity case uses synthetic native/hosted replies and actual Godot editor tools
 with an image, real packed TileMap data and linked scripted/animated/resource-bearing
-coins. It requires the same project schemas and five real placements through both
-routes, one matching receipt per call, fresh hash reads, actual disk checkpoints,
-Undo/Redo, public saving and a real owned startup check. Its legacy 64k branch
-requires a complete-group no-tools finalization and preserves the unfinished goal/
-stop reason through a follow-up and session restoration without native authority.
+coins. It provisions the same test reference folder and configured command
+before either route builds its tool schemas. It requires the same project schemas
+and five real placements through both routes, one matching receipt per call,
+fresh hash reads, actual disk checkpoints, Undo/Redo, public saving and a real
+owned startup check. Its legacy 64k branch requires a complete-group no-tools
+finalization and preserves the unfinished goal and stop reason through a
+follow-up and session restoration without native authority.
 The managed settings case checks full total/input capacity, pricing tiers and
 five-language narrow/large-font metadata alongside existing connection/vision gates.
 Component coverage includes message-count compaction, original image/private-state

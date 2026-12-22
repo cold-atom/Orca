@@ -95,6 +95,12 @@ func _run() -> void:
 	_expect(sound.save_to_wav("res://instance_coin.wav") == OK, "owned native audio fixture saves")
 	EditorInterface.get_resource_filesystem().scan()
 	await _settle()
+	# Both routes must see the same local integrations used by the budget fixture.
+	var directory := OS.get_data_dir().path_join("budget fixture")
+	DirAccess.make_dir_recursive_absolute(directory)
+	_expect(References.add("budget-fixture", directory).is_empty(), "the fixture has an approved reference folder")
+	_expect(Commands.save("budget-fixture", OS.get_executable_path(), directory, PackedStringArray(["--version"]), 5).is_empty(),
+		"the fixture has a configured command")
 	for route in ["azure", "orca_cloud"]:
 		await _route(route)
 	Config.set_project_edit_default(false)
@@ -130,7 +136,7 @@ func _route(route: String) -> void:
 	if route == "orca_cloud":
 		var account := MemoryAccount.new()
 		root.add_child(account)
-		account.models = Cloud.normalize_catalog({"data": [{"id": "gpt-6-1-sol", "name": "Sol fixture", "context_window": 1050000, "max_output_tokens": 128000, "input_modalities": ["text", "image"], "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "upstream_protocol": "responses", "tools": true, "continuation_style": "reasoning_content", "capability_version": "parity-v4", "availability": "available", "access": {"allowed": true}, "agent": {"status": "operator_verified", "capability_version": "parity-v4", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": true, "projection": "responses-v1", "max_input_tokens": 922000, "max_messages": 512}, "project_code_navigation": true, "focused_inspection": true, "project_exploration": true, "scene_authoring": true, "scene_instances": true, "instance_removal": true, "local_asset_import": true, "project_files": true}}]})
+		account.models = Cloud.normalize_catalog({"data": [{"id": "gpt-6-1-sol", "name": "Sol fixture", "context_window": 1050000, "max_output_tokens": 128000, "input_modalities": ["text", "image"], "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "upstream_protocol": "responses", "tools": true, "continuation_style": "reasoning_content", "capability_version": "parity-v4", "availability": "available", "access": {"allowed": true}, "agent": {"status": "operator_verified", "capability_version": "parity-v4", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": true, "projection": "responses-v1", "max_input_tokens": 922000, "max_messages": 512}, "project_code_navigation": true, "focused_inspection": true, "project_exploration": true, "scene_authoring": true, "scene_instances": true, "instance_removal": true, "local_asset_import": true, "project_files": true, "asset_references": true, "configured_commands": true}}]})
 		if OS.has_environment("ORCA_TEST_SOL_CATALOG"):
 			var catalog = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("ORCA_TEST_SOL_CATALOG")))
 			account.models = Cloud.normalize_catalog(catalog) if typeof(catalog) == TYPE_DICTIONARY else []
@@ -175,8 +181,13 @@ func _route(route: String) -> void:
 	_expect(controller.send_user_message("Place five coins over the circled bridge and record the placement in parity notes", [attachment]), "image Work turn starts through " + route)
 	await _settle()
 	var names: Array = api.requests[-1]["tools"].map(func(tool): return tool["function"]["name"])
-	if reference_names.is_empty(): reference_names = names
-	else: _expect(names == reference_names, "Cloud and direct Foundry expose the same project tool vocabulary")
+	if reference_names.is_empty():
+		reference_names = names
+	else:
+		var cloud_only := names.filter(func(name): return name not in reference_names)
+		var foundry_only := reference_names.filter(func(name): return name not in names)
+		_expect(names == reference_names,
+			"Cloud and direct Foundry expose the same project tool vocabulary (Cloud only: %s; Foundry only: %s)" % [str(cloud_only), str(foundry_only)])
 	await _call("find_project_files", {"pattern": "*coin*"})
 	await _call("read_file", {"filepath": game})
 	_expect(activity[-1].get("data", {}).get("model_truncated", false), "bulk packed scene data is explicitly bounded for " + route)
@@ -303,11 +314,6 @@ func _test_32k_editor_budget(profile: Dictionary, account: MemoryAccount) -> voi
 	EditorInterface.get_selection().add_node(scene.get_node("Coins"))
 	_expect(str(EditorContext.capture().get("active_script", {}).get("excerpt", "")).to_utf8_buffer().size() >= 1457,
 		"the real capture contains a useful source excerpt")
-	var directory := OS.get_data_dir().path_join("budget fixture")
-	DirAccess.make_dir_recursive_absolute(directory)
-	_expect(References.add("budget-fixture", directory).is_empty(), "the fixture has an approved reference folder")
-	_expect(Commands.save("budget-fixture", OS.get_executable_path(), directory, PackedStringArray(["--version"]), 5).is_empty(),
-		"the fixture has a configured command")
 	for window in [32768, 65536]:
 		var work := BudgetController.new()
 		var mcp := SnapshotMcp.new()
