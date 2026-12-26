@@ -1332,6 +1332,8 @@ Run bounded model/mode-only response metadata and JSON restoration checks:
 
 Controller/chat/session suites additionally cover model switches, terminal reentry, Plan-to-Work request attribution, stale callbacks, local/legacy omission, interrupted text, and plain/code footer parity. `editor_ui_scale_test.gd` checks long full model names, mode containment/non-overlap, bounded wrapping, and complete tooltips at normal, 1.5×, and 2× fonts. Manual acceptance: discuss a task using two models, verify each answer keeps its model + mode, approve a Plan-to-Work transition, Stop a streamed reply, and restart/restore history. Check appearance in a narrow dock and light/dark editor themes. These fixtures make no live inference requests.
 
+For message timestamps, `session_store_test.gd` covers round-tripping the recorded offset and omitting missing or malformed times. `chat_window_test.gd` covers tool prefaces, interrupted replies, legacy UTC and date changes across offsets; `task_resume_editor_test.gd` compares live Send/Stop with the same conversation reopened from disk. `editor_ui_scale_test.gd` checks right alignment, stable layout, hidden defaults, keyboard focus, accessible names and hover across selectable text, code and the footer. In the graphical editor, hover over a message and then its time to check the full date, time and zone.
+
 Run explicit Plan-to-Work decision-card, duplicate-decision, resolved-state, and narrow-layout checks:
 
 ```bash

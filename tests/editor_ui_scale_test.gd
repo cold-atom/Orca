@@ -143,25 +143,39 @@ func _run() -> void:
 	view.settings_view.hide()
 	view.main_content.show()
 	var model_name := "namespace/" + "long-full-model-id-".repeat(24)
+	var message_time := Time.get_unix_time_from_datetime_string("2026-12-26T15:29:41")
 	for source in ["A short response.", "```gdscript\nprint(1)\n```"]:
-		view._add_final_assistant_message("Orca", source, Color.LIGHT_GREEN, {"model": model_name, "mode": 0})
+		view._render_session_event({
+			"type": "message", "kind": "assistant", "sender": "Orca", "text": source,
+			"attribution": {"model": model_name, "mode": 0}, "timestamp": message_time, "utc_offset_minutes": 480,
+		})
 		var panel: Control = view.chat_feed.get_child(view.chat_feed.get_child_count() - 1)
+		var heading := panel.find_child("MessageHeader", true, false) as HBoxContainer
+		var speaker := heading.get_node("Speaker") as Label
+		var clock := heading.get_node_or_null("Timestamp") as Label
 		var models := panel.find_children("*", "Label", true, false).filter(func(label): return label.has_meta("orca_response_model"))
 		var modes := panel.find_children("*", "Label", true, false).filter(func(label): return label.has_meta("orca_response_mode"))
 		_expect(models.size() == 1 and modes.size() == 1, "both plain/code editor responses must have one model/mode footer")
-		if models.is_empty() or modes.is_empty():
+		_expect(clock != null and clock.text == "23:29" and clock.tooltip_text == "2026-12-26 23:29:41 UTC+08:00", "both response types use the recorded local time and exact hover detail")
+		if models.is_empty() or modes.is_empty() or clock == null:
 			continue
 		var model: Label = models[0]
 		var response_mode: Label = modes[0]
+		var font_sizes := {}
+		for label in [model, response_mode, speaker, clock]:
+			font_sizes[label] = label.get_theme_font_size("font_size")
 		for font_multiplier in [1.0, 1.5, 2.0]:
-			for label in [model, response_mode]:
-				label.add_theme_font_size_override("font_size", roundi(view._meta_font_size * font_multiplier))
+			for label in font_sizes:
+				label.add_theme_font_size_override("font_size", roundi(font_sizes[label] * font_multiplier))
 			for _frame in range(8):
 				await process_frame
 			var card_rect := panel.get_global_rect().grow(0.5)
 			_expect(panel.get_combined_minimum_size().x <= UiMetrics.scaled(280) and card_rect.encloses(model.get_global_rect()) and card_rect.encloses(response_mode.get_global_rect()), "model/mode footer must stay inside a narrow real-editor card at %.1fx fonts" % font_multiplier)
 			_expect(model.get_global_rect().end.x <= response_mode.get_global_rect().position.x and response_mode.text == "Plan", "long model names must not overlap or displace the response mode")
 			_expect(model.tooltip_text == model_name and model.max_lines_visible == 2, "editor footer must preserve full model identity while bounding wrapped height")
+			_expect(heading.get_global_rect().grow(0.5).encloses(clock.get_global_rect()) and not speaker.get_global_rect().intersects(clock.get_global_rect()), "timestamp stays on the speaker row without overlap at %.1fx fonts" % font_multiplier)
+			_expect(is_equal_approx(clock.get_global_rect().end.x, heading.get_global_rect().end.x), "timestamp aligns with the message text's right inset")
+	await _test_timestamp_reveal(view, message_time)
 	await _test_request_budget_history(view)
 	view.queue_free()
 	await process_frame
@@ -174,6 +188,58 @@ func _run() -> void:
 	for failure in _failures:
 		printerr("editor_ui_scale_test: ", failure)
 	quit(1)
+
+
+func _test_timestamp_reveal(view, message_time: int) -> void:
+	view._clear_chat_feed()
+	view.task_list_panel.set_tasks([])
+	var sent := {"kind": "user", "timestamp": message_time, "utc_offset_minutes": 480}
+	var received := {"kind": "assistant", "timestamp": message_time, "utc_offset_minutes": 480}
+	var prompt: RichTextLabel = view._add_message("User", "Show me an example.", Color.LIGHT_SKY_BLUE, "user", sent)
+	var user_clock: Label = view._response_panel(prompt).find_child("Timestamp", true, false)
+	view._add_final_assistant_message("Orca", "```gdscript\nprint(1)\n```", Color.LIGHT_GREEN, {"model": "example", "mode": 1}, received)
+	var reply: Control = view.chat_feed.get_child(-1)
+	var reply_clock := reply.find_child("Timestamp", true, false) as Label
+	var code := reply.find_children("*", "CodeEdit", true, false)[0] as CodeEdit
+	var model := reply.find_children("*", "Label", true, false).filter(func(label): return label.has_meta("orca_response_model"))[0] as Label
+	await _hover_control(view.header)
+	for clock in [user_clock, reply_clock]:
+		_expect(clock.self_modulate.a == 0, "timestamps start transparent on both message types")
+		_expect(clock.accessibility_name == "2026-12-26 23:29:41 UTC+08:00" and clock.accessibility_name == clock.tooltip_text, "full timestamp details remain accessible while transparent")
+
+	var prompt_bounds := prompt.get_global_rect()
+	var reply_bounds := reply.get_global_rect()
+	await _hover_control(prompt)
+	_expect(user_clock.self_modulate.a == 1 and reply_clock.self_modulate.a == 0, "hovering selectable text reveals only its own time")
+	_expect(prompt.get_global_rect() == prompt_bounds, "revealing the send time keeps the prompt in place")
+	await _hover_control(code)
+	_expect(user_clock.self_modulate.a == 0 and reply_clock.self_modulate.a == 1, "moving onto a nested code editor switches the revealed message")
+	_expect(reply.get_global_rect() == reply_bounds, "revealing the reply time keeps the card in place")
+	await _hover_control(model)
+	_expect(reply_clock.self_modulate.a == 1, "the model footer belongs to the same hover target")
+	await _hover_control(reply_clock)
+	_expect(root.gui_get_hovered_control() == reply_clock and reply_clock.self_modulate.a == 1, "the timestamp itself remains a native tooltip target")
+
+	prompt.grab_focus()
+	_press_tab()
+	await _hover_control(view.header)
+	_expect(code.has_focus() and reply_clock.self_modulate.a == 1, "tabbing into the reply keeps the time visible after mouse exit")
+	prompt.grab_focus()
+	await create_timer(0.2).timeout
+	_expect(user_clock.self_modulate.a == 1 and reply_clock.self_modulate.a == 0, "keyboard focus alone reveals the corresponding time")
+	prompt.release_focus()
+	await create_timer(0.2).timeout
+	_expect(user_clock.self_modulate.a == 0 and reply_clock.self_modulate.a == 0, "leaving both cards hides both times")
+
+
+func _hover_control(control: Control) -> void:
+	var motion := InputEventMouseMotion.new()
+	motion.position = control.get_global_rect().get_center()
+	motion.global_position = motion.position
+	root.warp_mouse(motion.position)
+	await process_frame
+	root.push_input(motion, true)
+	await create_timer(0.2).timeout
 
 
 func _test_code_navigation_layout() -> void:

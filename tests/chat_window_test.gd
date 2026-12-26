@@ -277,7 +277,9 @@ func _test_final_rendering(view) -> void:
 	var combined_bbcode := ""
 	for label in rich_labels:
 		combined_bbcode += label.text
-	_expect(combined_bbcode.contains("[lb]color=red[rb]"), "model and sender BBCode should be escaped")
+	var speaker := panel.find_child("Speaker", true, false) as Label
+	_expect(speaker != null and speaker.text == "Orca[color=red]:", "the speaker should remain literal plain text")
+	_expect(combined_bbcode.contains("[lb]color=red[rb]"), "response BBCode should be escaped")
 
 	var long_code := PackedStringArray()
 	for index in range(40):
@@ -302,13 +304,16 @@ func _test_stream_finalization(view) -> void:
 	_expect(view._stream_label == null, "stream headers alone should not create an assistant card")
 	view._on_message_stream_delta("Before\n``")
 	var stream_label = view._stream_label
-	var panel: Node = stream_label.get_parent()
+	var panel: Node = view._response_panel(stream_label)
+	var heading := panel.find_child("MessageHeader", true, false)
 	view._on_message_stream_delta("`gdscript\npri")
 	view._on_message_stream_delta("nt(\"✓\")\n```")
 	_expect(view._stream_label == stream_label, "streaming should keep one label instance")
 	_expect(_collect_nodes(panel, "orca_code_editor").is_empty(), "partial streaming should not create code controls")
+	_expect(not heading.has_node("Timestamp"), "a streaming reply should have no final timestamp yet")
 	view._finish_stream_before_activity()
 	_expect(panel.get_parent() == view.chat_feed, "finalization should preserve the outer message card")
+	_expect(panel.find_child("MessageHeader", true, false) == heading and heading.has_node("Timestamp"), "code finalization should stamp the existing message heading")
 	var editors := _collect_nodes(panel, "orca_code_editor")
 	_expect(editors.size() == 1 and editors[0].text == "print(\"✓\")", "tool-preface finalization should materialize completed code")
 	var events: Array = view._session.get("events", [])
@@ -377,13 +382,33 @@ func _test_response_footer(view) -> void:
 	_expect(view._response_attribution == {"model": "model-D", "mode": 0}, "stale terminal metadata must not overwrite a newer turn")
 	view._on_turn_message_stream_started(94)
 	view._on_turn_request_cancelled(94, AgentController.CancellationRecovery.NOT_NEEDED)
+	var live_stamps: Array[Node] = view.chat_feed.find_children("Timestamp", "Label", true, false)
+	var stamp_details := live_stamps.map(func(stamp: Label): return stamp.tooltip_text)
+	_expect(live_stamps.size() == 4, "stamp the preface, final answer, failed partial, and stopped partial, without stamping local notices")
 	view._clear_chat_feed()
 	await process_frame
-	for event in events.slice(0, 2):
+	for event in events:
 		view._render_session_event(event)
 	var restored_models := _collect_nodes(view.chat_feed, "orca_response_model", Label)
 	var restored_modes := _collect_nodes(view.chat_feed, "orca_response_mode", Label)
-	_expect(restored_models.size() == 2 and restored_models[0].text == "model-A" and restored_modes[0].text == "Plan" and restored_modes[1].text == "Work", "History restoration must render per-answer model/mode instead of current selection")
+	_expect(restored_models.size() == 4 and restored_models[0].text == "model-A" and restored_modes[0].text == "Plan" and restored_modes[1].text == "Work", "History restoration must render per-answer model/mode instead of current selection")
+	var restored_stamps: Array[Node] = view.chat_feed.find_children("Timestamp", "Label", true, false)
+	_expect(restored_stamps.map(func(stamp: Label): return stamp.tooltip_text) == stamp_details, "restoration must reuse the exact times displayed on live replies and partials")
+	var sent_at := Time.get_unix_time_from_datetime_string("2026-12-26T00:15:41")
+	var old_message := {"type": "message", "kind": "user", "sender": "User", "text": "Old prompt", "timestamp": sent_at}
+	view._render_session_event(old_message)
+	var legacy_panel: Node = view.chat_feed.get_child(view.chat_feed.get_child_count() - 1)
+	var legacy_clock := legacy_panel.find_child("Timestamp", true, false) as Label
+	_expect(legacy_clock != null and legacy_clock.text == "00:15 UTC" and legacy_clock.tooltip_text == "2026-12-26 00:15:41 UTC", "older times display their known UTC value")
+	old_message["utc_offset_minutes"] = -210
+	view._render_session_event(old_message)
+	var dated_panel: Node = view.chat_feed.get_child(view.chat_feed.get_child_count() - 1)
+	var dated_clock := dated_panel.find_child("Timestamp", true, false) as Label
+	_expect(dated_clock != null and dated_clock.text == "20:45" and dated_clock.tooltip_text == "2026-12-25 20:45:41 UTC-03:30", "the original offset applies across midnight, including non-hour zones")
+	old_message.erase("timestamp")
+	view._render_session_event(old_message)
+	var undated_panel: Node = view.chat_feed.get_child(view.chat_feed.get_child_count() - 1)
+	_expect(undated_panel.find_child("Timestamp", true, false) == null, "a message without a recorded time has no timestamp")
 	view._clear_chat_feed()
 	await process_frame
 

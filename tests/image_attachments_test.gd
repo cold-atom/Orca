@@ -8,6 +8,7 @@ const Metadata = preload("res://addons/orca/scripts/model_metadata.gd")
 const ProviderBase = preload("res://addons/orca/scripts/providers/provider_base.gd")
 const LocalProvider = preload("res://addons/orca/scripts/providers/local_openai_provider.gd")
 const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
+const ImageAttachmentTray = preload("res://addons/orca/scripts/image_attachment_tray.gd")
 const APIClient = preload("res://addons/orca/scripts/api_client.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 var _failures: Array[String] = []
@@ -141,7 +142,8 @@ func _run() -> void:
 	_expect(view._draft_images.size() == 1, "busy transitions must not discard follow-up attachments")
 	var label = view._add_message("User", "Screenshot", Color.WHITE, "user")
 	view._add_message_images(label, [record])
-	_expect(label.get_parent().get_child_count() == 2, "sent message should contain thumbnail tray")
+	var content: Node = view._response_panel(label).get_child(0)
+	_expect(content.get_child_count() == 2 and content.get_child(1) is ImageAttachmentTray, "the sent message should retain its thumbnail tray below the text")
 	view._remove_draft_image(0)
 	_expect(not view._attachment_tray.visible, "removing last image must hide the overlay")
 	view._submitted_image_draft = {"text": "Retry screenshot", "images": [record]}

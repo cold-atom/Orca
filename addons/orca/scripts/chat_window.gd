@@ -70,6 +70,44 @@ const GROUPABLE_TOOL_NAMES := {
 	"observe_game_run": true
 }
 
+
+class MessageTimestamp extends Label:
+	const FADE_SECONDS := 0.12
+	var _revealed := false
+	var _fade: Tween
+
+	func watch_card(card: PanelContainer) -> void:
+		# Text, code and buttons can stop mouse events before they reach the card.
+		# Recheck after both exit and enter so moving between children never flickers.
+		var refresh := _refresh.bind(card)
+		var controls := card.find_children("*", "Control", true, false)
+		controls.append(card)
+		for control: Control in controls:
+			if control == card or control.mouse_filter == MOUSE_FILTER_STOP:
+				control.mouse_entered.connect(refresh, CONNECT_DEFERRED)
+				control.mouse_exited.connect(refresh, CONNECT_DEFERRED)
+			if control.focus_mode != FOCUS_NONE:
+				control.focus_entered.connect(refresh, CONNECT_DEFERRED)
+				control.focus_exited.connect(refresh, CONNECT_DEFERRED)
+		_refresh(card)
+
+	func _refresh(card: PanelContainer) -> void:
+		if not is_inside_tree():
+			return
+		var hovered := get_viewport().gui_get_hovered_control()
+		var focused := get_viewport().gui_get_focus_owner()
+		var over_card := hovered == card or (hovered != null and card.is_ancestor_of(hovered))
+		var keyboard_focus := focused != null and focused.has_focus(true) and card.is_ancestor_of(focused)
+		var reveal := over_card or keyboard_focus
+		if reveal == _revealed:
+			return
+		_revealed = reveal
+		if _fade != null:
+			_fade.kill()
+		_fade = create_tween()
+		_fade.tween_property(self, "self_modulate:a", 1.0 if reveal else 0.0, FADE_SECONDS)
+
+
 @onready var chat_scroll: ScrollContainer = $MarginContainer/VBoxContainer/ChatScroll
 @onready var main_content: Control = $MarginContainer
 @onready var main_margin: MarginContainer = $MarginContainer
@@ -156,6 +194,7 @@ var _mode_items: Array[Button] = []
 var _mode_panels: Array[PanelContainer] = []
 var _body_font_size := 13
 var _meta_font_size := 11
+var _message_content_style := StyleBoxEmpty.new()
 var _composer_style: StyleBoxFlat
 var _composer_focus_style: StyleBoxFlat
 var _new_session_dialog: ConfirmationDialog
@@ -1041,14 +1080,8 @@ func _show_image_preview(record: Dictionary) -> void:
 func _add_message_images(label: RichTextLabel, images: Array) -> void:
 	if images.is_empty():
 		return
-	var panel := label.get_parent()
-	panel.remove_child(label)
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.add_child(content)
-	content.add_child(label)
 	var tray := ImageAttachmentTray.new()
-	content.add_child(tray)
+	_response_panel(label).get_child(0).add_child(tray)
 	tray.configure(images, false)
 	tray.preview_requested.connect(_show_image_preview)
 
@@ -1056,16 +1089,8 @@ func _add_message_images(label: RichTextLabel, images: Array) -> void:
 func _add_message_script_references(label: RichTextLabel, references: Array) -> void:
 	if references.is_empty():
 		return
-	var parent := label.get_parent()
-	if parent is PanelContainer:
-		parent.remove_child(label)
-		var content := VBoxContainer.new()
-		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		parent.add_child(content)
-		content.add_child(label)
-		parent = content
 	var tray := ScriptReferenceTray.new()
-	parent.add_child(tray)
+	_response_panel(label).get_child(0).add_child(tray)
 	tray.configure(references, false)
 	tray.open_requested.connect(_open_script_reference)
 
@@ -1205,7 +1230,8 @@ func _on_send_button_pressed() -> void:
 	prompt_input.placeholder_text = "Describe what you want to build or fix..."
 	_has_session_content = true
 	_sync_metrics_visibility()
-	var user_label := _add_message("User", text, Color.LIGHT_SKY_BLUE, "user")
+	var event := _message_event("User", text, "user", "complete")
+	var user_label := _add_message("User", text, Color.LIGHT_SKY_BLUE, "user", event)
 	_add_message_images(user_label, images)
 	_add_message_script_references(user_label, references)
 	var user_panel := _response_panel(user_label)
@@ -1220,7 +1246,6 @@ func _on_send_button_pressed() -> void:
 	_session["resumable"] = not _session_resume_tainted
 	_turn_had_tools = false
 	_turn_had_mode_request = false
-	var event := _message_event("User", text, "user", "complete")
 	if not images.is_empty():
 		event["images"] = images
 	if not references.is_empty():
@@ -1856,22 +1881,23 @@ func _on_help_requested(topic: String) -> void:
 func _on_agent_message_received(_role: String, content: String, attribution: Dictionary = {}) -> void:
 	var response_attribution := ResponseAttribution.sanitize(attribution)
 	var color := _assistant_color_for_mode(response_attribution["mode"]) if not response_attribution.is_empty() else _assistant_color()
+	var event := _message_event("Orca", content, "assistant", "complete", response_attribution) if not content.strip_edges().is_empty() else {}
 	_submitted_image_draft.clear()
 	_close_active_tool_group()
 	_set_request_active(false)
 	_remove_transient_card()
 	if _stream_label != null and is_instance_valid(_stream_label):
-		if content.strip_edges().is_empty():
-			_stream_label.get_parent().queue_free()
+		if event.is_empty():
+			_response_panel(_stream_label).queue_free()
 		else:
 			_stream_content = content
-			_finalize_assistant_message(_stream_label, "Orca", content, color, response_attribution)
+			_finalize_assistant_message(_stream_label, "Orca", content, color, response_attribution, event)
 		_stream_label = null
 		_stream_content = ""
-	elif not content.is_empty():
-		_add_final_assistant_message("Orca", content, color, response_attribution)
-	if not content.is_empty():
-		_append_session_event(_message_event("Orca", content, "assistant", "complete", response_attribution))
+	elif not event.is_empty():
+		_add_final_assistant_message("Orca", content, color, response_attribution, event)
+	if not event.is_empty():
+		_append_session_event(event)
 	_session["clean"] = true
 	_session["resumable"] = not _session_resume_tainted
 	prompt_input.placeholder_text = "Describe what you want to build or fix..."
@@ -1892,18 +1918,19 @@ func _on_agent_error_occurred(message: String) -> void:
 	_set_request_active(false)
 	_remove_transient_card()
 	var recovered: bool = (_turn_had_tools or _turn_had_mode_request) and agent_controller != null and agent_controller.has_method("last_failure_was_checkpointed") and bool(agent_controller.last_failure_was_checkpointed())
-	var partial_content := _stream_content
+	var partial := _message_event("Orca (incomplete)", _stream_content, "assistant", "incomplete", _response_attribution) if not _stream_content.strip_edges().is_empty() else {}
 	if _stream_label != null and is_instance_valid(_stream_label):
-		if _stream_content.is_empty():
-			_stream_label.get_parent().queue_free()
+		if partial.is_empty():
+			_response_panel(_stream_label).queue_free()
 		else:
-			_update_message_label(_stream_label, "Orca (incomplete)", _stream_content, Color(0.78, 0.64, 0.36))
+			_set_message_speaker(_stream_label.get_parent(), "Orca (incomplete)", Color(0.78, 0.64, 0.36))
+			_set_message_timestamp(_stream_label.get_parent(), partial)
 			_set_response_footer(_response_panel(_stream_label), _response_attribution)
 	_stream_label = null
 	_stream_content = ""
 	_add_message("Recovery Ready" if recovered else "System Error", message, Color(0.78, 0.64, 0.36) if recovered else Color.INDIAN_RED, "status" if recovered else "error")
-	if not partial_content.is_empty():
-		_append_session_event(_message_event("Orca (incomplete)", partial_content, "assistant", "incomplete", _response_attribution))
+	if not partial.is_empty():
+		_append_session_event(partial)
 	_append_session_event(_message_event("Recovery Ready" if recovered else "System Error", message, "status" if recovered else "error", "complete"))
 	_session["clean"] = true
 	if _turn_had_tools or _turn_had_mode_request:
@@ -1936,19 +1963,20 @@ func _on_message_stream_delta(content: String) -> void:
 		_remove_transient_card()
 		_stream_label = _add_message("Orca", "", _assistant_color(), "assistant")
 	_stream_content += content
-	_update_message_label(_stream_label, "Orca", _stream_content, _assistant_color())
+	_set_message_body(_stream_label, _stream_content)
 	_scroll_to_bottom()
 
 
 func _finish_stream_before_activity() -> void:
 	if _stream_label == null or not is_instance_valid(_stream_label):
 		return
-	if _stream_content.is_empty():
-		_stream_label.get_parent().queue_free()
+	if _stream_content.strip_edges().is_empty():
+		_response_panel(_stream_label).queue_free()
 	else:
 		var color := _assistant_color_for_mode(_response_attribution["mode"]) if not _response_attribution.is_empty() else _assistant_color()
-		_finalize_assistant_message(_stream_label, "Orca", _stream_content, color, _response_attribution)
-		_append_session_event(_message_event("Orca", _stream_content, "assistant", "tool_preface", _response_attribution))
+		var event := _message_event("Orca", _stream_content, "assistant", "tool_preface", _response_attribution)
+		_finalize_assistant_message(_stream_label, "Orca", _stream_content, color, _response_attribution, event)
+		_append_session_event(event)
 	_stream_label = null
 	_stream_content = ""
 
@@ -1956,13 +1984,18 @@ func _finish_stream_before_activity() -> void:
 func _on_agent_request_cancelled(recovery: AgentController.CancellationRecovery) -> void:
 	_set_request_active(false)
 	_remove_transient_card()
-	var partial_content := _stream_content
-	if _stream_label != null and is_instance_valid(_stream_label) and not partial_content.is_empty():
-		_set_response_footer(_response_panel(_stream_label), _response_attribution)
+	var partial := _message_event("Orca", _stream_content, "assistant", "cancelled", _response_attribution) if not _stream_content.strip_edges().is_empty() else {}
+	if is_instance_valid(_stream_label):
+		var panel := _response_panel(_stream_label)
+		if partial.is_empty():
+			panel.queue_free()
+		else:
+			_set_message_timestamp(_stream_label.get_parent(), partial)
+			_set_response_footer(panel, _response_attribution)
 	_stream_label = null
 	_stream_content = ""
-	if not partial_content.is_empty():
-		_append_session_event(_message_event("Orca", partial_content, "assistant", "cancelled", _response_attribution))
+	if not partial.is_empty():
+		_append_session_event(partial)
 	var recovered := recovery == AgentController.CancellationRecovery.CHECKPOINTED
 	var sender := "Recovery Ready" if recovered else "Orca"
 	_add_message(sender, "Response stopped.", Color(0.5, 0.53, 0.58), "status")
@@ -2784,13 +2817,15 @@ func _append_session_event(event: Dictionary) -> void:
 func _message_event(sender: String, text: String, kind: String, completion: String, attribution: Dictionary = {}) -> Dictionary:
 	var event := {
 		"type": "message",
-		"timestamp": Time.get_unix_time_from_system(),
+		"timestamp": int(Time.get_unix_time_from_system()),
 		"sender": sender,
 		"text": text,
 		"kind": kind,
 		"mode": agent_controller.get_mode(),
 		"completion": completion
 	}
+	if kind in ["user", "assistant"]:
+		event["utc_offset_minutes"] = Time.get_time_zone_from_system().get("bias")
 	if kind == "assistant":
 		var response_attribution := ResponseAttribution.sanitize(attribution)
 		if not response_attribution.is_empty():
@@ -3049,9 +3084,9 @@ func _render_session_event(event: Dictionary) -> void:
 			if not attribution.is_empty():
 				color = _assistant_color_for_mode(attribution["mode"])
 			if kind == "assistant" and completion in ["complete", "tool_preface"]:
-				_add_final_assistant_message(sender, text, color, attribution)
+				_add_final_assistant_message(sender, text, color, attribution, event)
 			else:
-				var label := _add_message(sender, text, color, kind)
+				var label := _add_message(sender, text, color, kind, event)
 				if kind == "assistant":
 					_set_response_footer(_response_panel(label), attribution)
 				if kind == "user":
@@ -3287,7 +3322,7 @@ func _assistant_color_for_mode(mode: int) -> Color:
 	return Color.LIGHT_GREEN
 
 
-func _add_message(sender: String, message: String, color: Color, kind: String) -> RichTextLabel:
+func _add_message(sender: String, message: String, color: Color, kind: String, event: Dictionary = {}) -> RichTextLabel:
 	_close_active_tool_group()
 	if empty_state != null:
 		empty_state.hide()
@@ -3301,29 +3336,93 @@ func _add_message(sender: String, message: String, color: Color, kind: String) -
 	panel.add_theme_stylebox_override("panel", style)
 	chat_feed.add_child(panel)
 
-	var label := RichTextLabel.new()
-	label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	label.set_meta("orca_message_text", true)
-	label.set_meta("orca_owned_message", kind not in ["user", "assistant"])
-	label.bbcode_enabled = true
-	label.fit_content = false
-	label.selection_enabled = true
-	label.scroll_active = false
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(0, 1)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	label.add_theme_font_size_override("normal_font_size", _body_font_size)
-	label.add_theme_constant_override("line_separation", UiMetrics.scaled_int(4))
-	panel.add_child(label)
-	label.resized.connect(_queue_message_label_fit.bind(label))
-	_update_message_label(label, sender, message, color)
+	var label := _create_message_text_label()
+	if kind in ["user", "assistant"]:
+		var content := VBoxContainer.new()
+		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		content.add_theme_constant_override("separation", UiMetrics.scaled_int(4))
+		panel.add_child(content)
+		# Move the text label's panel style to the common header/body surface so
+		# the time shares the message inset without adding another padded row.
+		var surface := PanelContainer.new()
+		surface.add_theme_stylebox_override("panel", get_theme_stylebox("normal", "RichTextLabel"))
+		content.add_child(surface)
+		var message_content := VBoxContainer.new()
+		message_content.add_theme_constant_override("separation", UiMetrics.scaled_int(4))
+		surface.add_child(message_content)
+		_add_message_header(message_content, sender, color)
+		message_content.add_child(label)
+		label.add_theme_stylebox_override("normal", _message_content_style)
+		_set_message_body(label, message)
+		_set_message_timestamp(message_content, event)
+	else:
+		panel.add_child(label)
+		_set_notice_body(label, sender, message, color)
 	_scroll_to_bottom()
 	return label
 
 
-func _update_message_label(label: RichTextLabel, sender: String, message: String, color: Color) -> void:
-	var formatted_message := _parse_markdown_to_bbcode(message)
-	var body = Localization.source(formatted_message) if label.get_meta("orca_owned_message", false) else formatted_message
+func _add_message_header(content: VBoxContainer, sender: String, color: Color) -> void:
+	var heading := HBoxContainer.new()
+	heading.name = "MessageHeader"
+	heading.add_theme_constant_override("separation", UiMetrics.scaled_int(8))
+	content.add_child(heading)
+	var speaker := Label.new()
+	speaker.name = "Speaker"
+	speaker.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	speaker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	speaker.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	speaker.add_theme_stylebox_override("normal", _message_content_style)
+	speaker.add_theme_font_override("font", get_theme_font("bold_font", "RichTextLabel"))
+	speaker.add_theme_font_size_override("font_size", _body_font_size)
+	heading.add_child(speaker)
+	_set_message_speaker(content, sender, color)
+	heading.visible = not sender.is_empty()
+
+
+func _set_message_speaker(content: VBoxContainer, sender: String, color: Color) -> void:
+	var speaker := content.get_node("MessageHeader/Speaker") as Label
+	var caption = Localization.source(sender) if sender in ["User", "Orca (incomplete)"] else sender
+	Localization.bind(speaker, &"text", "%s" if sender.is_empty() else "%s:", [caption])
+	speaker.add_theme_color_override("font_color", color)
+
+
+func _set_message_timestamp(content: VBoxContainer, event: Dictionary) -> void:
+	var recorded := SessionStore.sanitize_message_time(event)
+	if recorded.is_empty():
+		return
+	var has_local_offset := recorded.has("utc_offset_minutes")
+	var offset_minutes := int(recorded.get("utc_offset_minutes", 0))
+	var seconds := int(recorded["timestamp"]) + offset_minutes * 60
+	var date_and_time := Time.get_datetime_string_from_unix_time(seconds, true)
+	var zone := "UTC" + Time.get_offset_string_from_offset_minutes(offset_minutes) if offset_minutes != 0 else "UTC"
+	var clock := MessageTimestamp.new()
+	clock.name = "Timestamp"
+	clock.self_modulate.a = 0.0
+	clock.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	clock.text = date_and_time.get_slice(" ", 1).left(5) + ("" if has_local_offset else " UTC")
+	clock.tooltip_text = "%s %s" % [date_and_time, zone]
+	clock.accessibility_name = clock.tooltip_text
+	clock.focus_mode = Control.FOCUS_ACCESSIBILITY
+	clock.mouse_filter = Control.MOUSE_FILTER_PASS
+	clock.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	clock.add_theme_stylebox_override("normal", _message_content_style)
+	clock.add_theme_font_size_override("font_size", maxi(_meta_font_size - 1, 11))
+	clock.add_theme_color_override("font_color", Color(0.55, 0.59, 0.66))
+	var heading := content.get_node("MessageHeader") as HBoxContainer
+	heading.add_child(clock)
+	heading.show()
+	# The body, attachments and footer finish assembling after the header.
+	clock.watch_card.call_deferred(_response_panel(content))
+
+
+func _set_message_body(label: RichTextLabel, message: String) -> void:
+	label.text = _parse_markdown_to_bbcode(message)
+	_queue_message_label_fit(label)
+
+
+func _set_notice_body(label: RichTextLabel, sender: String, message: String, color: Color) -> void:
+	var body := Localization.source(_parse_markdown_to_bbcode(message))
 	if sender.is_empty():
 		Localization.bind(label, &"text", "[color=#%s]%s[/color]", [color.to_html(false), body])
 	else:
@@ -3331,44 +3430,35 @@ func _update_message_label(label: RichTextLabel, sender: String, message: String
 	_queue_message_label_fit(label)
 
 
-func _add_final_assistant_message(sender: String, message: String, color: Color, attribution: Dictionary = {}) -> void:
+func _add_final_assistant_message(sender: String, message: String, color: Color, attribution: Dictionary = {}, event: Dictionary = {}) -> void:
 	var response_attribution := ResponseAttribution.sanitize(attribution)
 	if not response_attribution.is_empty():
 		color = _assistant_color_for_mode(response_attribution["mode"])
 	var label := _add_message(sender, message, color, "assistant")
-	_finalize_assistant_message(label, sender, message, color, response_attribution)
+	_finalize_assistant_message(label, sender, message, color, response_attribution, event)
 
 
-func _finalize_assistant_message(label: RichTextLabel, sender: String, message: String, color: Color, attribution: Dictionary = {}) -> void:
+func _finalize_assistant_message(label: RichTextLabel, sender: String, message: String, color: Color, attribution: Dictionary, event: Dictionary) -> void:
 	if not is_instance_valid(label):
 		return
+	var content := label.get_parent() as VBoxContainer
+	var panel := _response_panel(label)
+	_set_message_speaker(content, sender, color)
+	_set_message_timestamp(content, event)
 	var blocks := _split_final_message_blocks(message)
 	if not blocks.any(func(block: Dictionary): return block.get("type") != "text"):
-		_update_message_label(label, sender, message, color)
-		_set_response_footer(_response_panel(label), attribution)
+		_set_message_body(label, message)
+		_set_response_footer(panel, attribution)
 		return
-	var panel := _response_panel(label)
-	if panel == null:
-		return
-	label.get_parent().remove_child(label)
+	content.remove_child(label)
 	label.queue_free()
-	for previous_child in panel.get_children():
-		panel.remove_child(previous_child)
-		previous_child.queue_free()
-	var content := VBoxContainer.new()
-	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	content.add_theme_constant_override("separation", UiMetrics.scaled_int(8))
-	panel.add_child(content)
-	if not sender.is_empty():
-		var heading := _create_message_text_label()
-		heading.text = "[b][color=#%s]%s:[/color][/b]" % [color.to_html(false), _escape_bbcode(sender)]
-		content.add_child(heading)
-		_queue_message_label_fit(heading)
 	for block in blocks:
 		if block.get("type") == "code":
 			_add_code_block(content, str(block.get("language", "")), str(block.get("text", "")))
 		elif block.get("type") == "table":
 			var table := _create_message_text_label()
+			table.add_theme_stylebox_override("normal", _message_content_style)
 			table.set_meta("orca_markdown_table", block)
 			table.add_theme_constant_override("table_h_separation", UiMetrics.scaled_int(12))
 			table.add_theme_constant_override("table_v_separation", UiMetrics.scaled_int(6))
@@ -3376,6 +3466,7 @@ func _finalize_assistant_message(label: RichTextLabel, sender: String, message: 
 			_queue_message_label_fit(table)
 		elif not str(block.get("text", "")).is_empty():
 			var prose := _create_message_text_label()
+			prose.add_theme_stylebox_override("normal", _message_content_style)
 			prose.text = _parse_markdown_to_bbcode(str(block.get("text", "")))
 			content.add_child(prose)
 			_queue_message_label_fit(prose)
@@ -3383,37 +3474,24 @@ func _finalize_assistant_message(label: RichTextLabel, sender: String, message: 
 	_scroll_to_bottom()
 
 
-func _response_panel(label: RichTextLabel) -> PanelContainer:
-	var parent: Node = label.get_parent()
-	for _depth in range(3):
-		if parent is PanelContainer:
-			return parent
-		if parent == null:
-			break
-		parent = parent.get_parent()
-	return null
+func _response_panel(control: Control) -> PanelContainer:
+	var ancestor: Node = control.get_parent()
+	while ancestor != null and ancestor.get_parent() != chat_feed:
+		ancestor = ancestor.get_parent()
+	return ancestor as PanelContainer
 
 
 func _set_response_footer(panel: PanelContainer, raw_attribution: Dictionary) -> void:
 	if panel == null:
 		return
 	var attribution := ResponseAttribution.sanitize(raw_attribution)
-	var content := panel.get_child(0) as VBoxContainer if panel.get_child_count() == 1 else null
-	if content != null:
-		for child in content.get_children():
-			if child.has_meta("orca_response_footer"):
-				content.remove_child(child)
-				child.queue_free()
+	var content := panel.get_child(0) as VBoxContainer
+	for child in content.get_children():
+		if child.has_meta("orca_response_footer"):
+			content.remove_child(child)
+			child.queue_free()
 	if attribution.is_empty():
 		return
-	if content == null:
-		content = VBoxContainer.new()
-		content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		content.add_theme_constant_override("separation", 0)
-		for child in panel.get_children():
-			panel.remove_child(child)
-			content.add_child(child)
-		panel.add_child(content)
 	var footer := MarginContainer.new()
 	footer.set_meta("orca_response_footer", true)
 	footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL

@@ -18,8 +18,9 @@ func _run() -> void:
 	session["title"] = "Test session"
 	session["last_prompt"] = "Build a test"
 	session["api_key"] = "must-not-persist"
+	var sent_at := Time.get_unix_time_from_datetime_string("2026-12-26T15:29:41") + 0.25
 	session["events"] = [
-		{"type": "message", "sender": "User", "text": "Build a test", "kind": "user", "mode": 1, "completion": "complete"},
+		{"type": "message", "sender": "User", "text": "Build a test", "kind": "user", "mode": 1, "completion": "complete", "timestamp": sent_at, "utc_offset_minutes": 345},
 		{"type": "tool", "id": "call_1", "name": "apply_patch", "arguments": {"filepath": "res://main.gd", "scene_path": "res://main.tscn", "setting_path": "application/run/main_scene", "include_properties": true, "max_nodes": 20, "query": "Player", "setting_value": "must-not-persist", "edits": [{"replacement": "secret source"}]}, "outcome": "completed", "summary": "Completed successfully.", "duration_ms": 3, "open_path": "res://main.gd", "open_line": 7, "open_column": 4, "raw_data": "must-not-persist"},
 		{"type": "change", "id": "call_1", "filepath": "res://main.gd", "status": "apply_recovery_required", "resolution_message": "Recovery required: Recovery copy: res://main.gd.orca_backup_123", "additions": 2, "deletions": 1, "old_hash": "old", "new_hash": "new", "old_content": "must-not-persist"},
 		{"type": "change", "id": "input_1", "filepath": "res://project.godot", "kind": "input_map", "summary": "Input Map: jump", "status": "applied", "old_hash": "old-input", "new_hash": "new-input", "review": [{"action": "jump", "secret": "must-not-persist"}], "old_content": "must-not-persist"},
@@ -32,15 +33,15 @@ func _run() -> void:
 		{"type": "tool", "id": "deps_1", "name": "discover_dependencies", "arguments": {"filepath": "res://main.tscn", "direction": "reverse", "max_depth": 99, "max_results": 999, "graph": "must-not-persist", "hash": "must-not-persist"}, "outcome": "completed", "summary": "Completed successfully.", "duration_ms": 2, "help_topic": "https://example.invalid"},
 		{"type": "tool", "id": "mode_1", "name": "request_work_mode", "arguments": {"reason": "must-not-persist"}, "outcome": "completed", "summary": "Stayed in Plan mode", "duration_ms": 2},
 		{"type": "tool", "id": "live_1", "name": "inspect_editor_scene", "arguments": {"scope": "subtree", "node_path": "Menu/Panel", "scene_path": "res://menu.tscn", "max_nodes": 999, "max_depth": 99, "max_properties_per_node": 99, "include_properties": false, "properties": "must-not-persist", "base_hash": "must-not-persist"}, "outcome": "completed", "summary": "Historical live-editor inspection. Inspect again for current state.", "nodes": "must-not-persist", "duration_ms": 2},
-		{"type": "message", "sender": "Orca", "text": "First model answer", "kind": "assistant", "mode": 1, "completion": "complete", "attribution": {"model": "openai/model-A", "mode": 0, "provider": "must-not-persist", "reasoning": "must-not-persist", "api_key": "must-not-persist"}},
-		{"type": "message", "sender": "Orca", "text": "Second model answer", "kind": "assistant", "mode": 1, "completion": "cancelled", "attribution": {"model": "model-B", "mode": 1}},
-		{"type": "message", "sender": "Orca", "text": "Legacy answer", "kind": "assistant", "mode": 1, "completion": "complete"},
+		{"type": "message", "sender": "Orca", "text": "First model answer", "kind": "assistant", "mode": 1, "completion": "complete", "timestamp": sent_at + 5, "utc_offset_minutes": -240, "attribution": {"model": "openai/model-A", "mode": 0, "provider": "must-not-persist", "reasoning": "must-not-persist", "api_key": "must-not-persist"}},
+		{"type": "message", "sender": "Orca", "text": "Second model answer", "kind": "assistant", "mode": 1, "completion": "cancelled", "timestamp": sent_at + 12, "utc_offset_minutes": 0.5, "attribution": {"model": "model-B", "mode": 1}},
+		{"type": "message", "sender": "Orca", "text": "Legacy answer", "kind": "assistant", "mode": 1, "completion": "complete", "timestamp": sent_at},
 		{"type": "message", "sender": "User", "text": "User input", "kind": "user", "mode": 1, "attribution": {"model": "must-not-persist", "mode": 1}},
 		{"type": "tool", "id": "symbols", "name": "find_project_symbols", "arguments": {"query": "health", "kind": "member", "path": "res://scripts", "max_results": 999, "matches": "must-not-persist", "source": "must-not-persist"}, "summary": "Historical saved-code search", "matches": "must-not-persist", "source": "must-not-persist"},
 		{"type": "tool", "id": "references", "name": "find_symbol_references", "arguments": {"symbol": "health", "include_declarations": false, "max_results": 20, "source": "must-not-persist"}, "summary": "Historical reference candidates", "report": "must-not-persist"}
 	]
 	session["continuation"] = [
-		{"role": "user", "content": "Build a test", "reasoning_content": "must-not-persist"},
+		{"role": "user", "content": "Build a test", "reasoning_content": "must-not-persist", "timestamp": sent_at, "utc_offset_minutes": 345},
 		{"role": "assistant", "content": "ORCA RECOVERY CHECKPOINT:\n- apply_patch: applied\nContinue from current project state.", "tool_calls": [{"id": "must-not-persist"}], "_orca_responses": {"binding": "must-not-persist", "items": [{"id": "opaque-private-id", "type": "reasoning", "encrypted_content": "must-not-persist", "content": [{"type": "reasoning_text", "text": "PRIVATE_DEEPSEEK_REASONING"}]}]}}
 	]
 	session["usage"] = {"model": "deepseek-chat", "input_tokens": 100, "output_tokens": 20, "cached_tokens": 10, "context_tokens": 120, "cost_usd": 0.002, "cost_available": true, "cost_complete": true, "usage_complete": true, "completed_requests": 1}
@@ -56,6 +57,15 @@ func _run() -> void:
 	_expect(not loaded.is_empty(), "a saved session should load")
 	_expect(not loaded.has("api_key"), "credentials must not be persisted")
 	_expect(not loaded.get("continuation", [])[0].has("reasoning_content"), "hidden reasoning must not be persisted")
+	_expect(loaded["continuation"][0] == {"role": "user", "content": "Build a test"}, "message times stay out of provider history")
+	_expect(loaded["events"][0].get("timestamp") == sent_at and loaded["events"][0].get("utc_offset_minutes") == 345, "the send time and recorded local offset survive JSON")
+	_expect(loaded["events"][13].get("timestamp") == sent_at + 5 and loaded["events"][13].get("utc_offset_minutes") == -240, "answers retain their own recorded time and offset")
+	_expect(loaded["events"][14].get("timestamp") == sent_at + 12 and not loaded["events"][14].has("utc_offset_minutes"), "invalid offsets fall back to the recorded UTC time")
+	_expect(loaded["events"][15].get("timestamp") == sent_at and not loaded["events"][15].has("utc_offset_minutes"), "legacy numeric timestamps survive without an invented offset")
+	_expect(not loaded["events"][16].has("timestamp"), "missing historical times must stay absent through saving and loading")
+	for invalid in [null, "1798298981", 0, -1, INF, NAN, 1e30]:
+		var invalid_event: Dictionary = store._sanitize_event({"type": "message", "kind": "user", "text": "Still visible", "timestamp": invalid, "utc_offset_minutes": 480})
+		_expect(invalid_event.get("text") == "Still visible" and not invalid_event.has("timestamp") and not invalid_event.has("utc_offset_minutes"), "an invalid time must not alter the saved message")
 	_expect(str(loaded.get("continuation", [])[1].get("content", "")).begins_with("ORCA RECOVERY CHECKPOINT"), "a sanitized plain-assistant recovery checkpoint should survive persistence")
 	_expect(not loaded.get("continuation", [])[1].has("tool_calls"), "recovery continuation must never persist replayable tool calls")
 	_expect(not JSON.stringify(loaded).contains("_orca_responses") and not JSON.stringify(loaded).contains("opaque-private-id"), "Responses reasoning/items and profile binding must never persist")

@@ -2,6 +2,10 @@
 
 All notable changes to Orca are documented in this file.
 
+## Unreleased
+
+- [#25](https://github.com/cold-atom/Orca/issues/25): Hover over a user or Orca message or focus it with the keyboard to see its timestamp. Hover over the time for the full date, time and zone. Saved conversations retain their original message times.
+
 ## 1.13.0
 
 **Asset Workflows & Reviewed Saves** for Godot 4.7.2 and 4.8.

@@ -89,12 +89,22 @@ func _stop_tool_turn(view, client: Component.Client, session_id: String, tasks: 
 	_check(saved.get("clean", false) and saved.get("resumable", false) and saved.get("tasks", []) == tasks, "Stop should persist a resumable session and preserve its checklist")
 	_check(continuation.contains(Controller.RECOVERY_CHECKPOINT_HEADING) and continuation.contains("- read_file: completed"), "history should store the normalized tool outcome")
 	_check(not continuation.contains("stopped_read") and not continuation.contains("Partial follow-up before Stop") and JSON.stringify(saved.get("events", [])).contains("Partial follow-up before Stop"), "cancelled text stays visible without entering model continuation")
+	var message_events: Array = saved.get("events", []).filter(func(event): return event.get("kind") in ["user", "assistant"])
+	var offset = Time.get_time_zone_from_system().get("bias")
+	_check(message_events.size() == 6 and message_events.all(func(event): return event.get("timestamp", 0.0) > 0.0 and event.get("utc_offset_minutes") == offset), "Send, reply completion and Stop all record the local time on the displayed message")
+	var live_stamps: Array[Node] = view.chat_feed.find_children("Timestamp", "Label", true, false)
+	var live_times := live_stamps.map(func(stamp: Label): return [stamp.text, stamp.tooltip_text])
+	_check(live_times.size() == message_events.size(), "the live chat displays one timestamp per saved user message and reply")
 	view.send_button.pressed.emit()
 	var follow_up := JSON.stringify(client.requests.back()["messages"])
 	_check(client.requests.size() == 5 and follow_up.contains("My next question") and follow_up.contains(Controller.RECOVERY_CHECKPOINT_HEADING) and not follow_up.contains("stopped_read"), "Send after Stop should start a fresh request using the checkpoint without replay")
+	_check(not client.requests.back()["messages"].any(func(message): return message.has("timestamp") or message.has("utc_offset_minutes")), "chat timestamps stay out of model requests")
 	client.complete({"role": "assistant", "content": "Follow-up complete."})
 	for frame in 4: await process_frame
 	_check(view._restore_session(saved) and view.prompt_input.editable and view._session["id"] == session_id, "restoring the stopped session should keep the composer available")
+	for frame in 2: await process_frame
+	var restored_stamps: Array[Node] = view.chat_feed.find_children("Timestamp", "Label", true, false)
+	_check(restored_stamps.map(func(stamp: Label): return [stamp.text, stamp.tooltip_text]) == live_times, "History reuses the original times after a follow-up and reload from disk")
 
 
 func _check(condition: bool, message: String) -> void:

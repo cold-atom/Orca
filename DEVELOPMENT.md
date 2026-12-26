@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-21
+Last updated: 2026-12-27
 
 ## Purpose
 
@@ -2076,6 +2076,7 @@ The plugin has public GitHub releases and remains a functional development-stage
 - Toolbar toggle and right-side dock.
 - Responsive structured chat feed rather than one monolithic text label.
 - Completed assistant responses render fenced code as bounded, selectable blocks with language labels, Copy actions, and native GDScript highlighting in the editor.
+- User and Orca message headers reveal a right-aligned 24-hour time on whole-card hover or keyboard focus within the card. The label stays in the layout and fades in and out over 120 ms. Its tooltip and accessible name include the full date, time and zone. User messages show the send time; replies show when the visible message was finalized, including retained text after interruption.
 - Response footers show only the full configured model ID on the left and the generating request's Plan/Work mode on the right. Readable muted metadata typography, existing orange/green accents, and one consistent editor-scaled gap keep the footer inside the response card. Long IDs wrap to at most two lines with the complete identifier in the tooltip. Plain/code answers, tool prefaces, and visible interrupted text share the same attribution; unrecorded legacy answers and local recovery notices remain unlabeled.
 - Editor-scaled typography and custom geometry across the dock, settings, history, activity, task, and review surfaces.
 - Compact line-height-driven composer, animated transparent branded empty state, descriptive Plan/Work selector, and a current-model shortcut into model settings.
@@ -2617,6 +2618,8 @@ Plan runtime checks reject every reviewed mutation independently of schema expos
 `session_store.gd` stores up to 50 versioned sessions under `user://orca/projects/<project-root-sha256>/sessions/`. Each session contains a bounded visible event log, a provider-independent user/assistant continuation history, mode, provider/model labels, aggregate usage, a sanitized task checklist, non-actionable changed-file summaries, and optional strictly validated automatic-script recovery records. Writes use verified temporary files and recoverable backups. The index and each session are separate files so one corrupt transcript does not invalidate all history.
 
 The active session is checkpointed after user submission, tool completion, edit resolution, normalized failure/cancellation, completed assistant response, session switching, and plugin teardown. The most recent active session is restored on startup. New Session saves the current conversation before rebuilding controller and feed state; the transition aborts if persistence fails. Starting a blank session clears the persisted active-session pointer until the first prompt is saved.
+
+Message timestamps are presentation metadata in the visible event log. Live chat and restoration use the same recorded Unix time and, when present, the local UTC offset recorded with it. Existing numeric times without an offset display explicitly in UTC. Missing or invalid values leave the message visible without a time. No migration or provider payload changes are required.
 
 Restoration regenerates the current system prompt and uses only bounded user and visible assistant messages for model continuation. Historical tool and change records are display summaries and are never replayed. After a provider failure, an unsendable no-tools finalization, or Stop during a settled tool turn, complete active-turn tool protocol is validated and collapsed into a bounded local assistant checkpoint with normalized tool receipts, current sanitized tasks, and coarse verification/cleanup evidence. The checkpoint excludes raw file contents, call IDs, arguments, tool results, process output/IDs, request-scoped editor context, API credentials, hidden reasoning, approval payloads, and revert checkpoints. The separate activity log keeps its existing bounded display metadata.
 
@@ -3439,6 +3442,14 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-27 — Chat message timestamps (#25)
+
+- Added send and reply times on message hover or keyboard focus, with full tooltip detail
+  and original times on History restoration. Prior timestamps without an offset
+  remain available in UTC.
+- Verified Send/Stop/History, narrow layout with enlarged fonts, and the native
+  tooltip in the Linux/X11 editor on Godot 4.7.2 and 4.8.
 
 ### 2026-12-21 — Direct image picker and project-image drops (#26)
 

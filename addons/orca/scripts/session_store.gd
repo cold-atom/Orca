@@ -9,6 +9,7 @@ const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_jou
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 
 const SCHEMA_VERSION := 1
+const MAX_MESSAGE_TIMESTAMP := 253402300800.0 # 10000-01-01T00:00:00Z
 const MAX_SESSIONS := 50
 const MAX_SESSION_BYTES := 16 * 1024 * 1024
 const MAX_EVENTS := 300
@@ -291,10 +292,9 @@ func _sanitize_event(raw) -> Dictionary:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return {}
 	var event_type := str(raw.get("type", ""))
-	var event := {
-		"type": event_type,
-		"timestamp": float(raw.get("timestamp", Time.get_unix_time_from_system()))
-	}
+	var event := {"type": event_type}
+	if event_type != "message":
+		event["timestamp"] = float(raw.get("timestamp", Time.get_unix_time_from_system()))
 	match event_type:
 		"startup_check":
 			var id = raw.get("id")
@@ -315,6 +315,7 @@ func _sanitize_event(raw) -> Dictionary:
 			event["sender"] = _bounded_text(str(raw.get("sender", "")), 40)
 			event["text"] = _bounded_text(str(raw.get("text", "")), MAX_MESSAGE_CHARS)
 			event["kind"] = str(raw.get("kind", "assistant")) if str(raw.get("kind", "")) in ["user", "assistant", "error", "status"] else "status"
+			event.merge(sanitize_message_time(raw))
 			event["mode"] = clampi(int(raw.get("mode", 1)), 0, 1)
 			event["completion"] = str(raw.get("completion", "complete"))
 			if event["kind"] == "assistant":
@@ -364,6 +365,22 @@ func _sanitize_event(raw) -> Dictionary:
 				event["checkpoint_id"] = raw["checkpoint_id"]
 			return event
 	return {}
+
+
+static func sanitize_message_time(message: Dictionary) -> Dictionary:
+	var raw_time = message.get("timestamp")
+	if typeof(raw_time) not in [TYPE_INT, TYPE_FLOAT]:
+		return {}
+	var seconds := float(raw_time)
+	if not is_finite(seconds) or seconds <= 0.0 or seconds >= MAX_MESSAGE_TIMESTAMP:
+		return {}
+	var recorded := {"timestamp": seconds}
+	var raw_offset = message.get("utc_offset_minutes")
+	if message.get("kind") in ["user", "assistant"] and typeof(raw_offset) in [TYPE_INT, TYPE_FLOAT]:
+		var minutes := float(raw_offset)
+		if absf(minutes) <= 24 * 60 and minutes == floorf(minutes):
+			recorded["utc_offset_minutes"] = int(minutes)
+	return recorded
 
 
 func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
