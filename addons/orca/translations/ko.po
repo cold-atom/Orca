@@ -1791,6 +1791,177 @@ msgstr "업데이트 확인이 취소되었습니다."
 msgid "Update cancelled."
 msgstr "업데이트가 취소되었습니다."
 
+msgid "Attach files"
+msgstr "파일 첨부"
+
+msgid "Drop files to attach"
+msgstr "파일을 놓아 첨부하세요"
+
+msgid "Remove file"
+msgstr "파일 제거"
+
+msgid "Text files and scripts"
+msgstr "텍스트 파일 및 스크립트"
+
+msgid "%s · %d bytes\nPreview attached text"
+msgstr "%s · %d바이트\n첨부된 텍스트 미리 보기"
+
+msgid "Attach UTF-8 text up to 1 MiB. Files over 64 KiB require attachment tools and share excerpts for one turn. Drag project files from Godot's FileSystem.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "최대 1 MiB의 UTF-8 텍스트를 첨부하세요. 64 KiB를 넘는 파일은 첨부 도구가 필요하며 이번 턴에만 발췌 내용을 공유합니다. Godot 파일시스템에서 프로젝트 파일을 끌어올 수 있습니다.\n바탕 화면에서 여기에 파일을 놓으면 Godot가 가져오면서 같은 이름의 프로젝트 파일을 덮어쓸 수 있습니다."
+
+msgid "Choose up to four images for %s (PNG, JPEG or WebP), or paste a screenshot."
+msgstr "%s에 보낼 이미지(PNG, JPEG, WebP)를 최대 4개 선택하거나 스크린샷을 붙여넣으세요."
+
+msgid "Previous session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels."
+msgstr "이전 세션 이미지가 보존됩니다. 후속 텍스트 메시지에는 이미지 픽셀 대신 자리표시자와 기존 설명이 전송됩니다."
+
+msgid "Choose up to four images and four text files or scripts."
+msgstr "이미지 최대 4개와 텍스트 파일 또는 스크립트 최대 4개를 선택하세요."
+
+msgid "Attach up to four text files, PDFs and scripts combined."
+msgstr "텍스트 파일, PDF, 스크립트를 합해 최대 4개까지 첨부할 수 있습니다."
+
+msgid "Choose up to four images and four text files, PDFs or scripts."
+msgstr "이미지는 최대 4개, 텍스트 파일·PDF·스크립트는 합해 최대 4개까지 선택하세요."
+
+msgid "PDF documents"
+msgstr "PDF 문서"
+
+msgid "PDF · %d bytes"
+msgstr "PDF · %d바이트"
+
+msgid "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."
+msgstr "%s · PDF · %d바이트\n모델은 이 PDF를 보낸 턴에서 살펴볼 수 있습니다."
+
+msgid "%s · PDF · %d bytes\nReattach for another turn."
+msgstr "%s · PDF · %d바이트\n다른 턴에서 사용하려면 다시 첨부하세요."
+
+msgid "PDFs up to 8 MiB use attachment tools for one turn. Selected pages can be rendered for vision-capable models."
+msgstr "최대 8 MiB의 PDF는 보낸 턴에서 첨부 도구로 확인할 수 있습니다. 이미지 입력을 지원하는 모델에는 선택한 페이지를 이미지로 보낼 수 있습니다."
+
+msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
+msgstr "전송 후 필요할 때 PDF를 살펴봅니다. 이번 턴에서 모델은 메타데이터, 텍스트 또는 선택한 페이지 이미지를 요청할 수 있습니다. 이미지로만 된 페이지에는 이미지 입력 지원 모델이나 검색 가능한 PDF가 필요합니다. 로컬 OCR은 지원되지 않습니다."
+
+msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "PDF에는 에이전트 도구가 켜진 자체 API 키 모델 또는 로컬 모델이 필요합니다. 호환 모델을 선택하거나 PDF를 제거하세요. 초안은 유지되었습니다."
+
+msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
+msgstr "PDF를 사용하려면 검증된 Orca PDF 처리 구성 요소가 필요합니다. 초안은 유지되었습니다."
+
+msgid "Preparing Orca’s verified PDF worker. Send again when it’s ready."
+msgstr "검증된 Orca PDF 처리 구성 요소를 준비하고 있습니다. 준비가 끝나면 다시 보내세요."
+
+msgid "PDF attachments allow up to 8 MiB per file and 16 MiB per message."
+msgstr "PDF 첨부는 파일당 최대 8 MiB, 메시지당 총 16 MiB까지 가능합니다."
+
+msgid "Choose a readable PDF file. PDF attachments allow up to 8 MiB per file."
+msgstr "읽을 수 있는 PDF 파일을 선택하세요. PDF 첨부는 파일당 최대 8 MiB까지 가능합니다."
+
+msgid "Render PDF page"
+msgstr "PDF 페이지 이미지 만들기"
+
+msgid "PDF inspection was stopped."
+msgstr "PDF 검사가 중지되었습니다."
+
+msgid "PDF processing failed or reached its time or memory limit. No page evidence was returned."
+msgstr "PDF 처리에 실패했거나 시간 또는 메모리 제한에 도달했습니다. 페이지 자료가 반환되지 않았습니다."
+
+msgid "The selected PDF is damaged or unsupported."
+msgstr "선택한 PDF가 손상되었거나 지원되지 않습니다."
+
+msgid "Encrypted or password-protected PDFs are unsupported."
+msgstr "암호화되었거나 비밀번호로 보호된 PDF는 지원하지 않습니다."
+
+msgid "The PDF has no readable page count or exceeds the 500-page limit."
+msgstr "PDF의 페이지 수를 읽을 수 없거나 500페이지 제한을 초과했습니다."
+
+msgid "Select a valid one-based page range within the document."
+msgstr "문서 안에서 1부터 시작하는 유효한 페이지 범위를 선택하세요."
+
+msgid "The requested offset is outside the extracted page text."
+msgstr "요청한 위치가 페이지에서 추출한 텍스트의 범위를 벗어났습니다."
+
+msgid "The selected PDF page could not be rendered."
+msgstr "선택한 PDF 페이지를 이미지로 만들 수 없었습니다."
+
+msgid "The PDF result exceeded its output limit."
+msgstr "PDF 처리 결과가 출력 제한을 초과했습니다."
+
+msgid "PDF inspection budget exhausted. Report partial coverage."
+msgstr "PDF 검사 한도에 도달했습니다. 확인 범위는 일부에 한정됩니다."
+
+msgid "Use info, read, search or render for a PDF."
+msgstr "PDF에는 info, read, search 또는 render를 사용하세요."
+
+msgid "Unexpected PDF argument."
+msgstr "지원하지 않는 PDF 인수입니다."
+
+msgid "Use a valid one-based page range and text offset."
+msgstr "1부터 시작하는 유효한 페이지 범위와 텍스트 위치를 사용하세요."
+
+msgid "PDF rendering requires confirmed vision for this turn. Use text extraction when available."
+msgstr "PDF 페이지를 이미지로 만들려면 이 턴에서 이미지 입력 지원이 확인되어야 합니다. 가능하면 텍스트 추출을 사용하세요."
+
+msgid "Render requires one valid start_page."
+msgstr "render에는 유효한 start_page 값이 하나 필요합니다."
+
+msgid "This page image is already in the current turn. Use that evidence."
+msgstr "이 페이지 이미지는 현재 턴에 이미 포함되어 있습니다. 해당 이미지를 참고하세요."
+
+msgid "This turn reached its four rendered PDF pages limit."
+msgstr "이 턴에서 PDF 페이지 이미지 4개의 한도에 도달했습니다."
+
+msgid "Search needs a single-line literal query of 1–128 characters."
+msgstr "검색어는 줄바꿈 없이 1~128자의 일반 텍스트여야 합니다."
+
+msgid "Attachment unavailable for this turn. Ask the user to reattach it."
+msgstr "이 턴에서는 첨부 파일을 사용할 수 없습니다. 사용자에게 다시 첨부하도록 요청하세요."
+
+msgid "Attachment result too large. Request a smaller excerpt."
+msgstr "첨부 파일의 처리 결과가 너무 큽니다. 더 짧은 발췌를 요청하세요."
+
+msgid "Attach up to four text files and scripts combined."
+msgstr "텍스트 파일과 스크립트는 합쳐서 최대 4개까지 첨부할 수 있습니다."
+
+msgid "Choose a nonempty UTF-8 text file up to 1 MiB."
+msgstr "비어 있지 않은 1 MiB 이하의 UTF-8 텍스트 파일을 선택하세요."
+
+msgid "Large text files allow up to 1 MiB each, 2 MiB per message, 131072 lines and 16384 characters per line."
+msgstr "큰 텍스트 파일은 파일당 1 MiB, 메시지당 2 MiB, 파일당 131072줄, 한 줄당 16384자까지 허용됩니다."
+
+msgid "Files over 64 KiB need a model with attachment tools. Choose a compatible model or remove the large files. Your draft has been kept."
+msgstr "64 KiB를 넘는 파일은 첨부 도구를 지원하는 모델이 필요합니다. 호환되는 모델을 선택하거나 큰 파일을 제거하세요. 초안은 유지됩니다."
+
+msgid "This attachment is unavailable. Reattach the file to use it again."
+msgstr "이 첨부 파일은 사용할 수 없습니다. 다시 사용하려면 파일을 다시 첨부하세요."
+
+msgid "%s · Start of file"
+msgstr "%s · 파일 시작 부분"
+
+msgid "%s · %d bytes · %d lines\nPreview start. The model can request excerpts this turn only."
+msgstr "%s · %d바이트 · %d줄\n시작 부분을 미리 봅니다. 모델은 이번 턴에만 발췌 내용을 요청할 수 있습니다."
+
+msgid "%s · %d bytes · %d lines\nReattach for another turn."
+msgstr "%s · %d바이트 · %d줄\n다른 턴에서 사용하려면 다시 첨부하세요."
+
+msgid "Inspect attachments"
+msgstr "첨부 파일 검사"
+
+msgid "List attachments"
+msgstr "첨부 파일 목록"
+
+msgid "Read attachment"
+msgstr "첨부 파일 읽기"
+
+msgid "Search attachment"
+msgstr "첨부 파일 검색"
+
+msgid "Choose a supported local file outside protected folders and symbolic links."
+msgstr "보호된 폴더 밖에서 심볼릭 링크를 거치지 않는 지원 형식의 로컬 파일을 선택하세요."
+
+msgid "Save this project file before attaching it."
+msgstr "첨부하기 전에 이 프로젝트 파일을 저장하세요."
+
 msgid "Attach images"
 msgstr "이미지 첨부"
 

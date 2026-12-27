@@ -85,14 +85,15 @@ static func seal_reasoning(message: Dictionary, reasoning: String, config: Dicti
 		message[PRIVATE_FIELD] = {"binding": continuation_binding(config), "digest": JSON.stringify([message.get("content"), message.get("tool_calls")]).sha256_text(), "reasoning": reasoning}
 
 
-func prepare_messages(messages: Array, config: Dictionary) -> Array:
+func prepare_messages(messages: Array, config: Dictionary, active_user: int = -1) -> Array:
 	var prepared := sanitize_messages(messages)
-	# Only the suffix after the latest user message belongs to the active turn.
-	var start := messages.size()
-	for index in range(messages.size() - 1, -1, -1):
-		if typeof(messages[index]) == TYPE_DICTIONARY and messages[index].get("role") == "user":
-			start = index + 1
-			break
+	# Outgoing PDF page evidence can add a synthetic user message within a turn.
+	var start := active_user + 1 if active_user >= 0 else messages.size()
+	if active_user < 0:
+		for index in range(messages.size() - 1, -1, -1):
+			if typeof(messages[index]) == TYPE_DICTIONARY and messages[index].get("role") == "user":
+				start = index + 1
+				break
 	for index in range(start, messages.size()):
 		var message = messages[index]
 		if typeof(message) != TYPE_DICTIONARY or message.get("role") != "assistant": continue

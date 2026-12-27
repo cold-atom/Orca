@@ -137,6 +137,31 @@ func _optional_work_greetings(controller: ReadyHostedController, messages: Array
 		active_names.sort()
 		expected.sort()
 		passed = passed and result.get("success", false) and active_names == expected
+		if scenario == "both":
+			var draft: Dictionary = controller.attachments.capture("trace.log", "normal line\n".repeat(6000), 72000)["file"]
+			controller._turn_provider_config["hosted_text_attachments"] = true
+			controller._is_running = true
+			controller._active_turn_id = 1
+			controller.attachments.begin(1, [draft])
+			outgoing[0]["content"] = controller._get_system_prompt()
+			outgoing[-1] = {"role": "user", "content": "Find the error.", "text_attachments": [draft["snapshot"].metadata]}
+			var with_files := controller._get_tool_definitions()
+			result = Budget.prepare(outgoing, with_files, 32768, false, 8192, {}, controller._turn_provider_config)
+			print("Hosted Work with both and large text: %d/%d" % [result["estimated_tokens"], result["input_budget"]])
+			passed = passed and result.get("success", false) and with_files.size() == active_tools.size() + 1 and with_files.any(func(tool): return tool.function.name == "inspect_attachment")
+			var listed: Dictionary = JSON.parse_string(controller.attachments.inspect(1, {"action":"list"}).content)
+			var args := {"action":"read","id":listed.files[0].id,"limit":64}
+			outgoing.append({"role":"assistant", "content":"", "tool_calls":[{"id":"page","type":"function","function":{"name":"inspect_attachment","arguments":JSON.stringify(args)}}]})
+			outgoing.append({"role":"tool","tool_call_id":"page","content":controller.attachments.inspect(1, args).content})
+			var continuation := Budget.prepare(outgoing, with_files, 65536, false, 8192, {}, controller._turn_provider_config)
+			controller._loop_final_request = true
+			outgoing[0]["content"] = controller._get_system_prompt()
+			var final_page := Budget.prepare(outgoing, [], 32768, false, 8192, {}, controller._turn_provider_config)
+			passed = passed and continuation.success and final_page.success and final_page.messages[-1] == outgoing[-1] and not controller._attachments_allowed(1)
+			controller._loop_final_request = false
+			controller.attachments.clear()
+			controller._is_running = false
+			controller._active_turn_id = 0
 	return passed
 
 

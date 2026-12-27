@@ -19,6 +19,8 @@ import tempfile
 import wave
 import zipfile
 
+from fixtures.pdf_fixture import sample_pdf
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = {
@@ -48,6 +50,7 @@ CASES = {
     "auto_apply_editor_test.gd": ["auto_apply_test.gd", "fixtures/auto_apply_platforms.tscn", "fixtures/editor_transform_coin.tscn", "fixtures/editor_transform_coin.gd"],
     "editor_ui_scale_test.gd": ["startup_verification_editor_test.gd", "fixtures/gdscript_function_reader_fixture.gd"],
     "image_picker_editor_test.gd": [],
+    "pdf_attachment_editor_test.gd": [],
     "remembered_edit_editor_test.gd": ["auto_apply_test.gd"],
     "update_editor_test.gd": [],
     "localization_editor_test.gd": [],
@@ -225,6 +228,22 @@ def prepare_cached_helper(project: Path, state: Path) -> bool:
     return True
 
 
+def prepare_pdf_attachment(project: Path, state: Path) -> Path:
+    addon = project / "addons" / "orca"
+    catalog = json.loads((addon / "native_helpers.json").read_text(encoding="utf-8"))
+    entry = next(item for item in catalog["helpers"] if item["asset"] == "pdf_worker_linux.x86_64")
+    destination = state / "data/Orca/native" / entry["sha256"] / entry["asset"]
+    destination.parent.mkdir(parents=True)
+    shutil.copy2(state / "pdf-assets" / entry["asset"], destination)
+    fixtures = state / "Private fixtures"
+    fixtures.mkdir()
+    (fixtures / "Inventory Design.PDF").write_bytes(sample_pdf())
+    (fixtures / "Not a PDF.pdf").write_text("unsupported binary fixture", encoding="utf-8")
+    (fixtures / "readme.md").write_text("Inventory begins here", encoding="utf-8")
+    (project / "tests" / "Project layout.pdf").write_bytes(sample_pdf(9))
+    return fixtures
+
+
 def prepare_asset_import(project: Path, state: Path) -> bool:
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None or not prepare_cached_helper(project, state):
@@ -305,6 +324,8 @@ def main() -> int:
     parser.add_argument("--temp-parent", type=Path, default=os.environ.get("ORCA_TEST_TMPDIR"))
     parser.add_argument("--ui-only", action="store_true", help="Auto-apply layout subset")
     parser.add_argument("--post-update", action="store_true", help="Exercise the first editor restart after a packaged addon swap")
+    parser.add_argument("--pdf-worker", type=Path, default=ROOT / ".ci/pdf-worker/pdf_worker_linux.x86_64",
+                        help="Locally built PDF worker for pdf_attachment_editor_test.gd")
     parser.add_argument("--platformer-source", type=Path, help="Opt-in local Platformer copy with the saved paid-exit prefab and input binding")
     parser.add_argument("--blender-lab-executable", type=Path, help="Opt-in MCP acceptance against an installed official server and an already open default Blender scene")
     parser.add_argument("--blender-workspace-executable", type=Path, help="Opt-in owned Blender workspace acceptance; starts only a disposable workspace")
@@ -351,12 +372,23 @@ def main() -> int:
             project = state / "project-parent" / "project"
         project.mkdir(parents=True)
         addon_archive = None
-        if args.case == "mcp_editor_test.gd" or args.post_update:
+        if args.case in {"mcp_editor_test.gd", "pdf_attachment_editor_test.gd"} or args.post_update:
             spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package_release.py")
             packaging = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(packaging)
             addon_archive = state / "orca-test.zip"
-            packaging.build(ROOT / "addons/orca", addon_archive)
+            if args.case == "pdf_attachment_editor_test.gd":
+                notices = args.pdf_worker.with_name("PDF-WORKER-NOTICES.txt")
+                if not args.pdf_worker.is_file() or not notices.is_file():
+                    parser.error("Build the PDF worker and notices first with scripts/build_pdf_worker.py")
+                staged_addon = state / "pdf-addon"
+                shutil.copytree(ROOT / "addons/orca", staged_addon, ignore=shutil.ignore_patterns(
+                    "*.import", "__pycache__", "native_helpers.json", "credential_helper_*", "pdf_worker_*"))
+                shutil.copy2(args.pdf_worker, staged_addon / "native/pdf_worker_linux.x86_64")
+                shutil.copy2(notices, staged_addon / "native" / notices.name)
+                packaging.build(staged_addon, addon_archive, helper_assets=state / "pdf-assets")
+            else:
+                packaging.build(ROOT / "addons/orca", addon_archive)
         prepare_project(project, args.case, addon_archive)
         if args.case == "local_asset_import_editor_test.gd" and not prepare_asset_import(project, state):
             return 1
@@ -388,6 +420,8 @@ def main() -> int:
             XDG_CACHE_HOME=str(state / "cache"),
         )
         env.pop("ORCA_EDITOR_TEST_CASE", None)
+        if args.case == "pdf_attachment_editor_test.gd":
+            env["ORCA_TEST_PDF_FIXTURES"] = str(prepare_pdf_attachment(project, state))
         if args.case == "configured_command_editor_test.gd":
             working_directory = state / "Build workspace"
             working_directory.mkdir()
@@ -556,6 +590,7 @@ def main() -> int:
             "auto_apply_editor_test.gd": "auto_apply_editor_test: 0 failures",
             "editor_ui_scale_test.gd": "editor_ui_scale_test: PASS",
             "image_picker_editor_test.gd": "image_picker_editor_test: PASS",
+            "pdf_attachment_editor_test.gd": "pdf_attachment_editor_test: PASS",
             "update_editor_test.gd": "Update editor: PASS",
             "project_inspection_editor_test.gd": "project_inspection_editor_test: PASS",
             "support_reminder_editor_test.gd": "support_reminder_editor_test: PASS",

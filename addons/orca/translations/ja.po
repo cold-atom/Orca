@@ -1791,6 +1791,177 @@ msgstr "更新の確認をキャンセルしました。"
 msgid "Update cancelled."
 msgstr "更新をキャンセルしました。"
 
+msgid "Attach files"
+msgstr "ファイルを添付"
+
+msgid "Drop files to attach"
+msgstr "ドロップしてファイルを添付"
+
+msgid "Remove file"
+msgstr "ファイルを外す"
+
+msgid "Text files and scripts"
+msgstr "テキストファイルとスクリプト"
+
+msgid "%s · %d bytes\nPreview attached text"
+msgstr "%s · %d バイト\n添付テキストのプレビュー"
+
+msgid "Attach UTF-8 text up to 1 MiB. Files over 64 KiB require attachment tools and share excerpts for one turn. Drag project files from Godot's FileSystem.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "1 MiB までの UTF-8 テキストを添付できます。64 KiB を超えるファイルには添付ツールが必要で、今回のターンに限り抜粋を共有します。Godot のファイルシステムからプロジェクトのファイルをドラッグできます。\nデスクトップからここにドロップしたファイルは Godot がインポートするため、同名のプロジェクトファイルが上書きされる場合があります。"
+
+msgid "Choose up to four images for %s (PNG, JPEG or WebP), or paste a screenshot."
+msgstr "%s 用の画像を最大 4 枚選択するか（PNG、JPEG、WebP）、スクリーンショットを貼り付けてください。"
+
+msgid "Previous session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels."
+msgstr "以前の画像は保持されます。テキストでの続きのやり取りでは、画像の代わりにプレースホルダーと以前の説明を送信します。"
+
+msgid "Choose up to four images and four text files or scripts."
+msgstr "画像を最大 4 枚、テキストファイルまたはスクリプトを最大 4 件選択してください。"
+
+msgid "Attach up to four text files, PDFs and scripts combined."
+msgstr "テキストファイル、PDF、スクリプトを合わせて 4 個まで添付できます。"
+
+msgid "Choose up to four images and four text files, PDFs or scripts."
+msgstr "画像は 4 個まで、テキストファイル、PDF、スクリプトは合わせて 4 個まで選択できます。"
+
+msgid "PDF documents"
+msgstr "PDF ドキュメント"
+
+msgid "PDF · %d bytes"
+msgstr "PDF · %d バイト"
+
+msgid "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."
+msgstr "%s · PDF · %d バイト\nモデルは、この PDF を送信したターン中に確認できます。"
+
+msgid "%s · PDF · %d bytes\nReattach for another turn."
+msgstr "%s · PDF · %d バイト\n別のターンで使うには再添付してください。"
+
+msgid "PDFs up to 8 MiB use attachment tools for one turn. Selected pages can be rendered for vision-capable models."
+msgstr "8 MiB 以下の PDF を、添付ツールで送信したターン中に確認できます。画像入力対応モデルには、選択したページを画像として送れます。"
+
+msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
+msgstr "送信後、必要に応じて PDF を確認します。このターン中、モデルはメタデータやテキスト、選択したページの画像を取得できます。画像のみのページには画像入力対応モデルか検索可能な PDF が必要です。ローカル OCR は利用できません。"
+
+msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "PDF には、エージェントツールを使える独自 API キーのモデルまたはローカルモデルが必要です。対応モデルを選ぶか PDF を削除してください。下書きは保持されています。"
+
+msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
+msgstr "PDF を使うには、Orca の検証済み PDF 処理コンポーネントが必要です。下書きは保持されています。"
+
+msgid "Preparing Orca’s verified PDF worker. Send again when it’s ready."
+msgstr "Orca の検証済み PDF 処理コンポーネントを準備しています。準備ができたら再度送信してください。"
+
+msgid "PDF attachments allow up to 8 MiB per file and 16 MiB per message."
+msgstr "PDF の添付は、1 ファイル 8 MiB、1 メッセージ合計 16 MiB までです。"
+
+msgid "Choose a readable PDF file. PDF attachments allow up to 8 MiB per file."
+msgstr "読み取り可能な PDF を選択してください。PDF は 1 ファイル 8 MiB まで添付できます。"
+
+msgid "Render PDF page"
+msgstr "PDF ページを画像化"
+
+msgid "PDF inspection was stopped."
+msgstr "PDF の確認を停止しました。"
+
+msgid "PDF processing failed or reached its time or memory limit. No page evidence was returned."
+msgstr "PDF の処理に失敗したか、処理時間またはメモリの上限に達しました。ページデータは取得されませんでした。"
+
+msgid "The selected PDF is damaged or unsupported."
+msgstr "選択した PDF は破損しているか、未対応です。"
+
+msgid "Encrypted or password-protected PDFs are unsupported."
+msgstr "暗号化またはパスワードで保護された PDF には対応していません。"
+
+msgid "The PDF has no readable page count or exceeds the 500-page limit."
+msgstr "PDF のページ数を取得できないか、500 ページの上限を超えています。"
+
+msgid "Select a valid one-based page range within the document."
+msgstr "ドキュメント内の有効なページ範囲を 1 始まりで指定してください。"
+
+msgid "The requested offset is outside the extracted page text."
+msgstr "指定した位置は、ページから抽出したテキストの範囲外です。"
+
+msgid "The selected PDF page could not be rendered."
+msgstr "選択した PDF のページを画像化できませんでした。"
+
+msgid "The PDF result exceeded its output limit."
+msgstr "PDF の処理結果が出力上限を超えました。"
+
+msgid "PDF inspection budget exhausted. Report partial coverage."
+msgstr "PDF の確認上限に達したため、一部のみ確認できました。"
+
+msgid "Use info, read, search or render for a PDF."
+msgstr "PDF には info、read、search または render を使ってください。"
+
+msgid "Unexpected PDF argument."
+msgstr "未対応の PDF 引数です。"
+
+msgid "Use a valid one-based page range and text offset."
+msgstr "有効なページ範囲とテキスト位置を 1 始まりで指定してください。"
+
+msgid "PDF rendering requires confirmed vision for this turn. Use text extraction when available."
+msgstr "PDF ページの画像化には、このターンで確認済みの画像入力対応が必要です。可能な場合はテキスト抽出を使ってください。"
+
+msgid "Render requires one valid start_page."
+msgstr "render には有効な start_page を 1 つ指定してください。"
+
+msgid "This page image is already in the current turn. Use that evidence."
+msgstr "このページの画像はこのターンに含まれています。その画像を参照してください。"
+
+msgid "This turn reached its four rendered PDF pages limit."
+msgstr "このターンで画像化できる PDF ページの上限（4 ページ）に達しました。"
+
+msgid "Search needs a single-line literal query of 1–128 characters."
+msgstr "検索する文字列は 1 行で、1〜128 文字にしてください。"
+
+msgid "Attachment unavailable for this turn. Ask the user to reattach it."
+msgstr "このターンでは添付ファイルを利用できません。ユーザーに再添付を依頼してください。"
+
+msgid "Attachment result too large. Request a smaller excerpt."
+msgstr "添付ファイルの処理結果が大きすぎます。より短い抜粋を指定してください。"
+
+msgid "Attach up to four text files and scripts combined."
+msgstr "テキストファイルとスクリプトは合計 4 件まで添付できます。"
+
+msgid "Choose a nonempty UTF-8 text file up to 1 MiB."
+msgstr "空でない 1 MiB 以下の UTF-8 テキストファイルを選択してください。"
+
+msgid "Large text files allow up to 1 MiB each, 2 MiB per message, 131072 lines and 16384 characters per line."
+msgstr "大きなテキストは各ファイル 1 MiB、メッセージごとに 2 MiB、ファイルごとに 131072 行、各行 16384 文字までです。"
+
+msgid "Files over 64 KiB need a model with attachment tools. Choose a compatible model or remove the large files. Your draft has been kept."
+msgstr "64 KiB を超えるファイルには添付ツール対応のモデルが必要です。対応モデルを選ぶか、大きなファイルを削除してください。下書きは保持されています。"
+
+msgid "This attachment is unavailable. Reattach the file to use it again."
+msgstr "この添付ファイルは利用できません。もう一度使うには再添付してください。"
+
+msgid "%s · Start of file"
+msgstr "%s · ファイルの先頭"
+
+msgid "%s · %d bytes · %d lines\nPreview start. The model can request excerpts this turn only."
+msgstr "%s · %d バイト · %d 行\n先頭をプレビューします。モデルが抜粋を要求できるのは今回のターンのみです。"
+
+msgid "%s · %d bytes · %d lines\nReattach for another turn."
+msgstr "%s · %d バイト · %d 行\n次のターンで使うには再添付してください。"
+
+msgid "Inspect attachments"
+msgstr "添付ファイルを調べる"
+
+msgid "List attachments"
+msgstr "添付ファイルの一覧"
+
+msgid "Read attachment"
+msgstr "添付ファイルを読む"
+
+msgid "Search attachment"
+msgstr "添付ファイル内を検索"
+
+msgid "Choose a supported local file outside protected folders and symbolic links."
+msgstr "保護されたフォルダーの外にある対応形式のローカルファイルを、シンボリックリンクを使わずに選択してください。"
+
+msgid "Save this project file before attaching it."
+msgstr "添付する前にこのプロジェクトファイルを保存してください。"
+
 msgid "Attach images"
 msgstr "画像を添付"
 

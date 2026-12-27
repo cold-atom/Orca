@@ -115,10 +115,13 @@ func _test_transport_boundaries() -> void:
 	var errors: Array[Dictionary] = []
 	client.request_failed.connect(func(_id: int, error: Dictionary): errors.append(error))
 	var history := _history()
+	history[1]["text_attachments"] = [{"name": "palette.json", "content": "purple swatch"}]
+	var original := history.duplicate(true)
 	client.send_chat_completion(history, [], TEXT)
 	_expect(client.bodies.size() == 1 and errors.is_empty(), "text-only transport must accept valid historical images")
 	if not client.bodies.is_empty():
 		var payload: Dictionary = client.bodies.back()
+		_expect(payload["messages"][1]["content"].contains("purple swatch") and not payload["messages"][1].has("text_attachments"), "the text next to a historical image remains available to a text-only model")
 		_expect(typeof(payload["messages"][1]["content"]) == TYPE_STRING and not JSON.stringify(payload).contains(Attachments.PNG_PREFIX) and not JSON.stringify(payload).contains(_record["data"]), "text-only requests must contain no inline image bytes or image_url parts")
 		_expect(not payload.has(APIClient.INCLUDE_HISTORY_IMAGES_OPTION), "private policy must not be serialized to the provider")
 	var unknown := {"provider": "custom", "base_url": "http://127.0.0.1:18473/v1", "model": "unknown", "api_key": "synthetic-only"}
@@ -129,6 +132,7 @@ func _test_transport_boundaries() -> void:
 	_expect(client.bodies.size() == 3 and typeof(client.bodies.back()["messages"][1]["content"]) == TYPE_STRING, "a turn's text-only policy must remain stable if capability metadata becomes supported")
 	client.send_chat_completion(history, [], VISION)
 	_expect(client.bodies.size() == 4 and client.bodies.back()["messages"][1]["content"][1]["image_url"]["url"] == Attachments.PNG_PREFIX + _record["data"], "vision transport must rematerialize retained original images")
+	_expect(client.bodies.back()["messages"][1]["content"][0]["text"].count("purple swatch") == 1 and history[1]["content"].is_empty(), "model switching preserves the file exactly once without rewriting canonical text")
 	client.send_chat_completion(history, [], TEXT, {APIClient.INCLUDE_HISTORY_IMAGES_OPTION: true})
 	_expect(client.bodies.size() == 4 and errors.back().get("category") == "configuration", "lost vision support in an image-inclusive turn must fail before transport")
 	var current := history.duplicate(true)
@@ -162,7 +166,7 @@ func _test_transport_boundaries() -> void:
 	excessive.append({"role": "user", "content": "Continue"})
 	client.send_chat_completion(excessive, [], TEXT)
 	_expect(client.bodies.size() == 5 and errors.back().get("category") == "configuration", "text-only projection must not admit unbounded unique historical image records")
-	_expect(history == _history(), "transport projection must never mutate canonical input")
+	_expect(history == original, "transport projection must never mutate canonical input")
 	client.queue_free()
 
 
@@ -249,7 +253,7 @@ func _test_nonblocking_ui() -> void:
 	view.prompt_input.text = "Continue text"
 	var feed_count: int = view.chat_feed.get_child_count()
 	view._sync_send_availability()
-	_expect(not view.send_button.disabled and view.image_button.disabled, "text Send must remain enabled while new image intake is disabled")
+	_expect(not view.send_button.disabled and not view.image_button.disabled and not view._image_intake_error(1).is_empty(), "text Send and file attachment must remain enabled while new image intake is disabled")
 	_expect(view.image_button.tooltip_text.contains("preserved") and view.image_button.tooltip_text.contains("placeholders") and view.chat_feed.get_child_count() == feed_count, "model-switch feedback must be non-blocking without adding error cards")
 	view._draft_images = [_record]
 	view._refresh_attachment_tray()

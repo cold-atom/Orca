@@ -21,6 +21,7 @@ var _open_button: Button
 var _help_button: Button
 var _expanded := false
 var _tool_name := ""
+var _attachment_action := ""
 var _target := ""
 var _target_is_caption := false
 var _open_path := ""
@@ -131,6 +132,8 @@ func _ready() -> void:
 
 func configure(tool_name: String, arguments: Dictionary) -> void:
 	_tool_name = tool_name
+	if tool_name == "inspect_attachment":
+		_attachment_action = str(arguments.get("action", ""))
 	_target = _target_from_arguments(arguments)
 	_target_is_caption = tool_name == "inspect_editor_scene" and str(arguments.get("scope", "selection")) in ["selection", "scene"]
 	_help_topic = ""
@@ -147,6 +150,12 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 	var outcome := str(execution.get("outcome", "failed"))
 	var data: Dictionary = execution.get("data", {})
 	_details.text = result
+	if _tool_name == "inspect_attachment":
+		_target = str(data.get("attachment_name", ""))
+		if result == preload("res://addons/orca/scripts/attachment_manager.gd").EXPIRED_ERROR:
+			Localization.bind(_details, &"text", result)
+		elif data.get("attachment_error") is String:
+			Localization.bind(_details, &"text", data["attachment_error"])
 	_validation_note.visible = _tool_name in ["blender_workspace", "blender_session"] and data.get("failure_phase") == "argument_validation" and data.get("dispatched") == false
 	if _validation_note.visible:
 		_validation_note.text = "Command rejected locally; Auto apply remains enabled." if data.get("auto_apply_retained") == true else "Command rejected before sending to Blender."
@@ -209,6 +218,13 @@ func _update_header() -> void:
 
 func _display_name(tool_name: String) -> String:
 	match tool_name:
+		"inspect_attachment":
+			match _attachment_action:
+				"list": return "List attachments"
+				"read": return "Read attachment"
+				"search": return "Search attachment"
+				"render": return "Render PDF page"
+			return "Inspect attachments"
 		"blender_workspace":
 			return "Blender asset workspace"
 		"blender_session":

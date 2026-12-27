@@ -1,7 +1,7 @@
 # Proposal: let an editor control consume an OS file drop before project import
 
 **Status: design draft.** Godot 4.7.2 and 4.8 do not expose this hook. Use the
-image button or paste pixels for external images in Orca. Dropping a file on
+paperclip or paste pixels for external images in Orca. Dropping a file on
 the dock can overwrite a same-named asset in the selected project folder.
 
 ## Use case

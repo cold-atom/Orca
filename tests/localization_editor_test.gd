@@ -102,6 +102,8 @@ func _run() -> void:
 	picture.fill(Color.WHITE)
 	view._draft_images = [preload("res://addons/orca/scripts/image_attachments.gd").prepare_image(picture)["image"]]
 	view._draft_script_paths = [path]
+	view._draft_files = [{"name": "Design.md", "content": "Settings"}]
+	view._draft_files.append(view.agent_controller.attachments.capture("Debug.log", "Test\n".repeat(16000), 80000)["file"])
 	view._refresh_attachment_tray()
 	view._refresh_script_reference_tray()
 	var user_label: RichTextLabel = view._add_message("User", "Settings", Color.WHITE, "user")
@@ -132,6 +134,10 @@ func _run() -> void:
 		check(TranslationServer.get_locale() == project_locale and TranslationServer.get_tool_locale() == editor_locale, "switching does not change project or editor locale")
 		check(view.prompt_input.text == "Settings\nKeep this draft" and view.prompt_input.get_selected_text() == "Settings", "draft text and selection survive switching")
 		check(view._draft_images.size() == 1 and view._draft_script_paths == [path], "image and script drafts survive switching")
+		var file_chip: Button = view._script_reference_tray._grid.get_child(1).get_child(0)
+		check(file_chip.text == "Design.md" and view._draft_files[0]["content"] == "Settings" and file_chip.tooltip_text == Localization.message("%s · %d bytes\nPreview attached text") % ["Design.md", 8], "file preview tooltip translates while the name and snapshot stay unchanged")
+		var large_chip: Button = view._script_reference_tray._grid.get_child(2).get_child(0)
+		check(large_chip.tooltip_text == Localization.message("%s · %d bytes · %d lines\nPreview start. The model can request excerpts this turn only.") % ["Debug.log", 80000, 16000], "large file lifetime notice follows the dock language")
 		check(user_label.get_parsed_text().ends_with("Settings") and answer.get_parsed_text().ends_with("Settings"), "user and assistant text are not translated even when equal to a catalog key")
 		check(view.task_list_panel.get_tasks()[0]["content"] == "Settings", "model-generated task content remains canonical")
 		check(notice.get_parsed_text().contains(Localization.message("Response stopped.")), "Orca-owned notices refresh without rewriting history")
@@ -284,6 +290,7 @@ func _check_local_settings_rows(reference_panel, command_panel, local_path: Stri
 func _turn_and_permissions() -> void:
 	view._draft_images.clear()
 	view._draft_script_paths.clear()
+	view._draft_files.clear()
 	view.agent_controller.set_mode(0)
 	var connection := func(_id: int, active: bool):
 		if active: Localization.select_language("es")

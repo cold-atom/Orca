@@ -30,6 +30,7 @@ func _run() -> void:
 	config["image_input_override"] = {"binding": Capability.binding(config), "enabled": true}
 	var messages: Array = [{"role": "user", "content": "Inspect image", "images": [record]}]
 	messages[0]["script_references"] = [ScriptReferences.from_source("res://scripts/reference_fixture.gd", "extends Node\n# SYNTHETIC_REFERENCE_CONTEXT")]
+	messages[0]["text_attachments"] = [{"name": "Design.md", "content": "Keep the jump height at 42.\n"}]
 	var tools: Array = [{"type": "function", "function": {"name": "read_file", "parameters": {"type": "object", "properties": {}}}}]
 	_client.send_chat_completion(messages, tools, config)
 	await _wait()

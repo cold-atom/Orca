@@ -7,6 +7,7 @@ const SceneProposal = preload("res://addons/orca/scripts/scene_proposal.gd")
 const Tools = preload("res://addons/orca/scripts/tools.gd")
 const FileOperation = preload("res://addons/orca/scripts/project_file_operation.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
+const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 
 const WAIT_TIMEOUT_MS := 5000
 
@@ -150,6 +151,7 @@ func _test_dirty_scene() -> void:
 	var dirty := await _wait_until(func(): return _scene_path in EditorInterface.get_unsaved_scenes())
 	_expect(dirty, "mark_scene_as_unsaved should dirty the fixture scene")
 	_expect(EditorContext.has_unsaved_file(_scene_path), "EditorContext should detect the dirty scene")
+	_expect(TextAttachments.prepare_file(_scene_path).has("error"), "a text attachment must not silently send stale scene data")
 	_expect(_scene_path in EditorContext.capture().get("unsaved_scenes", []), "captured editor context should include the dirty scene")
 	var inspection := Tools.execute_tool("inspect_scene", {"filepath": _scene_path})
 	_expect(not inspection.get("success", true), "saved-scene inspection should reject dirty editor state")
@@ -162,6 +164,7 @@ func _test_dirty_scene() -> void:
 	EditorInterface.save_scene()
 	var clean := await _wait_until(func(): return _scene_path not in EditorInterface.get_unsaved_scenes())
 	_expect(clean, "saving the unchanged fixture scene should clear its dirty state")
+	_expect(TextAttachments.prepare_file(_scene_path).get("file", {}).get("content") == _read(_scene_path), "a saved scene can be previewed as plain text")
 	EditorInterface.close_scene()
 	await _wait_until(func(): return _scene_path not in EditorInterface.get_open_scenes())
 

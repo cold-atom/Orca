@@ -31,6 +31,11 @@ const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 const ImageAttachmentTray = preload("res://addons/orca/scripts/image_attachment_tray.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
+const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
+const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
+const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
+const AttachmentHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
+const AttachmentPaths = preload("res://addons/orca/scripts/tools.gd")
 const ScriptReferenceTray = preload("res://addons/orca/scripts/script_reference_tray.gd")
 const UpdatePanel = preload("res://addons/orca/scripts/update_panel.gd")
 const ConnectionSetupPanel = preload("res://addons/orca/scripts/connection_setup_panel.gd")
@@ -50,6 +55,7 @@ const WORKING_ANIMATION_INTERVAL := 0.095
 const WORKING_ANIMATION_PHASES := 11
 const SCROLL_FOLLOW_FRAMES := 4
 const GROUPABLE_TOOL_NAMES := {
+	AttachmentManager.NAME: true,
 	"list_directory": true,
 	"read_file": true,
 	"search_files": true,
@@ -215,6 +221,9 @@ var _active_turn_id := 0
 var _scroll_follow_frames := 0
 var _draft_images: Array = []
 var _draft_script_paths: Array = []
+var _draft_files: Array = []
+var _pdf_helper: AttachmentHelper
+var _preview_text: TextEdit
 var _script_reference_tray: PanelContainer
 var _attachment_tray: PanelContainer
 var _image_picker: FileDialog
@@ -458,7 +467,7 @@ func update_readiness() -> String:
 		return "Finish or disconnect the active MCP operation before updating."
 	if agent_controller != null and (agent_controller.is_busy() or not agent_controller._pending_change_id.is_empty() or not agent_controller._pending_work_mode_call_id.is_empty()):
 		return "Finish or cancel the active Orca request and approvals before updating."
-	if not prompt_input.text.strip_edges().is_empty() or not _draft_images.is_empty() or not _draft_script_paths.is_empty():
+	if not prompt_input.text.strip_edges().is_empty() or _has_draft_attachments():
 		return "Submit or clear the composer draft before restarting so it is not lost."
 	return ""
 
@@ -624,6 +633,7 @@ func _setup_image_attachments() -> void:
 	overlay_host.add_child(_script_reference_tray)
 	_script_reference_tray.remove_requested.connect(_remove_script_reference)
 	_script_reference_tray.open_requested.connect(_open_script_reference)
+	_script_reference_tray.preview_requested.connect(_show_text_preview)
 	_script_reference_tray.hide()
 	_setup_image_intake(overlay_host)
 	composer.resized.connect(_position_attachment_tray)
@@ -639,9 +649,17 @@ func _setup_image_attachments() -> void:
 	_preview_texture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_preview_texture.custom_minimum_size = UiMetrics.scaled_vector(Vector2(260, 240))
 	_image_preview.add_child(_preview_texture)
+	_preview_text = TextEdit.new()
+	_preview_text.editable = false
+	_preview_text.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_preview_text.custom_minimum_size = _preview_texture.custom_minimum_size
+	_preview_text.hide()
+	_image_preview.add_child(_preview_text)
 	_image_preview.visibility_changed.connect(func():
 		if not _image_preview.visible:
 			_preview_texture.texture = null
+			_preview_text.clear()
+			_preview_text.clear_undo_history()
 	)
 	add_child(_image_preview)
 
@@ -660,8 +678,12 @@ func _on_image_button_pressed() -> void:
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILES
 	picker.use_native_dialog = true
-	Localization.bind(picker, &"title", "Attach images")
-	picker.add_filter("*.png,*.jpg,*.jpeg,*.webp", Localization.message("Images"))
+	Localization.bind(picker, &"title", "Attach files")
+	if _draft_files.size() + _draft_script_paths.size() < TextAttachments.MAX_FILES:
+		picker.add_filter(TextAttachments.picker_filter(), Localization.message("Text files and scripts"))
+		picker.add_filter("*.pdf,*.PDF", Localization.message("PDF documents"))
+	if _image_intake_error(1).is_empty():
+		picker.add_filter("*.png,*.jpg,*.jpeg,*.webp", Localization.message("Images"))
 	picker.files_selected.connect(_on_images_selected.bind(picker, session_id))
 	picker.canceled.connect(_on_images_selected.bind(PackedStringArray(), picker, session_id))
 	# Let the display server finish the transfer before closing its window.
@@ -688,7 +710,7 @@ func _on_images_selected(paths: PackedStringArray, picker: FileDialog, session_i
 	if session_id != str(_session.get("id", "")) or not _attachment_input_available():
 		return
 	if not paths.is_empty():
-		_attach_image_files(paths)
+		_attach_files(paths, true)
 	prompt_input.grab_focus()
 
 
@@ -730,21 +752,108 @@ func _selected_image_capability() -> String:
 	return ImageCapability.resolve(Config.get_active_provider_config())
 
 
-func _attach_image_files(paths: PackedStringArray) -> bool:
-	var error := _image_intake_error(paths.size())
-	if error.is_empty():
-		error = _image_file_paths_error(paths)
-	if not error.is_empty():
-		_show_image_intake_error(error)
+func _has_draft_attachments() -> bool:
+	return not _draft_images.is_empty() or not _draft_script_paths.is_empty() or not _draft_files.is_empty()
+
+
+# Hover is lexical only. External paths are accepted solely from the active
+# picker, never from a Control's arbitrary drag payload.
+func _attachment_batch(paths, from_picker: bool = false) -> Dictionary:
+	if not _attachment_input_available() or typeof(paths) not in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY] or paths.is_empty() or paths.size() > ImageAttachments.MAX_IMAGES + TextAttachments.MAX_FILES:
+		return {"error": "Choose up to four images and four text files, PDFs or scripts."}
+	var images: Array = []
+	var files: Array = []
+	var scripts := _draft_script_paths.duplicate()
+	for raw in paths:
+		if typeof(raw) != TYPE_STRING or raw.is_empty() or raw.length() > 4096:
+			return {"error": TextAttachments.PATH_ERROR}
+		var path: String = raw
+		if not path.begins_with("res://"):
+			if not from_picker:
+				return {"error": TextAttachments.PATH_ERROR}
+			if OS.get_name() == "Windows":
+				path = path.replace("\\", "/")
+			if not TextAttachments.local_path_allowed(path):
+				return {"error": TextAttachments.PATH_ERROR}
+			var localized := ProjectSettings.localize_path(path)
+			if localized.begins_with("res://"):
+				path = localized
+		if path.simplify_path() != path or path.contains("\\") or path.to_utf8_buffer().has(0):
+			return {"error": TextAttachments.PATH_ERROR}
+		if path.get_extension().to_lower() in ["png", "jpg", "jpeg", "webp"]:
+			images.append(path)
+		elif path.begins_with("res://") and path.get_extension() == "gd":
+			if not ScriptReferences.path_error(path).is_empty():
+				return {"error": TextAttachments.PATH_ERROR}
+			if path not in scripts:
+				scripts.append(path)
+		elif TextAttachments.valid_name(path if path.begins_with("res://") else path.get_file()):
+			files.append(path)
+		else:
+			return {"error": TextAttachments.PATH_ERROR}
+	if scripts.size() + _draft_files.size() + files.size() > TextAttachments.MAX_FILES:
+		return {"error": TextAttachments.COUNT_ERROR}
+	if not images.is_empty():
+		var error := _image_intake_error(images.size())
+		if not error.is_empty():
+			return {"error": error}
+	return {"images": images, "scripts": scripts, "files": files}
+
+
+func _attach_files(paths, from_picker: bool = false) -> bool:
+	var batch := _attachment_batch(paths, from_picker)
+	if batch.has("error"):
+		_show_image_intake_error(batch["error"])
 		return false
-	var prepared: Array = []
-	for path in paths:
+	# Build a complete candidate before changing any part of the current draft.
+	for path in batch["scripts"]:
+		if path not in _draft_script_paths and not ScriptReferences.path_error(path, true).is_empty():
+			_show_image_intake_error(TextAttachments.PATH_ERROR)
+			return false
+	var files := _draft_files.duplicate()
+	var remaining := AttachmentManager.MAX_TOTAL
+	var remaining_pdf := PdfWorker.MAX_TOTAL
+	for file in files:
+		if TextAttachments.is_pdf(file): remaining_pdf -= TextAttachments.byte_count(file)
+		else: remaining -= TextAttachments.byte_count(file)
+	var manager: AttachmentManager = agent_controller.attachments if agent_controller is AgentController else null
+	for path in batch["files"]:
+		var result := TextAttachments.prepare_file(path, manager, remaining, remaining_pdf)
+		if result.has("error"):
+			_show_image_intake_error(result["error"])
+			return false
+		files.append(result["file"])
+		if TextAttachments.is_pdf(result["file"]): remaining_pdf -= TextAttachments.byte_count(result["file"])
+		else: remaining -= TextAttachments.byte_count(result["file"])
+	var images: Array = []
+	for path in batch["images"]:
+		if path.begins_with("res://") and not AttachmentPaths._validate_path(path, false).is_empty():
+			_show_image_intake_error(TextAttachments.PATH_ERROR)
+			return false
 		var result := _prepare_image_file(path)
 		if not result.get("success", false):
 			_show_image_intake_error(str(result.get("error", "Could not prepare image.")))
 			return false
-		prepared.append(result["image"])
-	return _accept_prepared_images(prepared)
+		images.append(result["image"])
+	if not images.is_empty() and not _accept_prepared_images(images):
+		return false
+	if files.size() != _draft_files.size() or batch["scripts"] != _draft_script_paths:
+		_draft_files = files
+		_draft_script_paths = batch["scripts"]
+		_refresh_script_reference_tray()
+		if files.any(TextAttachments.is_pdf):
+			_prepare_pdf_worker()
+	return true
+
+
+func _prepare_pdf_worker(retry: bool = false) -> void:
+	if not Engine.is_editor_hint() or Config.get_provider() == "orca_cloud":
+		return
+	if _pdf_helper == null:
+		_pdf_helper = AttachmentHelper.new(true)
+		add_child(_pdf_helper)
+	if _pdf_helper.automatic_downloads_enabled() and not _pdf_helper.entry.is_empty() and not _pdf_helper.busy() and (retry or _pdf_helper.state != "ready"):
+		_pdf_helper.prepare()
 
 
 func _prepare_image_file(path: String) -> Dictionary:
@@ -791,33 +900,21 @@ func _try_paste_image() -> bool:
 	return true
 
 
-func _image_file_paths_error(paths: PackedStringArray) -> String:
-	for path in paths:
-		if path.length() > 4096 or path.to_utf8_buffer().has(0) or path.get_extension().to_lower() not in ["png", "jpg", "jpeg", "webp"]:
-			return "Only PNG, JPEG and WebP still images can be attached."
-		if not path.begins_with("res://") and (not path.is_absolute_path() or path.contains("://")):
-			return "Only local image files can be attached."
-	return ""
-
-
-func _image_paths_from_drag(data) -> PackedStringArray:
-	if typeof(data) != TYPE_DICTIONARY or data.get("type") not in ["files", "files_and_dirs"]:
-		return PackedStringArray()
-	var files = data.get("files")
-	if typeof(files) not in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY] or files.is_empty() or files.size() > ImageAttachments.MAX_IMAGES:
-		return PackedStringArray()
-	var paths := PackedStringArray()
-	for file in files:
-		if typeof(file) != TYPE_STRING:
-			return PackedStringArray()
-		paths.append(file)
-	return paths if _image_file_paths_error(paths).is_empty() else PackedStringArray()
+func _attachment_drag_paths(data):
+	if typeof(data) == TYPE_DICTIONARY:
+		if data.get("type") in ["files", "files_and_dirs"]:
+			return data.get("files")
+		if data.get("type") == "script_list_element":
+			var path := _current_script_drag_path(data.get("script_list_element"))
+			if path.begins_with("res://") and path.get_extension() == "gd":
+				return [path]
+	return []
 
 
 func _setup_image_intake(overlay_host: Control) -> void:
 	prompt_input.image_paste_handler = _try_paste_image
 	# A temporary Control covers nested message cards, buttons and thumbnails
-	# only during a Godot image drag. Text and script drags keep their own targets.
+	# only during eligible Godot file drags. Plain text retains native handling.
 	_image_drop_target = Control.new()
 	_image_drop_target.name = "ImageDropTarget"
 	_image_drop_target.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -840,7 +937,7 @@ func _setup_image_intake(overlay_host: Control) -> void:
 	style.set_content_margin_all(UiMetrics.scaled(8))
 	_image_drop_cue.add_theme_stylebox_override("panel", style)
 	var label := Label.new()
-	label.text = "Drop images to attach"
+	label.text = "Drop files to attach"
 	label.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -872,8 +969,8 @@ func _setup_image_intake(overlay_host: Control) -> void:
 func _begin_image_drag() -> void:
 	if not _attachment_input_available():
 		return
-	var paths := _image_paths_from_drag(get_viewport().gui_get_drag_data())
-	if paths.is_empty() or not _image_intake_error(paths.size()).is_empty():
+	var paths = _attachment_drag_paths(get_viewport().gui_get_drag_data())
+	if _attachment_batch(paths).has("error"):
 		return
 	_pause_support_reminder()
 	_image_drop_target.show()
@@ -892,15 +989,10 @@ func _can_drop_image_data(_position: Vector2, data, target: Control) -> bool:
 	if not target.is_visible_in_tree() or not _attachment_input_available():
 		_hide_image_drop_cue()
 		return false
-	var paths := _image_paths_from_drag(data)
-	var accepted := not paths.is_empty() and _image_intake_error(paths.size()).is_empty()
-	if paths.is_empty() and target != _image_drop_target:
-		var scripts := _script_paths_from_drag(data)
-		accepted = not scripts.is_empty() and _script_intake_error(scripts).is_empty()
+	var accepted := not _attachment_batch(_attachment_drag_paths(data)).has("error")
 	if accepted:
 		var area := _image_drop_target if target == _image_drop_target else prompt_input
 		var label := _image_drop_cue.get_child(0) as Label
-		label.text = "Drop images to attach" if not paths.is_empty() else "Drop scripts to attach"
 		label.custom_minimum_size.x = clampf(area.size.x - UiMetrics.scaled(16), 0, UiMetrics.scaled(224))
 		_image_drop_cue.size = area.size
 		_image_drop_cue.global_position = area.global_position
@@ -915,73 +1007,14 @@ func _drop_image_data(_position: Vector2, data, target: Control) -> void:
 	_hide_image_drop_cue()
 	if not target.is_visible_in_tree() or not _attachment_input_available():
 		return
-	var paths := _image_paths_from_drag(data)
-	if not paths.is_empty():
-		if _attach_image_files(paths):
-			prompt_input.grab_focus()
-	elif target != _image_drop_target:
-		var scripts := _script_paths_from_drag(data)
-		if not scripts.is_empty():
-			_attach_script_paths(scripts)
-
-
-func _script_paths_from_drag(data) -> Array:
-	if typeof(data) != TYPE_DICTIONARY:
-		return []
-	var paths: Array = []
-	if data.get("type") == "script_list_element":
-		var path := _current_script_drag_path(data.get("script_list_element"))
-		if not path.is_empty():
-			paths.append(path)
-	elif data.get("type") in ["files", "files_and_dirs"]:
-		var files = data.get("files")
-		if typeof(files) not in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY] or files.is_empty() or files.size() > ScriptReferences.MAX_REFERENCES:
-			return []
-		for path in files:
-			if typeof(path) != TYPE_STRING:
-				return []
-			paths.append(path)
-	for path in paths:
-		if not ScriptReferences.path_error(path).is_empty():
-			return []
-	return paths
+	if _attach_files(_attachment_drag_paths(data)):
+		prompt_input.grab_focus()
 
 
 func _current_script_drag_path(element) -> String:
 	# Godot's script-list payload is an editor control, not a resource/path.
 	# Compare identity only; never scrape it or invoke methods on supplied objects.
 	return ScriptReferences.editor_drag_path(element)
-
-
-func _script_intake_error(paths: Array) -> String:
-	if not _session_resumable or not prompt_input.editable or not main_content.is_visible_in_tree():
-		return "This conversation is not accepting script references."
-	var unique := _draft_script_paths.duplicate()
-	for path in paths:
-		if path not in unique:
-			unique.append(path)
-	if unique.size() > ScriptReferences.MAX_REFERENCES:
-		return "Attach at most four scripts per message."
-	return ""
-
-
-func _attach_script_paths(paths: Array) -> bool:
-	var error := _script_intake_error(paths)
-	if paths.is_empty() or paths.size() > ScriptReferences.MAX_REFERENCES:
-		error = "Attach at most four project scripts."
-	if error.is_empty():
-		for path in paths:
-			error = ScriptReferences.path_error(path, true) if typeof(path) == TYPE_STRING else "Invalid script reference."
-			if not error.is_empty():
-				break
-	if not error.is_empty():
-		_show_image_intake_error(error)
-		return false
-	for path in paths:
-		if path not in _draft_script_paths:
-			_draft_script_paths.append(path)
-	_refresh_script_reference_tray()
-	return true
 
 
 func _prepare_script_references() -> Dictionary:
@@ -991,6 +1024,8 @@ func _prepare_script_references() -> Dictionary:
 func _remove_script_reference(index: int) -> void:
 	if index >= 0 and index < _draft_script_paths.size():
 		_draft_script_paths.remove_at(index)
+	elif index >= _draft_script_paths.size() and index < _draft_script_paths.size() + _draft_files.size():
+		_draft_files.remove_at(index - _draft_script_paths.size())
 	_refresh_script_reference_tray()
 
 
@@ -1009,7 +1044,7 @@ func _refresh_script_reference_tray() -> void:
 	var records: Array = []
 	for path in _draft_script_paths:
 		records.append({"filepath": path})
-	_script_reference_tray.configure(records)
+	_script_reference_tray.configure(records + _draft_files)
 	call_deferred("_position_attachment_tray")
 	_sync_send_availability()
 
@@ -1063,7 +1098,7 @@ func _position_attachment_tray() -> void:
 	if task_list_panel != null and task_list_panel.visible:
 		anchor.y = minf(anchor.y, task_list_panel.global_position.y)
 	_attachment_tray.global_position = anchor - Vector2(0, UiMetrics.scaled(68))
-	if _script_reference_tray != null and not _draft_script_paths.is_empty():
+	if _script_reference_tray != null and (not _draft_script_paths.is_empty() or not _draft_files.is_empty()):
 		if not _draft_images.is_empty():
 			anchor.y -= UiMetrics.scaled(68)
 		_script_reference_tray.size = Vector2(composer.size.x, _script_reference_tray.height_for_width(composer.size.x))
@@ -1071,9 +1106,39 @@ func _position_attachment_tray() -> void:
 
 
 func _show_image_preview(record: Dictionary) -> void:
+	_preview_text.hide()
+	_preview_texture.show()
 	_preview_texture.texture = ImageAttachments.texture(record)
 	Localization.clear(_image_preview, &"title")
 	_image_preview.title = str(record.get("name", "Image"))
+	_image_preview.popup_centered_ratio(0.7)
+
+
+func _show_text_preview(record: Dictionary) -> void:
+	_preview_texture.hide()
+	_preview_text.show()
+	var pdf := TextAttachments.is_pdf(record)
+	if pdf:
+		var info := Localization.message("PDF · %d bytes") % TextAttachments.byte_count(record)
+		var detail := AttachmentManager.EXPIRED_ERROR
+		if record.has("snapshot"):
+			detail = "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
+		_preview_text.text = info + "\n\n" + Localization.message(detail)
+	elif record.has("snapshot"):
+		var source: String = record["snapshot"].text
+		_preview_text.text = source.left(8192) + ("\n…" if source.length() > 8192 else "")
+	elif record.has("lines"):
+		_preview_text.text = Localization.message(AttachmentManager.EXPIRED_ERROR)
+	else:
+		_preview_text.text = record["content"]
+	_preview_text.clear_undo_history()
+	_preview_text.scroll_vertical = 0
+	_preview_text.scroll_horizontal = 0
+	Localization.clear(_image_preview, &"title")
+	if record.has("snapshot") and not pdf:
+		Localization.bind(_image_preview, &"title", "%s · Start of file", [record["name"]])
+	else:
+		_image_preview.title = record["name"]
 	_image_preview.popup_centered_ratio(0.7)
 
 
@@ -1093,13 +1158,14 @@ func _add_message_script_references(label: RichTextLabel, references: Array) -> 
 	_response_panel(label).get_child(0).add_child(tray)
 	tray.configure(references, false)
 	tray.open_requested.connect(_open_script_reference)
+	tray.preview_requested.connect(_show_text_preview)
 
 
 func _sync_send_availability() -> void:
 	if task_list_panel != null:
-		task_list_panel.set_resume_allowed(not _request_active and _session_resumable and prompt_input.text.is_empty() and _draft_images.is_empty() and _draft_script_paths.is_empty())
+		task_list_panel.set_resume_allowed(not _request_active and _session_resumable and prompt_input.text.is_empty() and not _has_draft_attachments())
 	_pause_support_reminder()
-	send_button.disabled = not _request_active and (not _session_resumable or (prompt_input.text.strip_edges().is_empty() and _draft_images.is_empty() and _draft_script_paths.is_empty()))
+	send_button.disabled = not _request_active and (not _session_resumable or (prompt_input.text.strip_edges().is_empty() and not _has_draft_attachments()))
 	_sync_image_button(_selected_image_capability())
 	_sync_send_icon_tint(_request_active)
 
@@ -1111,21 +1177,30 @@ func _sync_composer_availability() -> void:
 
 
 func _sync_image_button(capability: String) -> void:
-	image_button.disabled = not _session_resumable or capability != "supported" or _draft_images.size() >= ImageAttachments.MAX_IMAGES
+	var text_full := _draft_files.size() + _draft_script_paths.size() >= TextAttachments.MAX_FILES
+	image_button.disabled = not _session_resumable or (text_full and (capability != "supported" or _draft_images.size() >= ImageAttachments.MAX_IMAGES))
 	image_icon_view.self_modulate = Color(0.34, 0.36, 0.39, 0.55) if image_button.disabled else Color(0.8, 0.82, 0.85)
 	image_button.mouse_default_cursor_shape = Control.CURSOR_ARROW if image_button.disabled else Control.CURSOR_POINTING_HAND
 	if not _session_resumable:
-		image_button.tooltip_text = "This saved conversation is view-only."
-	elif capability == "unsupported":
-		image_button.tooltip_text = "This model does not support image input."
+		Localization.bind(image_button, &"tooltip_text", "This saved conversation is view-only.")
+		return
+	var parts := [["Attach UTF-8 text up to 1 MiB. Files over 64 KiB require attachment tools and share excerpts for one turn. Drag project files from Godot's FileSystem.\nGodot imports desktop files dropped here and can overwrite project files with the same name.", []]]
+	parts.append(["PDFs up to 8 MiB use attachment tools for one turn. Selected pages can be rendered for vision-capable models.", []])
+	if text_full:
+		parts.append([TextAttachments.COUNT_ERROR, []])
+	if capability == "unsupported":
+		parts.append(["This model does not support image input.", []])
 	elif capability != "supported":
-		image_button.tooltip_text = "Image support is unconfirmed. Configure it in Provider settings."
+		parts.append(["Image support is unconfirmed. Configure it in Provider settings.", []])
 	elif _draft_images.size() >= ImageAttachments.MAX_IMAGES:
-		image_button.tooltip_text = "Four images attached. Remove an image to add another."
+		parts.append(["Four images attached. Remove an image to add another.", []])
 	else:
-		Localization.bind(image_button, &"tooltip_text", "Choose up to four images for %s (PNG, JPEG or WebP).\nPaste screenshots or drag images from Godot's FileSystem into chat.\nGodot imports desktop files dropped here and can overwrite project files with the same name.", [Config.get_model()])
-	if _session_resumable and capability != "supported" and agent_controller != null and ImageAttachments.has_images(agent_controller.message_history):
-		image_button.tooltip_text += "\nPrevious session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels."
+		parts.append(["Choose up to four images for %s (PNG, JPEG or WebP), or paste a screenshot.", [Config.get_model()]])
+	if capability != "supported" and agent_controller != null and ImageAttachments.has_images(agent_controller.message_history):
+		parts.append(["Previous session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels.", []])
+	for index in range(parts.size() - 1, 0, -1):
+		parts.insert(index, ["\n", []])
+	Localization.bind_parts(image_button, &"tooltip_text", parts)
 
 
 func _sync_send_icon_tint(request_active: bool) -> void:
@@ -1182,7 +1257,7 @@ func _on_resume_remaining_work() -> void:
 	# or a way to resume view-only history or reacquire edit permission.
 	if _request_active or not _session_resumable or agent_controller == null or agent_controller.is_busy() or task_list_panel == null or not task_list_panel.has_unfinished_tasks():
 		return
-	if not prompt_input.text.is_empty() or not _draft_images.is_empty() or not _draft_script_paths.is_empty():
+	if not prompt_input.text.is_empty() or _has_draft_attachments():
 		return
 	prompt_input.text = Localization.message("Continue the unfinished tasks in the current checklist. Re-inspect the current project state before acting. Recheck contradicted items and do not repeat actions that are still confirmed. Reassess blocked tasks and use the current mode and normal edit permissions.")
 	_on_send_button_pressed()
@@ -1196,7 +1271,7 @@ func _on_send_button_pressed() -> void:
 	if not _session_resumable:
 		return
 	var text := prompt_input.text.strip_edges()
-	if text.is_empty() and _draft_images.is_empty() and _draft_script_paths.is_empty():
+	if text.is_empty() and not _has_draft_attachments():
 		return
 	var setup: Dictionary = agent_controller.connection_setup()
 	if setup.get("status") != "ready":
@@ -1216,16 +1291,22 @@ func _on_send_button_pressed() -> void:
 		_show_image_intake_error(str(prepared.get("error", "Could not prepare script references.")))
 		return
 	var references: Array = prepared["references"]
-	var attachment_error: String = agent_controller.submission_error(_draft_images, references)
+	var attachment_error: String = agent_controller.submission_error(_draft_images, references, _draft_files)
 	if attachment_error.is_empty():
 		attachment_error = session_store.image_storage_error(_session, _draft_images)
 	if not attachment_error.is_empty():
+		if attachment_error == PdfWorker.MISSING_ERROR:
+			_prepare_pdf_worker(true)
+			if _pdf_helper != null and _pdf_helper.busy():
+				attachment_error = "Preparing Orca’s verified PDF worker. Send again when it’s ready."
 		_add_message("Attachments", attachment_error, Color.INDIAN_RED, "error")
 		return
 	var images := _draft_images.duplicate(true)
+	var files := _draft_files.duplicate(true)
+	var receipts := AttachmentManager.receipts(files)
 	var script_paths := _draft_script_paths.duplicate()
 	var previous_session := _session.duplicate(true)
-	_submitted_image_draft = {"text": text, "images": images, "script_paths": script_paths} if not images.is_empty() or not script_paths.is_empty() else {}
+	_submitted_image_draft = {"text": text, "images": images, "script_paths": script_paths, "files": files} if _has_draft_attachments() else {}
 	_clear_prompt_input()
 	prompt_input.placeholder_text = "Describe what you want to build or fix..."
 	_has_session_content = true
@@ -1233,12 +1314,17 @@ func _on_send_button_pressed() -> void:
 	var event := _message_event("User", text, "user", "complete")
 	var user_label := _add_message("User", text, Color.LIGHT_SKY_BLUE, "user", event)
 	_add_message_images(user_label, images)
-	_add_message_script_references(user_label, references)
+	_add_message_script_references(user_label, references + receipts)
 	var user_panel := _response_panel(user_label)
 	_ensure_session()
+	var summary := text
+	if summary.is_empty() and not script_paths.is_empty():
+		summary = script_paths[0].get_file()
+	if summary.is_empty() and not files.is_empty():
+		summary = files[0]["name"].get_file()
 	if str(_session.get("last_prompt", "")).is_empty():
-		_session["title"] = _session_title(text if not text.is_empty() or script_paths.is_empty() else script_paths[0].get_file())
-	_session["last_prompt"] = (text if not text.is_empty() or script_paths.is_empty() else script_paths[0].get_file()).left(240)
+		_session["title"] = _session_title(summary)
+	_session["last_prompt"] = summary.left(240)
 	_session["mode"] = agent_controller.get_mode()
 	_session["provider"] = Config.get_provider()
 	_session["model"] = Config.get_model()
@@ -1250,20 +1336,24 @@ func _on_send_button_pressed() -> void:
 		event["images"] = images
 	if not references.is_empty():
 		event["script_references"] = references
+	if not files.is_empty():
+		event["text_attachments"] = receipts
 	_append_session_event(event)
 	_set_request_active(true)
 	_show_working_indicator("Thinking")
 	_draft_images.clear()
 	_draft_script_paths.clear()
+	_draft_files.clear()
 	_refresh_attachment_tray()
 	_refresh_script_reference_tray()
-	if not agent_controller.send_user_message(text, images, references):
+	if not agent_controller.send_user_message(text, images, references, files):
 		_set_request_active(false)
 		_remove_transient_card()
-		if prompt_input.text.is_empty() and _draft_images.is_empty() and _draft_script_paths.is_empty():
+		if prompt_input.text.is_empty() and not _has_draft_attachments():
 			prompt_input.text = text
 			_draft_images = images
 			_draft_script_paths = script_paths
+			_draft_files = files
 			_refresh_attachment_tray()
 			_refresh_script_reference_tray()
 		user_panel.queue_free()
@@ -1908,10 +1998,11 @@ func _on_agent_message_received(_role: String, content: String, attribution: Dic
 
 
 func _on_agent_error_occurred(message: String) -> void:
-	if not _submitted_image_draft.is_empty() and not _turn_had_tools and not _turn_had_mode_request and _draft_images.is_empty() and _draft_script_paths.is_empty() and prompt_input.text.is_empty():
+	if not _submitted_image_draft.is_empty() and not _turn_had_tools and not _turn_had_mode_request and not _has_draft_attachments() and prompt_input.text.is_empty():
 		prompt_input.text = str(_submitted_image_draft.get("text", ""))
 		_draft_images = _submitted_image_draft.get("images", []).duplicate(true)
 		_draft_script_paths = _submitted_image_draft.get("script_paths", []).duplicate()
+		_draft_files = _submitted_image_draft.get("files", []).duplicate(true)
 		_refresh_attachment_tray()
 		_refresh_script_reference_tray()
 	_submitted_image_draft.clear()
@@ -1982,6 +2073,7 @@ func _finish_stream_before_activity() -> void:
 
 
 func _on_agent_request_cancelled(recovery: AgentController.CancellationRecovery) -> void:
+	_submitted_image_draft.clear()
 	_set_request_active(false)
 	_remove_transient_card()
 	var partial := _message_event("Orca", _stream_content, "assistant", "cancelled", _response_attribution) if not _stream_content.strip_edges().is_empty() else {}
@@ -2592,6 +2684,7 @@ func _start_new_session() -> void:
 	_clear_prompt_input()
 	_draft_images.clear()
 	_draft_script_paths.clear()
+	_draft_files.clear()
 	_refresh_script_reference_tray()
 	_refresh_attachment_tray()
 	_submitted_image_draft.clear()
@@ -2643,6 +2736,7 @@ func _restore_session(session: Dictionary) -> bool:
 	_response_attribution.clear()
 	_draft_images.clear()
 	_draft_script_paths.clear()
+	_draft_files.clear()
 	_refresh_script_reference_tray()
 	_submitted_image_draft.clear()
 	_refresh_attachment_tray()
@@ -2836,6 +2930,7 @@ func _message_event(sender: String, text: String, kind: String, completion: Stri
 
 func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dictionary:
 	var result := {}
+	if tool_name == AttachmentManager.NAME: return {}
 	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset", "save_external_text"]:
 		return result # External identities/URIs are not historical navigation.
 	if tool_name == "inspect_animation":
@@ -2926,7 +3021,9 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 	event["outcome"] = outcome
 	event["duration_ms"] = duration_ms
 	var data: Dictionary = execution.get("data", {})
-	if str(event.get("name", "")) in ["inspect_mcp", "blender_workspace", "blender_session"]:
+	if event.get("name") == AttachmentManager.NAME:
+		event["summary"] = AttachmentManager.EXPIRED_ERROR
+	elif str(event.get("name", "")) in ["inspect_mcp", "blender_workspace", "blender_session"]:
 		event["summary"] = "MCP inspection completed." if outcome == "completed" else "MCP inspection did not complete."
 		if event["name"] == "blender_session": event["summary"] = "Live Blender operation completed." if outcome == "completed" else "Live Blender operation did not complete."
 	elif str(event.get("name", "")) == "inspect_editor_scene":
@@ -3091,7 +3188,7 @@ func _render_session_event(event: Dictionary) -> void:
 					_set_response_footer(_response_panel(label), attribution)
 				if kind == "user":
 					_add_message_images(label, event.get("images", []))
-					_add_message_script_references(label, event.get("script_references", []))
+					_add_message_script_references(label, event.get("script_references", []) + event.get("text_attachments", []))
 		"tool":
 			var tool_name := str(event.get("name", ""))
 			var call_id := str(event.get("id", ""))
@@ -4192,7 +4289,7 @@ func _pause_support_reminder() -> void:
 func _support_idle() -> bool:
 	if not is_visible_in_tree() or not main_content.is_visible_in_tree() or _request_active or _active_turn_id != 0 or not _session_resumable or agent_controller == null or agent_controller.is_busy() or agent_controller._committing_edit or agent_controller.api_client.is_requesting():
 		return false
-	if not agent_controller._pending_change_id.is_empty() or not agent_controller._pending_work_mode_call_id.is_empty() or prompt_input.has_focus() or not prompt_input.text.is_empty() or not _draft_images.is_empty() or not _draft_script_paths.is_empty():
+	if not agent_controller._pending_change_id.is_empty() or not agent_controller._pending_work_mode_call_id.is_empty() or prompt_input.has_focus() or not prompt_input.text.is_empty() or _has_draft_attachments():
 		return false
 	if _image_picker != null:
 		return false

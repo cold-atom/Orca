@@ -96,6 +96,7 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_instance_removal": typeof(record.get("instance_removal")) == TYPE_BOOL and record.get("instance_removal") == true,
 		"hosted_local_asset_import": typeof(record.get("local_asset_import")) == TYPE_BOOL and record.get("local_asset_import") == true,
 		"hosted_asset_references": typeof(record.get("asset_references")) == TYPE_BOOL and record.get("asset_references") == true,
+		"hosted_text_attachments": typeof(record.get("text_attachments")) == TYPE_BOOL and record.get("text_attachments") == true,
 		"hosted_configured_commands": typeof(record.get("configured_commands")) == TYPE_BOOL and record.get("configured_commands") == true,
 		"hosted_project_files": typeof(record.get("project_files")) == TYPE_BOOL and record.get("project_files") == true,
 		"hosted_mcp_inspection": typeof(record.get("mcp_inspection")) == TYPE_BOOL and record.get("mcp_inspection") == true,

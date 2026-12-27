@@ -17,6 +17,7 @@ FORMAT = "orca-update-v1"
 MAX_ARCHIVE = 32 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 MAX_FILE = 8 * 1024 * 1024
+MAX_PDF_WORKER = 12 * 1024 * 1024
 MAX_FILES = 2048
 MANIFEST = "update_manifest.json"
 HELPER_CATALOG = "native_helpers.json"
@@ -31,6 +32,8 @@ REQUIRED_HELPERS = {
     "native/credential_helper_macos.arm64",
     "native/credential_helper_macos.x86_64",
 }
+PDF_WORKERS = {name.replace("credential_helper_", "pdf_worker_", 1) for name in REQUIRED_HELPERS}
+PDF_NOTICES = "native/PDF-WORKER-NOTICES.txt"
 WORKSPACE_SERVICE = "scripts/blender_workspace_service.gd"
 WORKSPACE_RUNTIME = {"blender/workspace_connector.py", "blender/workspace_contract.py"}
 LIVE_SERVICE = "scripts/blender_session_service.gd"
@@ -61,7 +64,10 @@ def validate_platform_helpers(files: dict[str, bytes], *, require_all: bool = Tr
     missing = REQUIRED_HELPERS - files.keys()
     if require_all and missing:
         raise ValueError("Missing required platform helpers: " + ", ".join(sorted(missing)))
-    if not files or files.keys() - REQUIRED_HELPERS:
+    pdf = files.keys() & PDF_WORKERS
+    if require_all and pdf and pdf != PDF_WORKERS:
+        raise ValueError("Incomplete PDF worker platform set")
+    if not files or files.keys() - REQUIRED_HELPERS - PDF_WORKERS:
         raise ValueError("Only supported tested native helper assets may be published")
     for name in files:
         data = files[name]
@@ -86,7 +92,7 @@ def native_binary(data: bytes) -> bool:
 def helper_catalog(files: dict[str, bytes], version: str, require_all: bool) -> dict:
     validate_platform_helpers(files, require_all=require_all)
     return {"format": "orca-native-helpers-v1", "version": version, "helpers": [
-        {"platform": name.removeprefix("native/credential_helper_").split(".")[0],
+        {"platform": Path(name).name.split(".", 1)[0].rsplit("_", 1)[1],
          "architecture": name.removesuffix(".exe").split(".")[-1], "asset": Path(name).name,
          "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         for name, data in sorted(files.items())
@@ -131,15 +137,20 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
             raise ValueError(f"Unsupported/duplicate release path: {relative}")
         if relative.startswith("native/credential_helper_") and relative not in EXECUTABLES:
             raise ValueError("Unknown credential helper filename: " + relative)
+        if relative.startswith("native/pdf_worker_") and relative not in PDF_WORKERS:
+            raise ValueError("Unknown PDF worker filename: " + relative)
         size = source.stat().st_size
-        total += size
-        if size > MAX_FILE or total > MAX_TOTAL or len(files) >= MAX_FILES:
+        external = relative in EXECUTABLES or relative in PDF_WORKERS
+        if not external:
+            total += size
+        limit = MAX_PDF_WORKER if relative in PDF_WORKERS else MAX_FILE
+        if size > limit or total > MAX_TOTAL or len(files) >= MAX_FILES:
             raise ValueError("Release exceeds its bounded file/count/size contract")
         with source.open("rb") as stream:
-            data = stream.read(MAX_FILE + 1)
+            data = stream.read(limit + 1)
         if len(data) != size:
             raise ValueError("A release source changed while packaging")
-        if relative in EXECUTABLES:
+        if external:
             if helper_assets is not None:
                 helpers[relative] = data
             continue
@@ -154,7 +165,15 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
     if LIVE_SERVICE in seen and (missing := LIVE_RUNTIME - seen):
         raise ValueError("Blender live-authoring runtime is incomplete: " + ", ".join(sorted(missing)))
     catalog_payload = None
+    release_notices = None
     if helper_assets is not None:
+        pdf = helpers.keys() & PDF_WORKERS
+        if require_platform_helpers and (PDF_NOTICES.lower() in seen or "scripts/pdf_attachment_worker.gd" in seen) and not pdf:
+            raise ValueError("Incomplete PDF worker platform set")
+        if pdf:
+            release_notices = next((data for name, data in files if name == PDF_NOTICES), None)
+            if not release_notices:
+                raise ValueError("PDF worker redistribution requires its third-party notices")
         catalog = helper_catalog(helpers, version, require_platform_helpers)
         catalog_payload = json.dumps(catalog, separators=(",", ":"), ensure_ascii=True).encode()
         if HELPER_CATALOG.lower() in seen or len(files) >= MAX_FILES or len(catalog_payload) > 8192:
@@ -163,7 +182,7 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
         if installed_catalog.exists() and not write_manifest and installed_catalog.read_bytes() != catalog_payload:
             raise ValueError("Source helper catalog differs from the tested assets; reuse the exact accepted binaries or explicitly regenerate with --write-manifest")
         files.append((HELPER_CATALOG, catalog_payload))
-        for name in helpers:
+        for name in list(helpers) + ([PDF_NOTICES] if release_notices else []):
             if (helper_assets / Path(name).name).exists():
                 raise ValueError("Refusing to overwrite an existing helper release asset")
     manifest = {
@@ -198,6 +217,9 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
             with destination.open("xb") as stream:
                 stream.write(data)
             destination.chmod(0o755)
+        if release_notices:
+            with (helper_assets / Path(PDF_NOTICES).name).open("xb") as stream:
+                stream.write(release_notices)
     if write_manifest:
         # Explicit release preparation for commit-based Asset Library installs.
         (addon / MANIFEST).write_bytes(payload)

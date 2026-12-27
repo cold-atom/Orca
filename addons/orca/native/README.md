@@ -91,3 +91,38 @@ supported. Ad-hoc signing is not Developer ID signing/notarization; Gatekeeper a
 Keychain prompts on a real downloaded package remain platform acceptance checks.
 Linux requires a usable Secret Service collection and libsecret runtime; OS unlock
 prompts may appear. Missing/unsupported vaults fail visibly, with no plaintext fallback.
+
+## PDF worker
+
+The optional `pdf_worker_<platform>.<architecture>` companion is a different
+executable from the credential bridge. `scripts/build_pdf_worker.py` embeds the
+non-V8/non-XFA PDFium 162.0.8230.0 WebAssembly artifact from
+[bblanchon/pdfium-binaries](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8230)
+(upstream PDFium revision `2be387ab2df44893ceeafda0a692c20c48bad941`) and
+wazero 1.12.0. Orca's adapter was implemented against PDFium's public APIs and
+the pinned module's import contract. No upstream application or shell wrapper
+is reused.
+
+Build with a current patched Go toolchain (CI pins 1.27.5), Python and, on macOS,
+Xcode's `codesign`:
+
+```bash
+python3 scripts/build_pdf_worker.py
+python3 tests/pdf_worker_test.py --worker .ci/pdf-worker/pdf_worker_linux.x86_64
+```
+
+The build checks the archive SHA-256 before reading its members and records
+its licenses, the matching Emscripten, musl and compiler runtime notices,
+and those for Go and the checksum-pinned modules. It produces the worker and
+`PDF-WORKER-NOTICES.txt`. Keep the notices with any distributed worker; the
+same notices are accessible with `--licenses`. Refresh the immutable upstream
+pin, imports, transitive notices and native fixtures together for parser updates.
+The release matrix tests Linux/Windows x86_64 and macOS arm64/x86_64. The Go
+1.27 worker requires macOS 13 or later and is ad-hoc signed; downloaded
+Gatekeeper acceptance is separate.
+
+The companion parses one memory snapshot in a restricted WebAssembly module.
+Only the host reads/writes the private pipe header. The parser has no file,
+network, environment, external fonts, scripting or process access. Partial or
+unconfirmed replies are discarded. The plugin verifies the exact package hash
+before each launch and enforces its own deadlines alongside the worker's.

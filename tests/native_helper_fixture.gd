@@ -67,8 +67,18 @@ func _run() -> void:
 	helper.server = args["server"]
 	helper.entry = catalog["helpers"][0].duplicate(true)
 	helper.version = "1.4.0"
-	helper.automatic = kind not in ["suppressed", "cancel_before_download"]
+	helper.automatic = kind not in ["suppressed", "cancel_before_download", "pdf"]
 	root.add_child(helper)
+	if kind == "pdf":
+		var normalized := Helper.normalize_catalog(catalog, "1.4.0")
+		check(Helper._platform_entry(normalized).is_empty(), "PDF worker cannot be selected as the credential bridge")
+		check(Helper._platform_entry(normalized, Helper.PDF_PREFIX) == helper.entry and helper.executable().is_empty(), "PDF worker has a separate on-demand selection")
+		check(await helper.prepare() and not helper.executable().is_empty(), "PDF worker accepts the larger verified asset in its own cache")
+		check(not DirAccess.dir_exists_absolute(helper._target().get_base_dir().path_join("install-lock")), "PDF download releases its verified cache lock")
+		helper.queue_free()
+		await process_frame
+		_finish()
+		return
 	var account := FixtureAccount.new()
 	account.native_helper = helper
 	account._vault = FixtureVault.new()

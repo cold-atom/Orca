@@ -10,9 +10,12 @@ const FORMAT := "orca-native-helpers-v1"
 const CATALOG := "res://addons/orca/native_helpers.json"
 const DOWNLOAD_ROOT := "https://github.com/cold-atom/Orca/releases/download/"
 const MAX_FILE := 8 * 1024 * 1024
+const MAX_PDF_FILE := 12 * 1024 * 1024
 const PREPARATION_TIMEOUT_MS := 150000
 const MAX_DOWNLOAD_ATTEMPTS := 3
 const PLATFORMS := {"linux": ["x86_64"], "windows": ["x86_64"], "macos": ["arm64", "x86_64"]}
+const CREDENTIAL_PREFIX := "credential_helper"
+const PDF_PREFIX := "pdf_worker"
 
 var state := "missing"
 var status := "Cloud sign-in needs the secure credential helper."
@@ -29,6 +32,11 @@ var _preparation_generation := 0
 var _preparation_deadline := 0
 var _retryable_failure := false
 var _waiting_for_install := false
+var _prefix: String
+
+
+func _init(pdf_worker: bool = false) -> void:
+	_prefix = PDF_PREFIX if pdf_worker else CREDENTIAL_PREFIX
 
 
 func _ready() -> void:
@@ -38,12 +46,12 @@ func _ready() -> void:
 	if not normalized.get("success", false):
 		_set_state("unsupported", "This installation has no valid native-helper catalog. Install an official Orca release, or prepare helpers for this source checkout.")
 		return
-	entry = _platform_entry(normalized)
+	entry = _platform_entry(normalized, _prefix)
 	if entry.is_empty():
 		_set_state("unsupported", "Secure Cloud credential storage is not supported on %s %s. BYOK and local providers remain available." % [OS.get_name(), Engine.get_architecture_name()])
 	elif not executable().is_empty():
 		_set_state("ready", "Secure credential helper is installed.")
-	elif automatic_downloads_enabled():
+	elif _prefix == CREDENTIAL_PREFIX and automatic_downloads_enabled():
 		call_deferred("_automatic_startup")
 
 
@@ -57,16 +65,17 @@ func _automatic_startup() -> void:
 
 
 static func normalize_catalog(value: Dictionary, expected_version: String) -> Dictionary:
-	if value.size() != 3 or value.get("format") != FORMAT or value.get("version") != expected_version or Package.version_parts(expected_version).is_empty() or typeof(value.get("helpers")) != TYPE_ARRAY or value["helpers"].is_empty() or value["helpers"].size() > 4:
+	if value.size() != 3 or value.get("format") != FORMAT or value.get("version") != expected_version or Package.version_parts(expected_version).is_empty() or typeof(value.get("helpers")) != TYPE_ARRAY or value["helpers"].is_empty() or value["helpers"].size() > 8:
 		return {"success": false}
 	var seen := {}
 	for item in value["helpers"]:
 		if typeof(item) != TYPE_DICTIONARY or item.size() != 5 or typeof(item.get("platform")) != TYPE_STRING or typeof(item.get("architecture")) != TYPE_STRING or not PLATFORMS.has(item["platform"]) or item["architecture"] not in PLATFORMS[item["platform"]]:
 			return {"success": false}
-		var name := "credential_helper_%s.%s%s" % [item["platform"], item["architecture"], ".exe" if item["platform"] == "windows" else ""]
+		var name = item.get("asset")
+		var suffix := "_%s.%s%s" % [item["platform"], item["architecture"], ".exe" if item["platform"] == "windows" else ""]
 		var size = item.get("size")
 		var digest = item.get("sha256")
-		if item.get("asset") != name or seen.has(name) or typeof(size) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(size)) or size != floorf(size) or size < 64 or size > MAX_FILE or typeof(digest) != TYPE_STRING or digest.length() != 64 or not digest.is_valid_hex_number(false) or digest != digest.to_lower():
+		if name not in [CREDENTIAL_PREFIX + suffix, PDF_PREFIX + suffix] or seen.has(name) or typeof(size) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(size)) or size != floorf(size) or size < 64 or size > _asset_limit(name) or typeof(digest) != TYPE_STRING or digest.length() != 64 or not digest.is_valid_hex_number(false) or digest != digest.to_lower():
 			return {"success": false}
 		seen[name] = true
 	return {"success": true, "helpers": value["helpers"].duplicate(true)}
@@ -77,10 +86,10 @@ static func _installed_version() -> String:
 	return str(config.get_value("plugin", "version", "")) if config.load("res://addons/orca/plugin.cfg") == OK else ""
 
 
-static func _platform_entry(catalog: Dictionary) -> Dictionary:
+static func _platform_entry(catalog: Dictionary, prefix: String = CREDENTIAL_PREFIX) -> Dictionary:
 	var platform: String = {"Linux": "linux", "Windows": "windows", "macOS": "macos"}.get(OS.get_name(), "")
 	for candidate in catalog.get("helpers", []):
-		if candidate["platform"] == platform and candidate["architecture"] == Engine.get_architecture_name():
+		if candidate["platform"] == platform and candidate["architecture"] == Engine.get_architecture_name() and candidate["asset"].begins_with(prefix + "_"):
 			return candidate
 	return {}
 
@@ -102,9 +111,9 @@ func executable() -> String:
 	return _verified_executable(_target(), entry)
 
 
-static func installed_executable() -> String:
+static func installed_executable(prefix: String = CREDENTIAL_PREFIX) -> String:
 	# Disk edits can use the verified cache without an account or a download.
-	var item := _platform_entry(normalize_catalog(Package.read_json(CATALOG, 8192), _installed_version()))
+	var item := _platform_entry(normalize_catalog(Package.read_json(CATALOG, 8192), _installed_version()), prefix)
 	return _verified_executable(_entry_path(_default_cache_root(), item), item)
 
 
@@ -122,7 +131,7 @@ static func verify_file(path: String, item: Dictionary) -> bool:
 	if not Package.no_links(path):
 		return false
 	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null or file.get_length() != int(item.get("size", -1)) or file.get_length() > MAX_FILE:
+	if file == null or file.get_length() != int(item.get("size", -1)) or file.get_length() > _asset_limit(item.get("asset", "")):
 		return false
 	var bytes := file.get_buffer(file.get_length())
 	file.close()
@@ -130,6 +139,10 @@ static func verify_file(path: String, item: Dictionary) -> bool:
 	hash.start(HashingContext.HASH_SHA256)
 	hash.update(bytes)
 	return hash.finish().hex_encode() == item.get("sha256") and valid_native_header(bytes, item)
+
+
+static func _asset_limit(name: String) -> int:
+	return MAX_PDF_FILE if name.begins_with(PDF_PREFIX + "_") else MAX_FILE
 
 
 static func valid_native_header(bytes: PackedByteArray, item: Dictionary) -> bool:
@@ -255,7 +268,7 @@ func _acquire_lock(directory: String) -> bool:
 		return false
 	if DirAccess.dir_exists_absolute(lock):
 		var owner := Package.read_json(lock.path_join("owner.json"), 4096)
-		if not _recognized_lock(lock, owner):
+		if not _recognized_lock(lock, owner, _asset_limit(entry["asset"])):
 			return false
 		if Package.process_alive(int(owner["pid"])):
 			_waiting_for_install = true
@@ -276,7 +289,7 @@ func _acquire_lock(directory: String) -> bool:
 	return true
 
 
-static func _recognized_lock(lock: String, owner: Dictionary) -> bool:
+static func _recognized_lock(lock: String, owner: Dictionary, limit: int = MAX_FILE) -> bool:
 	if owner.size() != 2 or typeof(owner.get("pid")) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(owner["pid"])) or owner["pid"] <= 0 or owner["pid"] > 2147483647 or owner["pid"] != floorf(owner["pid"]) or typeof(owner.get("token")) != TYPE_STRING or owner["token"].length() != 32 or not owner["token"].is_valid_hex_number(false):
 		return false
 	var directory := DirAccess.open(lock)
@@ -290,14 +303,14 @@ static func _recognized_lock(lock: String, owner: Dictionary) -> bool:
 		if name not in ["owner.json", "download.part"] or not Package.no_links(path):
 			return false
 		var file := FileAccess.open(path, FileAccess.READ)
-		if file == null or file.get_length() > (4096 if name == "owner.json" else MAX_FILE):
+		if file == null or file.get_length() > (4096 if name == "owner.json" else limit):
 			return false
 	return true
 
 
 func _release_lock() -> void:
 	var saved := Package.read_json(_lock.path_join("owner.json"), 4096) if not _lock.is_empty() else {}
-	if not _lock.is_empty() and Package.no_links(_lock) and _recognized_lock(_lock, saved) and int(saved["pid"]) == int(_owner.get("pid", -1)) and saved["token"] == _owner.get("token"):
+	if not _lock.is_empty() and Package.no_links(_lock) and _recognized_lock(_lock, saved, _asset_limit(entry["asset"])) and int(saved["pid"]) == int(_owner.get("pid", -1)) and saved["token"] == _owner.get("token"):
 		DirAccess.remove_absolute(_lock.path_join("download.part"))
 		DirAccess.remove_absolute(_lock.path_join("owner.json"))
 		DirAccess.remove_absolute(_lock)

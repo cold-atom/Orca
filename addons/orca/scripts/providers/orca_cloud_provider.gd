@@ -7,6 +7,7 @@ const HISTORY_CAPABILITIES := {
 	"save_external_text": "hosted_external_text_save",
 	"import_local_asset": "hosted_local_asset_import",
 	"find_reference_assets": "hosted_asset_references",
+	"inspect_attachment": "hosted_text_attachments",
 	"run_configured_command": "hosted_configured_commands",
 	"propose_file_operation": "hosted_project_files",
 	"find_project_files": "hosted_project_exploration",
@@ -30,9 +31,9 @@ func apply_chat_options(body: Dictionary, effort: String) -> void:
 		body["reasoning_effort"] = effort
 
 
-func prepare_messages(messages: Array, config: Dictionary) -> Array:
+func prepare_messages(messages: Array, config: Dictionary, active_user: int = -1) -> Array:
 	messages = project_history(messages, config)
-	var result := super.prepare_messages(messages, config)
+	var result := super.prepare_messages(messages, config, active_user)
 	if config.get("continuation_style") == "reasoning_content":
 		for index in result.size():
 			if typeof(messages[index]) == TYPE_DICTIONARY and messages[index].get("role") == "assistant" and typeof(messages[index].get("reasoning_content")) == TYPE_STRING:
@@ -123,6 +124,9 @@ static func _advertises(config: Dictionary, capability: String) -> bool:
 static func _supports_history_call(function: Dictionary, config: Dictionary) -> bool:
 	var name = function.get("name")
 	if HISTORY_CAPABILITIES.has(name) and not _advertises(config, HISTORY_CAPABILITIES[name]): return false
+	# Settled attachment calls have scrubbed arguments, so replaying them is
+	# neither useful nor compatible with the older text-only action contract.
+	if name == "inspect_attachment" and function.get("arguments") == "{}": return false
 	if name not in ["import_local_asset", "inspect_scene", "list_directory", "propose_scene_changes"]: return true
 	var raw = function.get("arguments")
 	if not raw is String or raw.length() > 128 * 1024: return false
@@ -156,6 +160,7 @@ static func _historical_receipt(name: String, receipt: String) -> String:
 			return "Earlier external text save: saved outside the project." if saved else "Earlier external text save: no confirmed save in this receipt."
 		"import_local_asset": return "Earlier local asset import. Check the current project for the imported files."
 		"find_reference_assets": return "Earlier search of local asset reference folders. The filenames are unavailable in this request."
+		"inspect_attachment": return "Earlier attachment inspection. Reattach for further inspection."
 		"run_configured_command": return "Earlier configured command attempt. The original result is unavailable in this request."
 		"propose_file_operation": return "Earlier project file operation. Inspect the current project before relying on its outcome."
 	return "An earlier tool exchange used an unavailable function or argument. Inspect current state before relying on its outcome."
@@ -223,6 +228,7 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 		result[-1]["instance_removal"] = typeof(cloud.get("instance_removal")) == TYPE_BOOL and cloud.get("instance_removal") == true
 		result[-1]["local_asset_import"] = typeof(cloud.get("local_asset_import")) == TYPE_BOOL and cloud.get("local_asset_import") == true
 		result[-1]["asset_references"] = typeof(cloud.get("asset_references")) == TYPE_BOOL and cloud.get("asset_references") == true
+		result[-1]["text_attachments"] = typeof(cloud.get("text_attachments")) == TYPE_BOOL and cloud.get("text_attachments") == true
 		result[-1]["configured_commands"] = typeof(cloud.get("configured_commands")) == TYPE_BOOL and cloud.get("configured_commands") == true
 		result[-1]["project_files"] = typeof(cloud.get("project_files")) == TYPE_BOOL and cloud.get("project_files") == true
 		result[-1]["mcp_inspection"] = typeof(cloud.get("mcp_inspection")) == TYPE_BOOL and cloud.get("mcp_inspection") == true

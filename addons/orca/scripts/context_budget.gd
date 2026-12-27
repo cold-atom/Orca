@@ -13,28 +13,41 @@ const MAX_SUMMARY_REPORT_CHARS := 2400
 const MAX_REQUEST_MESSAGES := 512
 const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
+const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
+const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const ResponsesProtocol = preload("res://addons/orca/scripts/responses_protocol.gd")
 const AnthropicMessages = preload("res://addons/orca/scripts/anthropic_messages.gd")
 const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 const Cloud = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
+const ApiClient = preload("res://addons/orca/scripts/api_client.gd")
 
 
-static func prepare(messages: Array, tools: Array, context_window: int, include_history_images: bool = true, hosted_output_tokens: int = 0, context_policy: Dictionary = {}, request_config: Dictionary = {}) -> Dictionary:
+static func prepare(messages: Array, tools: Array, context_window: int, include_history_images: bool = true, hosted_output_tokens: int = 0, context_policy: Dictionary = {}, request_config: Dictionary = {}, force_serial: bool = false) -> Dictionary:
 	var hosted := hosted_output_tokens > 0
-	# Apply both request limits to the outgoing messages. Keep canonical indices
+	# Apply request limits to outgoing copies. Keep canonical indices
 	# for turn compaction and for the controller's request-scoped context.
-	var outgoing := Cloud.project_history(messages, request_config)
+	var outgoing := _outgoing(messages, request_config)
 	var original_estimate := _estimate_projected(outgoing, tools, include_history_images, hosted, context_policy, request_config)
-	if context_window <= 0:
-		return _result(true, messages, false, 0, original_estimate, 0, 0, 0)
-	var final_reserve := hosted_output_tokens if hosted else clampi(context_window / 8, 512, 8192)
-	var tool_reserve := clampi(context_window / 32, 512, 8192) if not tools.is_empty() else 0
-	var input_limit := int(context_policy.get("max_input_tokens", request_config.get("context_input_limit", 0)))
-	var input_budget := mini(context_window - final_reserve, input_limit) - tool_reserve if input_limit > 0 else context_window - final_reserve - tool_reserve
-	if input_budget <= 0:
-		return _result(false, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve, "The selected model's context window is too small for Orca's response reserves.")
-	if original_estimate <= input_budget and outgoing.size() <= MAX_REQUEST_MESSAGES:
-		return _result(true, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve)
+	var has_context_limit := context_window > 0
+	var final_reserve := 0
+	var tool_reserve := 0
+	var input_budget := 0
+	if has_context_limit:
+		final_reserve = hosted_output_tokens if hosted else clampi(context_window / 8, 512, 8192)
+		tool_reserve = clampi(context_window / 32, 512, 8192) if not tools.is_empty() else 0
+		var input_limit := int(context_policy.get("max_input_tokens", request_config.get("context_input_limit", 0)))
+		input_budget = mini(context_window - final_reserve, input_limit) - tool_reserve if input_limit > 0 else context_window - final_reserve - tool_reserve
+		if input_budget <= 0:
+			return _result(false, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve, "The selected model's context window is too small for Orca's response reserves.")
+	var wire_error := ""
+	var smallest_over_message_limit := 0
+	if not has_context_limit or original_estimate <= input_budget:
+		if not has_context_limit or outgoing.size() <= MAX_REQUEST_MESSAGES:
+			wire_error = _wire_limit_error(messages, tools, include_history_images, request_config, force_serial)
+			if wire_error.is_empty():
+				return _result(true, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve)
+		else:
+			smallest_over_message_limit = outgoing.size()
 
 	var marker_present := _has_notice(messages)
 	var removable_start := 2 if marker_present else 1
@@ -45,7 +58,6 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 		prefix.append({"role": "system", "content": COMPACTION_NOTICE})
 	var dropped_turns := 0
 	var turn_start := removable_start
-	var smallest_token_fitting_count := outgoing.size() if original_estimate <= input_budget else 0
 	for boundary in boundaries:
 		var turn_end: int = boundary["end"]
 		var removed_count := turn_end - removable_start
@@ -59,24 +71,62 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 		var summary_options := [summary] if completed else [summary, []]
 		for retained_summary: Array in summary_options:
 			var candidate := prefix + retained_summary + suffix
-			outgoing = Cloud.project_history(candidate, request_config)
-			if smallest_token_fitting_count > 0 and outgoing.size() >= smallest_token_fitting_count:
+			outgoing = _outgoing(candidate, request_config)
+			if smallest_over_message_limit > 0 and outgoing.size() >= smallest_over_message_limit:
 				continue
 			var estimate := _estimate_projected(outgoing, tools, include_history_images, hosted, context_policy, request_config)
-			if estimate > input_budget:
+			if has_context_limit and estimate > input_budget:
 				continue
-			if outgoing.size() <= MAX_REQUEST_MESSAGES:
-				var result := _result(true, candidate, true, dropped_turns, estimate, input_budget, final_reserve, tool_reserve)
-				result["removed_start"] = removable_start
-				result["removed_count"] = removed_count
-				result["inserted_count"] = retained_summary.size() + (0 if marker_present else 1)
-				return result
-			smallest_token_fitting_count = outgoing.size()
+			if has_context_limit and outgoing.size() > MAX_REQUEST_MESSAGES:
+				smallest_over_message_limit = outgoing.size()
+				continue
+			wire_error = _wire_limit_error(candidate, tools, include_history_images, request_config, force_serial)
+			if not wire_error.is_empty():
+				continue
+			var result := _result(true, candidate, true, dropped_turns, estimate, input_budget, final_reserve, tool_reserve)
+			result["removed_start"] = removable_start
+			result["removed_count"] = removed_count
+			result["inserted_count"] = retained_summary.size() + (0 if marker_present else 1)
+			return result
 
 	var error := "The conversation could not be compacted to fit the selected model's safe input budget. Shorten the prompt, start a new conversation, or choose a model with a larger context window."
-	if smallest_token_fitting_count > 0:
-		error = "Orca could not safely compact this request to its %d-message limit. The smallest version within the token budget still has %d messages. Start a new conversation to continue." % [MAX_REQUEST_MESSAGES, smallest_token_fitting_count]
+	if not wire_error.is_empty():
+		error = wire_error
+	elif smallest_over_message_limit > 0:
+		error = "Orca could not safely compact this request to its %d-message limit. The smallest version within the token budget still has %d messages. Start a new conversation to continue." % [MAX_REQUEST_MESSAGES, smallest_over_message_limit]
 	return _result(false, messages, false, 0, original_estimate, input_budget, final_reserve, tool_reserve, error)
+
+
+static func _wire_limit_error(messages: Array, tools: Array, include_history_images: bool, config: Dictionary, force_serial: bool) -> String:
+	var pages := AttachmentManager.project_pages(messages)
+	if pages.has("error") or (pages.get("has_pages", false) and (not include_history_images or config.get("provider") == "orca_cloud")):
+		return "Invalid or unavailable PDF page evidence."
+	var active_user := ImageAttachments.latest_user_index(messages)
+	var with_pages: Array = pages["messages"]
+	var unique_ids := {}
+	var image_bytes := 0
+	for index in with_pages.size():
+		var message = with_pages[index]
+		if not message is Dictionary or not message.get("images") is Array:
+			continue
+		for image in message["images"]:
+			if not image is Dictionary:
+				continue
+			# Transport bounds validation of all retained records, even those
+			# omitted from a text-only wire copy. Rendered pages count here too.
+			unique_ids[image.get("id")] = true
+			if unique_ids.size() > ImageAttachments.MAX_SESSION_IMAGES:
+				return ApiClient.IMAGE_REQUEST_LIMIT_ERROR
+			# A repeated PNG costs bytes each time it is sent, even when it
+			# consumes only one unique slot. Skip building definitely oversized bodies.
+			if include_history_images or index >= active_user:
+				image_bytes += str(image.get("data", "")).length()
+				if image_bytes > ImageAttachments.MAX_REQUEST_BYTES:
+					return ApiClient.REQUEST_BYTES_LIMIT_ERROR
+	var prepared := ApiClient.build_request_body(with_pages, tools, config, include_history_images, active_user, force_serial)
+	if not prepared.get("success", false):
+		return prepared["error"]
+	return ApiClient.REQUEST_BYTES_LIMIT_ERROR if ApiClient.request_body_bytes(prepared["body"]) > ImageAttachments.MAX_REQUEST_BYTES else ""
 
 
 static func _turn_summary(messages: Array, start: int, end: int, completed: bool) -> Array:
@@ -97,6 +147,12 @@ static func _turn_summary(messages: Array, start: int, end: int, completed: bool
 		reference_paths.append(reference["filepath"])
 	if not reference_paths.is_empty():
 		attachment_note += "\nOriginal script reference paths: " + _summary_excerpt(", ".join(reference_paths), 800) + ". Source snapshots were omitted; obtain fresh saved or active source before further work."
+	var files = user.get("text_attachments", [])
+	if TextAttachments.validate(files).is_empty() and not files.is_empty():
+		var names := PackedStringArray()
+		for file in files:
+			names.append(file["name"])
+		attachment_note += "\nEarlier files (contents omitted; ask for reattachment if needed): " + _summary_excerpt(JSON.stringify(names), 800)
 	return [
 		{"role": "user", "content": SUMMARY_REQUEST_PREFIX + _summary_excerpt(request, MAX_SUMMARY_REQUEST_CHARS) + attachment_note},
 		{"role": "assistant", "content": SUMMARY_REPORT_PREFIX + _summary_excerpt(report, MAX_SUMMARY_REPORT_CHARS)},
@@ -113,11 +169,16 @@ static func _summary_excerpt(text: String, maximum: int) -> String:
 
 
 static func estimate_tokens(messages: Array, tools: Array, include_history_images: bool = true, hosted: bool = false, context_policy: Dictionary = {}, request_config: Dictionary = {}) -> int:
-	return _estimate_projected(Cloud.project_history(messages, request_config), tools, include_history_images, hosted, context_policy, request_config)
+	return _estimate_projected(_outgoing(messages, request_config), tools, include_history_images, hosted, context_policy, request_config)
+
+
+static func _outgoing(messages: Array, request_config: Dictionary) -> Array:
+	var projected := Cloud.project_history(messages, request_config)
+	return AttachmentManager.project_pages(projected).get("messages", projected)
 
 
 static func _estimate_projected(messages: Array, tools: Array, include_history_images: bool, hosted: bool, context_policy: Dictionary, request_config: Dictionary) -> int:
-	var text_messages := ImageAttachments.project_messages(ScriptReferences.request_messages(messages), include_history_images)
+	var text_messages := ImageAttachments.project_messages(TextAttachments.request_messages(messages), include_history_images)
 	var image_tokens := 0
 	var opaque_tokens := 0
 	for message in text_messages:
@@ -262,19 +323,18 @@ static func _removable_turn_ends(messages: Array, start: int, end: int) -> Array
 static func _consume_matching_results(messages: Array, calls: Array, start: int, end: int) -> bool:
 	if start + calls.size() > end:
 		return false
-	var expected := PackedStringArray()
+	var expected := {}
 	for call in calls:
 		if typeof(call) != TYPE_DICTIONARY:
 			return false
-		var call_id := str(call.get("id", ""))
-		if call_id.is_empty() or call_id in expected:
+		var call_id = call.get("id")
+		if not call_id is String or call_id.strip_edges().is_empty() or expected.has(call_id):
 			return false
-		expected.append(call_id)
+		expected[call_id] = true
 	for offset in range(calls.size()):
 		var message = messages[start + offset]
-		if _role(message) != "tool" or str(message.get("tool_call_id", "")) not in expected:
+		if _role(message) != "tool" or not expected.erase(message.get("tool_call_id")):
 			return false
-		expected.erase(str(message.get("tool_call_id", "")))
 	return expected.is_empty()
 
 

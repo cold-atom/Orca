@@ -905,6 +905,8 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 		return _tool_error(validation_error)
 	if not FileAccess.file_exists(filepath):
 		return _tool_error("File does not exist at path: " + filepath)
+	if filepath.get_extension().to_lower() == "pdf":
+		return _tool_error("Attach a .pdf copy with the paperclip to inspect its pages.")
 	var file := FileAccess.open(filepath, FileAccess.READ)
 	if file == null:
 		return _tool_error("Could not open file for reading.")
@@ -912,6 +914,9 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 		file.close()
 		return _tool_error("File exceeds the 2 MB read limit.")
 	var sample := file.get_buffer(mini(file.get_length(), 4096))
+	if _has_pdf_header(sample):
+		file.close()
+		return _tool_error("Attach a .pdf copy with the paperclip to inspect its pages.")
 	if 0 in sample:
 		file.close()
 		return _tool_error("Binary files cannot be read as text.")
@@ -1105,12 +1110,16 @@ static func _search_files(query: String, path: String, file_glob: String, case_s
 
 static func _search_text_file(filepath: String, query: String, case_sensitive: bool, matches: Array[Dictionary], max_results: int, deadline: int) -> Dictionary:
 	if not _validate_path(filepath, false).is_empty(): return {"skipped": "unsafe_path"}
+	if filepath.get_extension().to_lower() == "pdf": return {"skipped": "pdf"}
 	var file := FileAccess.open(filepath, FileAccess.READ)
 	if file == null or file.get_length() > MAX_SEARCH_FILE_BYTES:
 		if file != null:
 			file.close()
 		return {"skipped": "unreadable" if file == null else "oversized"}
 	var sample := file.get_buffer(mini(file.get_length(), 4096))
+	if _has_pdf_header(sample):
+		file.close()
+		return {"skipped": "pdf"}
 	if 0 in sample:
 		file.close()
 		return {"skipped": "binary"}
@@ -1130,6 +1139,12 @@ static func _search_text_file(filepath: String, query: String, case_sensitive: b
 	var incomplete := not file.eof_reached() and matches.size() < max_results and Time.get_ticks_msec() > deadline
 	file.close()
 	return {"searched": true, "truncated": incomplete}
+
+
+static func _has_pdf_header(sample: PackedByteArray) -> bool:
+	var start := 3 if sample.slice(0, 3) == PackedByteArray([0xef, 0xbb, 0xbf]) else 0
+	return sample.slice(start, start + 5) == "%PDF-".to_ascii_buffer()
+
 
 static func prepare_file_patch(change_id: String, filepath: String, base_hash: String, edits: Array) -> Dictionary:
 	var validation_error := _validate_path(filepath, true)

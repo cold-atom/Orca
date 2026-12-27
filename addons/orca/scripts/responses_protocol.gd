@@ -82,7 +82,10 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 
 static func completion(data: Dictionary, config: Dictionary) -> Dictionary:
 	if data.get("status") != "completed" or data.get("error") != null or data.get("incomplete_details") != null:
-		return _failure("Responses did not complete successfully (status: %s)." % str(data.get("status", "missing")).left(40))
+		var status = data.get("status")
+		if status not in ["completed", "incomplete", "failed", "queued", "in_progress", "cancelled"]:
+			status = "unknown"
+		return _failure("Responses did not complete successfully (status: %s)." % status)
 	var output := _output(data.get("output"), config, true)
 	if not output.get("success", false):
 		return output

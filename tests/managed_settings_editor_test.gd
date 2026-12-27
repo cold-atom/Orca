@@ -136,7 +136,7 @@ func _run() -> void:
 	root.add_child(chat)
 	for frame in 4:
 		await process_frame
-	check(chat.image_button.disabled and not chat._image_intake_error(1).is_empty(), "text-only hosted catalog disables image intake")
+	check(not chat.image_button.disabled and not chat._image_intake_error(1).is_empty(), "text-only hosted catalog allows text files and disables image intake")
 	account.models[0]["image_input"] = true
 	account.changed.emit()
 	check(not chat.image_button.disabled and chat._image_intake_error(1).is_empty(), "hosted catalog refresh enables the selected vision model without a probe")
@@ -146,7 +146,7 @@ func _run() -> void:
 	check(chat._accept_prepared_images([prepared["image"]]) and chat._draft_images.size() == 1, "hosted vision model accepts a prepared image in the real composer")
 	account.models[0]["image_input"] = false
 	account.changed.emit()
-	check(chat.image_button.disabled and chat._draft_images.size() == 1, "capability loss disables new intake while retaining the draft image")
+	check(not chat.image_button.disabled and not chat._image_intake_error(1).is_empty() and chat._draft_images.size() == 1, "capability loss disables new images while retaining the draft image and text picker")
 	chat.free()
 	view.free()
 	account.free()

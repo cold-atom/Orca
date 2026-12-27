@@ -31,8 +31,8 @@ func apply_serial_tool_options(body: Dictionary, config: Dictionary) -> void:
 		body["parallel_tool_calls"] = false
 
 
-func prepare_messages(messages: Array, config: Dictionary) -> Array:
-	var prepared := super.prepare_messages(messages, config)
+func prepare_messages(messages: Array, config: Dictionary, active_user: int = -1) -> Array:
+	var prepared := super.prepare_messages(messages, config, active_user)
 	if config.get("continuation_style", "standard") == "deepseek":
 		for index in range(prepared.size()):
 			if typeof(prepared[index]) == TYPE_DICTIONARY and typeof(messages[index]) == TYPE_DICTIONARY and messages[index].get("role") == "assistant" and typeof(messages[index].get("reasoning_content")) == TYPE_STRING:

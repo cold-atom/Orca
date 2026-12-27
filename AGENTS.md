@@ -36,6 +36,7 @@ Update `DEVELOPMENT.md` whenever a change alters architecture, tool behavior, sa
 | `addons/orca/scripts/agent_controller.gd` | History, permissions, tool loop, approvals, startup checks and Stop. |
 | `addons/orca/scripts/context_budget.gd` | Request estimates, reserves and complete-turn compaction. |
 | `addons/orca/scripts/image_attachments.gd` | Bounded immutable still images, capability-aware history projection, multimodal requests and reserves. |
+| `addons/orca/scripts/attachment_manager.gd` | Read-only, turn-scoped file inspection and verified PDF processing. |
 | `addons/orca/scripts/image_capability.gd` | Exact-profile image-input capability and explicit unknown-profile configuration. |
 | `addons/orca/scripts/image_attachment_tray.gd` | Composer and message thumbnail trays with removal and preview actions. |
 | `addons/orca/scripts/script_references.gd` | Script-reference validation, source snapshots and request projection. |

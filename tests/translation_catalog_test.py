@@ -96,6 +96,29 @@ class TranslationCatalogTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_po('msgid "Apply"\nmsgstr "Aplicar"\n\nmsgid "Apply"\nmsgstr "Aplicar"\n')
 
+    def test_attachment_tooltips_and_errors_have_translations(self):
+        catalog = parse_po((ROOT / "translations" / "es.po").read_text(encoding="utf-8"))
+        files = (ROOT / "scripts" / "text_attachments.gd").read_text(encoding="utf-8")
+        chat = (ROOT / "scripts" / "chat_window.gd").read_text(encoding="utf-8")
+        tooltip = chat.split("func _sync_image_button(", 1)[1].split("\nfunc ", 1)[0]
+        labels = [ast.literal_eval(s) for s in STRING.findall(tooltip) if s[1].isupper()]
+        labels.extend(re.findall(r'const \w+_ERROR := "([^"]+)"', files))
+        manager = (ROOT / "scripts" / "attachment_manager.gd").read_text(encoding="utf-8")
+        labels.extend(re.findall(r'const \w+_ERROR := "([^"]+)"', manager))
+        worker = (ROOT / "scripts" / "pdf_attachment_worker.gd").read_text(encoding="utf-8")
+        labels.extend(re.findall(r'const (?:\w+_ERROR|FAILED|CANCELLED) := "([^"]+)"', worker))
+        errors = worker.split("const ERRORS := {", 1)[1].split("\n}", 1)[0]
+        labels.extend(re.findall(r'"[^"]+": "([^"]+)"', errors))
+        labels.extend(["Inspect attachments", "List attachments", "Read attachment", "Search attachment",
+                       "Render PDF page", "PDF documents", "PDF · %d bytes",
+                       "Choose up to four images and four text files, PDFs or scripts.",
+                       "Preparing Orca’s verified PDF worker. Send again when it’s ready.",
+                       "%s · PDF · %d bytes\nReattach for another turn.",
+                       "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."])
+        labels.extend(re.findall(r'\{"error": "([^"]+)"\}', files))
+        self.assertGreaterEqual(len(labels), 8)
+        self.assertEqual(sorted(set(labels) - catalog.keys()), [])
+
     def test_configured_command_settings_errors_have_translations(self):
         catalog = parse_po((ROOT / "translations" / "es.po").read_text(encoding="utf-8"))
         settings = (ROOT / "scripts" / "configured_commands.gd").read_text(encoding="utf-8")

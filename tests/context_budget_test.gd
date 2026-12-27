@@ -1,6 +1,17 @@
 extends SceneTree
 
 const ContextBudget = preload("res://addons/orca/scripts/context_budget.gd")
+const Client = preload("res://addons/orca/scripts/api_client.gd")
+const Images = preload("res://addons/orca/scripts/image_attachments.gd")
+const Attachment = preload("res://addons/orca/scripts/attachment_manager.gd")
+const Vision = preload("res://addons/orca/scripts/image_capability.gd")
+const Responses = preload("res://addons/orca/scripts/responses_protocol.gd")
+
+class CaptureClient extends Client:
+	var bodies: Array[Dictionary] = []
+	func _perform_request(_id: int, _endpoint: Dictionary, _headers: PackedStringArray, body: Dictionary, _retry: bool, _retries: int) -> void:
+		bodies.append(body)
+		_is_requesting = false
 
 var _failures := PackedStringArray()
 
@@ -21,6 +32,8 @@ func _init() -> void:
 	_test_message_bound_without_token_pressure()
 	_test_uncompactable_message_bound()
 	_test_hosted_projection_and_private_reserve()
+	_test_pdf_image_envelope()
+	_test_pdf_byte_envelope()
 	_finish()
 
 
@@ -29,6 +42,13 @@ func _test_unknown_limit() -> void:
 	var result := ContextBudget.prepare(messages, [], 0)
 	_expect(result.get("success", false) and not result.get("compacted", true), "unknown context limits should continue without speculative compaction")
 	_expect(result.get("messages") == messages, "unknown context limits should preserve exact history")
+	var long_history := [messages[0]]
+	for index in 260:
+		long_history.append({"role": "user", "content": "Earlier request %d" % index})
+		long_history.append({"role": "assistant", "content": "Earlier report"})
+	long_history.append(messages[1])
+	result = ContextBudget.prepare(long_history, [], 0)
+	_expect(result.success and not result.compacted and result.messages == long_history, "an unknown Chat context retains the prior message-count behavior below transport caps")
 
 
 func _test_complete_turn_compaction() -> void:
@@ -287,6 +307,107 @@ func _test_hosted_projection_and_private_reserve() -> void:
 	messages[1]["tool_calls"][0]["function"]["arguments"] = "{}"
 	var invalid := ContextBudget._hosted_responses_projection(messages, _tools(), {})
 	_expect(not invalid.get("success", false), "mismatched private call arguments cannot enter the projection")
+
+
+func _test_pdf_image_envelope() -> void:
+	var config := {"provider": "azure", "base_url": "http://127.0.0.1:1/openai/v1", "model": "gpt-4o", "api_key": "synthetic", "api_mode": "responses"}
+	config["image_input_override"] = {"binding": Vision.binding(config), "enabled": true}
+	var images := []
+	var picture := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	for index in 33:
+		picture.fill(Color8(index * 7, 140, 170))
+		images.append(Images.prepare_image(picture)["image"])
+	var history := [{"role": "system", "content": "System"}]
+	for index in range(0, 31, 4):
+		history.append({"role": "user", "content": "Earlier image turn %d" % index, "images": images.slice(index, mini(index + 4, 31))})
+		history.append({"role": "assistant", "content": "Earlier report %d" % index})
+	var active := _pdf_group(images[32])
+	active[0]["images"] = [images[31]]
+	var call: Dictionary = active[1]["tool_calls"][0]
+	var completion := Responses.completion({"status": "completed", "output": [
+		{"id": "retained_reasoning", "type": "reasoning", "encrypted_content": "opaque test evidence"},
+		{"id": "render_item", "type": "function_call", "call_id": call.id, "name": Attachment.NAME, "arguments": call.function.arguments},
+	]}, config)
+	active[1] = completion["response"]["choices"][0]["message"]
+	const WINDOW := 256000
+	var tools := [Attachment.definition(true, true, false)]
+	var client := CaptureClient.new()
+	var failures: Array[Dictionary] = []
+	client.request_failed.connect(func(_id: int, error: Dictionary): failures.append(error))
+	var initial := history + active.slice(0, 1)
+	var before := ContextBudget.prepare(initial, tools, WINDOW, true, 0, {}, config)
+	client.send_chat_completion(before.messages, tools, config)
+	_expect(before.success and not before.compacted and client.bodies.size() == 1, "32 distinct images fit before rendering a page")
+	var canonical := history + active
+	client.send_chat_completion(canonical, tools, config)
+	_expect(failures.size() == 1 and failures[0].message.contains("32 unique-image"), "transport still rejects a 33rd distinct image without compaction")
+	var after := ContextBudget.prepare(canonical, tools, WINDOW, true, 0, {}, config)
+	var retained: Array = after.messages
+	_expect(after.success and after.compacted and after.dropped_turns == 1 and after.estimated_tokens <= after.input_budget, "the 33rd image triggers complete-turn compaction despite ample token headroom")
+	_expect(retained.slice(retained.size() - active.size()) == active and not retained.any(func(message): return images[0] in message.get("images", [])), "image compaction preserves the current user attachment, opaque packet, complete call and page result")
+	client.send_chat_completion(retained, tools, config)
+	if client.bodies.size() == 2:
+		var input: Array = client.bodies.back().input
+		_expect(input[-4].encrypted_content == "opaque test evidence" and input[-2].call_id == call.id and input[-1].content[1].image_url.ends_with(images[32].data), "transport sends the exact encrypted state, result and projected page after compaction")
+	else:
+		_expect(false, "the compacted request should pass the actual transport cap")
+	var finalized := ContextBudget.prepare(canonical, [], WINDOW, true, 0, {}, config)
+	var count := client.bodies.size()
+	client.send_chat_completion(finalized.messages, [], config)
+	_expect(finalized.success and finalized.compacted and client.bodies.size() == count + 1 and not client.bodies.back().has("tools"), "no-tools finalization can keep rendered evidence while removing earlier complete image turns")
+	var impossible := ContextBudget.prepare(canonical, [], 4096, true, 0, {}, config)
+	_expect(not impossible.success and impossible.messages == canonical, "a protected active group that cannot fit remains indivisible")
+
+	var repeated := canonical.duplicate(true)
+	repeated.back()[Attachment.PAGE_FIELD].image = images[0]
+	var reused := ContextBudget.prepare(repeated, tools, WINDOW, true, 0, {}, config)
+	count = client.bodies.size()
+	client.send_chat_completion(reused.messages, tools, config)
+	_expect(reused.success and not reused.compacted and client.bodies.size() == count + 1, "33 image occurrences using 32 distinct PNGs need no count compaction")
+	client.free()
+
+
+func _test_pdf_byte_envelope() -> void:
+	var config := {"provider": "openai", "base_url": "https://api.openai.com/v1", "model": "gpt-4o", "api_key": "synthetic"}
+	var pixels := Crypto.new().generate_random_bytes(512 * 512 * 3)
+	var picture := Image.create_from_data(512, 512, false, Image.FORMAT_RGB8, pixels)
+	var image: Dictionary = Images.prepare_image(picture)["image"]
+	var history := [{"role": "system", "content": "System"}]
+	var copies := int(Images.MAX_REQUEST_BYTES / float(image.data.length())) - 2
+	for index in copies:
+		history.append({"role": "user", "content": "Earlier image turn %d" % index, "images": [image]})
+		history.append({"role": "assistant", "content": "Earlier report"})
+	var active := _pdf_group(image)
+	var messages := history + active
+	var client := CaptureClient.new()
+	var failures: Array[Dictionary] = []
+	client.request_failed.connect(func(_id: int, error: Dictionary): failures.append(error))
+	client.send_chat_completion(messages, [], config)
+	var base_bytes := JSON.stringify(client.bodies.back()).to_utf8_buffer().size()
+	messages[1].content += "x".repeat(Images.MAX_REQUEST_BYTES - base_bytes)
+	var at_limit := ContextBudget.prepare(messages, [], 0, true, 0, {}, config)
+	client.send_chat_completion(at_limit.messages, [], config)
+	_expect(at_limit.success and not at_limit.compacted and client.bodies.size() == 2 and JSON.stringify(client.bodies.back()).to_utf8_buffer().size() == Images.MAX_REQUEST_BYTES, "a projected body of exactly 16 MiB fits even with many repeated PNGs")
+	messages[1].content += "x"
+	client.send_chat_completion(messages, [], config)
+	_expect(failures.size() == 1 and failures[0].message.contains("16 MiB"), "the unchanged transport rejects one byte over its cap")
+	var over := ContextBudget.prepare(messages, [], 0, true, 0, {}, config)
+	var retained: Array = over.messages
+	_expect(over.success and over.compacted and over.dropped_turns == 1 and retained.slice(retained.size() - active.size()) == active, "one byte over compacts complete historical turns even if the model's token window is unknown")
+	client.send_chat_completion(retained, [], config)
+	_expect(client.bodies.size() == 3, "byte-limited compaction must fit the actual encoded request")
+	client.free()
+
+
+func _pdf_group(image: Dictionary) -> Array:
+	var handle := "b".repeat(24)
+	var call := {"id": "render_page", "type": "function", "function": {"name": Attachment.NAME,
+		"arguments": JSON.stringify({"action": "render", "id": handle, "start_page": 2})}}
+	return [
+		{"role": "user", "content": "Inspect the selected page", "text_attachments": [{"name": "layout.pdf", "kind": "pdf", "bytes": 100}]},
+		{"role": "assistant", "content": "", "tool_calls": [call]},
+		{"role": "tool", "tool_call_id": call.id, "content": "Page follows", Attachment.PAGE_FIELD: {"page": 2, "id": handle, "image": image}},
+	]
 
 
 func _tools() -> Array:

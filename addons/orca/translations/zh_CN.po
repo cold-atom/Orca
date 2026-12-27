@@ -1791,6 +1791,177 @@ msgstr "更新检查已取消。"
 msgid "Update cancelled."
 msgstr "更新已取消。"
 
+msgid "Attach files"
+msgstr "添加附件"
+
+msgid "Drop files to attach"
+msgstr "松开以添加文件"
+
+msgid "Remove file"
+msgstr "移除文件"
+
+msgid "Text files and scripts"
+msgstr "文本文件和脚本"
+
+msgid "%s · %d bytes\nPreview attached text"
+msgstr "%s · %d 字节\n预览文本附件"
+
+msgid "Attach UTF-8 text up to 1 MiB. Files over 64 KiB require attachment tools and share excerpts for one turn. Drag project files from Godot's FileSystem.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "可添加最大 1 MiB 的 UTF-8 文本。超过 64 KiB 的文件需要附件工具，仅在本轮分享片段。可从 Godot 的文件系统面板拖入项目文件。\n从桌面拖到这里的文件会被 Godot 导入，可能覆盖项目中的同名文件。"
+
+msgid "Choose up to four images for %s (PNG, JPEG or WebP), or paste a screenshot."
+msgstr "可为 %s 选择最多四张图片（PNG、JPEG 或 WebP），也可以粘贴截图。"
+
+msgid "Previous session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels."
+msgstr "会话中先前的图片已保留。后续文本消息将发送占位符和已有的描述，不发送图片像素。"
+
+msgid "Choose up to four images and four text files or scripts."
+msgstr "最多选择四张图片和四个文本文件或脚本。"
+
+msgid "Attach up to four text files, PDFs and scripts combined."
+msgstr "文本文件、PDF 和脚本合计最多可附加四个。"
+
+msgid "Choose up to four images and four text files, PDFs or scripts."
+msgstr "最多选择四张图片，并可另选合计四个文本文件、PDF 或脚本。"
+
+msgid "PDF documents"
+msgstr "PDF 文档"
+
+msgid "PDF · %d bytes"
+msgstr "PDF · %d 字节"
+
+msgid "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."
+msgstr "%s · PDF · %d 字节\n模型可在发送该文件的轮次中查看它。"
+
+msgid "%s · PDF · %d bytes\nReattach for another turn."
+msgstr "%s · PDF · %d 字节\n如需在其他轮次使用，请重新附加。"
+
+msgid "PDFs up to 8 MiB use attachment tools for one turn. Selected pages can be rendered for vision-capable models."
+msgstr "不超过 8 MiB 的 PDF 可在发送轮次中使用附件工具查看。支持图像输入的模型可接收指定页面的渲染图像。"
+
+msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
+msgstr "发送后按需检查 PDF。模型可在本轮请求元数据、文本或指定页面的图像。仅含图像的页面需要支持图像输入的模型，或者改用可搜索的 PDF。目前不支持本地 OCR。"
+
+msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "PDF 需要启用了 Agent 工具的自带密钥模型或本地模型。请选择兼容的模型或移除 PDF。草稿已保留。"
+
+msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
+msgstr "PDF 功能需要经过验证的 Orca PDF 处理组件。草稿已保留。"
+
+msgid "Preparing Orca’s verified PDF worker. Send again when it’s ready."
+msgstr "正在准备经过验证的 Orca PDF 处理组件。准备完成后请重新发送。"
+
+msgid "PDF attachments allow up to 8 MiB per file and 16 MiB per message."
+msgstr "PDF 附件单个文件最多 8 MiB，每条消息合计最多 16 MiB。"
+
+msgid "Choose a readable PDF file. PDF attachments allow up to 8 MiB per file."
+msgstr "请选择可读取的 PDF 文件。每个 PDF 附件最多 8 MiB。"
+
+msgid "Render PDF page"
+msgstr "渲染 PDF 页面"
+
+msgid "PDF inspection was stopped."
+msgstr "已停止检查 PDF。"
+
+msgid "PDF processing failed or reached its time or memory limit. No page evidence was returned."
+msgstr "PDF 处理失败，或已达到时间或内存上限。未返回页面内容。"
+
+msgid "The selected PDF is damaged or unsupported."
+msgstr "所选 PDF 已损坏或不受支持。"
+
+msgid "Encrypted or password-protected PDFs are unsupported."
+msgstr "不支持加密或受密码保护的 PDF。"
+
+msgid "The PDF has no readable page count or exceeds the 500-page limit."
+msgstr "无法读取 PDF 页数，或已超出 500 页上限。"
+
+msgid "Select a valid one-based page range within the document."
+msgstr "请选择文档内有效的页码范围，页码从 1 开始。"
+
+msgid "The requested offset is outside the extracted page text."
+msgstr "请求的偏移量超出了该页提取文本的范围。"
+
+msgid "The selected PDF page could not be rendered."
+msgstr "无法渲染选定的 PDF 页面。"
+
+msgid "The PDF result exceeded its output limit."
+msgstr "PDF 处理结果超出了输出上限。"
+
+msgid "PDF inspection budget exhausted. Report partial coverage."
+msgstr "已达到 PDF 检查上限。检查仅覆盖部分内容。"
+
+msgid "Use info, read, search or render for a PDF."
+msgstr "请对 PDF 使用 info、read、search 或 render。"
+
+msgid "Unexpected PDF argument."
+msgstr "不支持的 PDF 参数。"
+
+msgid "Use a valid one-based page range and text offset."
+msgstr "请使用从 1 开始的有效页码范围和文本偏移量。"
+
+msgid "PDF rendering requires confirmed vision for this turn. Use text extraction when available."
+msgstr "渲染 PDF 需要确认本轮支持图像输入。若页面含有文本，请使用文本提取。"
+
+msgid "Render requires one valid start_page."
+msgstr "render 需要一个有效的 start_page。"
+
+msgid "This page image is already in the current turn. Use that evidence."
+msgstr "本轮已包含该页的图像，请参考现有图像。"
+
+msgid "This turn reached its four rendered PDF pages limit."
+msgstr "本轮已达到四个 PDF 页面图像的上限。"
+
+msgid "Search needs a single-line literal query of 1–128 characters."
+msgstr "请使用 1 至 128 个字符的单行文本进行精确匹配。"
+
+msgid "Attachment unavailable for this turn. Ask the user to reattach it."
+msgstr "本轮无法访问该附件。请让用户重新附加文件。"
+
+msgid "Attachment result too large. Request a smaller excerpt."
+msgstr "附件的处理结果过大。请请求更短的摘录。"
+
+msgid "Attach up to four text files and scripts combined."
+msgstr "文本文件和脚本合计最多可添加四个。"
+
+msgid "Choose a nonempty UTF-8 text file up to 1 MiB."
+msgstr "请选择不超过 1 MiB 的非空 UTF-8 文本文件。"
+
+msgid "Large text files allow up to 1 MiB each, 2 MiB per message, 131072 lines and 16384 characters per line."
+msgstr "大文本文件每个最大 1 MiB，每条消息最多 2 MiB，每个文件最多 131072 行，每行最多 16384 个字符。"
+
+msgid "Files over 64 KiB need a model with attachment tools. Choose a compatible model or remove the large files. Your draft has been kept."
+msgstr "超过 64 KiB 的文件需要支持附件工具的模型。请选择兼容的模型或移除大文件。草稿已保留。"
+
+msgid "This attachment is unavailable. Reattach the file to use it again."
+msgstr "此附件不可用。如需再次使用，请重新添加文件。"
+
+msgid "%s · Start of file"
+msgstr "%s · 文件开头"
+
+msgid "%s · %d bytes · %d lines\nPreview start. The model can request excerpts this turn only."
+msgstr "%s · %d 字节 · %d 行\n预览文件开头。模型仅能在本轮请求文件片段。"
+
+msgid "%s · %d bytes · %d lines\nReattach for another turn."
+msgstr "%s · %d 字节 · %d 行\n如需在其他轮次使用，请重新添加。"
+
+msgid "Inspect attachments"
+msgstr "检查附件"
+
+msgid "List attachments"
+msgstr "列出附件"
+
+msgid "Read attachment"
+msgstr "读取附件"
+
+msgid "Search attachment"
+msgstr "搜索附件"
+
+msgid "Choose a supported local file outside protected folders and symbolic links."
+msgstr "请在受保护文件夹之外选择支持的本地文件，路径不能包含符号链接。"
+
+msgid "Save this project file before attaching it."
+msgstr "添加此项目文件前请先保存。"
+
 msgid "Attach images"
 msgstr "附加图像"
 

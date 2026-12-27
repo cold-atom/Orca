@@ -188,6 +188,8 @@ func _group_title() -> String:
 	var title := "Project activity"
 	if unique_names.size() == 1:
 		match str(unique_names.keys()[0]):
+			"inspect_attachment":
+				title = "Inspect attachments"
 			"read_file":
 				title = "Read file" if count == 1 else "Read files"
 			"list_directory":

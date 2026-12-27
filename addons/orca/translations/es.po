@@ -1791,6 +1791,177 @@ msgstr "Búsqueda de actualizaciones cancelada."
 msgid "Update cancelled."
 msgstr "Actualización cancelada."
 
+msgid "Attach files"
+msgstr "Adjuntar archivos"
+
+msgid "Drop files to attach"
+msgstr "Suelta los archivos para adjuntarlos"
+
+msgid "Remove file"
+msgstr "Quitar archivo"
+
+msgid "Text files and scripts"
+msgstr "Archivos de texto y scripts"
+
+msgid "%s · %d bytes\nPreview attached text"
+msgstr "%s · %d bytes\nVista previa del texto adjunto"
+
+msgid "Attach UTF-8 text up to 1 MiB. Files over 64 KiB require attachment tools and share excerpts for one turn. Drag project files from Godot's FileSystem.\nGodot imports desktop files dropped here and can overwrite project files with the same name."
+msgstr "Adjunta texto UTF-8 de hasta 1 MiB. Los archivos de más de 64 KiB requieren herramientas para adjuntos y comparten fragmentos durante un turno. Arrastra archivos del proyecto desde el panel Sistema de archivos de Godot.\nGodot importa los archivos que sueltas aquí desde el escritorio y puede sobrescribir archivos del proyecto con el mismo nombre."
+
+msgid "Choose up to four images for %s (PNG, JPEG or WebP), or paste a screenshot."
+msgstr "Elige hasta cuatro imágenes para %s (PNG, JPEG o WebP) o pega una captura de pantalla."
+
+msgid "Previous session images are preserved. Text follow-ups send placeholders and any earlier descriptions instead of image pixels."
+msgstr "Se conservan las imágenes anteriores. Los mensajes de texto posteriores envían marcadores y las descripciones previas en lugar de los píxeles."
+
+msgid "Choose up to four images and four text files or scripts."
+msgstr "Elige hasta cuatro imágenes y cuatro archivos de texto o scripts."
+
+msgid "Attach up to four text files, PDFs and scripts combined."
+msgstr "Adjunta hasta cuatro archivos de texto, PDF y scripts en total."
+
+msgid "Choose up to four images and four text files, PDFs or scripts."
+msgstr "Elige hasta cuatro imágenes y un total de cuatro archivos de texto, PDF o scripts."
+
+msgid "PDF documents"
+msgstr "Documentos PDF"
+
+msgid "PDF · %d bytes"
+msgstr "PDF · %d bytes"
+
+msgid "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."
+msgstr "%s · PDF · %d bytes\nEl modelo puede examinar este PDF durante el turno de envío."
+
+msgid "%s · PDF · %d bytes\nReattach for another turn."
+msgstr "%s · PDF · %d bytes\nVuelve a adjuntarlo en otro turno."
+
+msgid "PDFs up to 8 MiB use attachment tools for one turn. Selected pages can be rendered for vision-capable models."
+msgstr "Los PDF de hasta 8 MiB usan herramientas de adjuntos durante un turno. Los modelos con visión pueden ver imágenes de páginas seleccionadas."
+
+msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
+msgstr "Los PDF se examinan bajo demanda después de enviarlos. Durante este turno, el modelo puede pedir metadatos, texto o imágenes de páginas concretas. Para las páginas que solo contienen imágenes, usa un modelo con visión o un PDF con texto buscable. No hay OCR local."
+
+msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "Los PDF necesitan un modelo local o con tu propia clave y herramientas de agente. Elige un modelo compatible o quita los PDF. Se ha conservado tu borrador."
+
+msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
+msgstr "Para usar PDF necesitas el componente de PDF verificado de Orca. Se ha conservado tu borrador."
+
+msgid "Preparing Orca’s verified PDF worker. Send again when it’s ready."
+msgstr "Preparando el componente de PDF verificado de Orca. Vuelve a enviar cuando esté listo."
+
+msgid "PDF attachments allow up to 8 MiB per file and 16 MiB per message."
+msgstr "Los PDF adjuntos admiten hasta 8 MiB por archivo y 16 MiB por mensaje."
+
+msgid "Choose a readable PDF file. PDF attachments allow up to 8 MiB per file."
+msgstr "Elige un PDF que se pueda leer. Cada PDF adjunto puede ocupar hasta 8 MiB."
+
+msgid "Render PDF page"
+msgstr "Generar imagen de página PDF"
+
+msgid "PDF inspection was stopped."
+msgstr "Se detuvo la inspección del PDF."
+
+msgid "PDF processing failed or reached its time or memory limit. No page evidence was returned."
+msgstr "Falló el procesamiento del PDF o se alcanzó el límite de tiempo o memoria. No se obtuvieron datos de la página."
+
+msgid "The selected PDF is damaged or unsupported."
+msgstr "El PDF seleccionado está dañado o no es compatible."
+
+msgid "Encrypted or password-protected PDFs are unsupported."
+msgstr "No se admiten PDF cifrados ni protegidos con contraseña."
+
+msgid "The PDF has no readable page count or exceeds the 500-page limit."
+msgstr "No se pudo obtener el número de páginas del PDF o supera el límite de 500 páginas."
+
+msgid "Select a valid one-based page range within the document."
+msgstr "Selecciona un intervalo válido dentro del documento, con numeración desde 1."
+
+msgid "The requested offset is outside the extracted page text."
+msgstr "La posición solicitada está fuera del texto extraído de la página."
+
+msgid "The selected PDF page could not be rendered."
+msgstr "No se pudo generar la imagen de la página PDF seleccionada."
+
+msgid "The PDF result exceeded its output limit."
+msgstr "El resultado del PDF superó el límite de salida."
+
+msgid "PDF inspection budget exhausted. Report partial coverage."
+msgstr "Se alcanzó el límite de inspección del PDF. La cobertura es parcial."
+
+msgid "Use info, read, search or render for a PDF."
+msgstr "Para un PDF, usa info, read, search o render."
+
+msgid "Unexpected PDF argument."
+msgstr "Argumento de PDF inesperado."
+
+msgid "Use a valid one-based page range and text offset."
+msgstr "Usa un intervalo de páginas y una posición de texto válidos, con numeración desde 1."
+
+msgid "PDF rendering requires confirmed vision for this turn. Use text extraction when available."
+msgstr "Para generar imágenes de PDF se necesita visión confirmada en este turno. Extrae el texto si está disponible."
+
+msgid "Render requires one valid start_page."
+msgstr "Render requiere un valor válido de start_page."
+
+msgid "This page image is already in the current turn. Use that evidence."
+msgstr "La imagen de esta página ya está en el turno actual. Usa esa imagen."
+
+msgid "This turn reached its four rendered PDF pages limit."
+msgstr "Este turno alcanzó el límite de cuatro imágenes de páginas PDF."
+
+msgid "Search needs a single-line literal query of 1–128 characters."
+msgstr "La búsqueda necesita texto literal de una sola línea, de 1 a 128 caracteres."
+
+msgid "Attachment unavailable for this turn. Ask the user to reattach it."
+msgstr "El adjunto no está disponible en este turno. Pide al usuario que vuelva a adjuntarlo."
+
+msgid "Attachment result too large. Request a smaller excerpt."
+msgstr "El resultado del adjunto es demasiado grande. Pide un fragmento más corto."
+
+msgid "Attach up to four text files and scripts combined."
+msgstr "Adjunta hasta cuatro archivos en total entre textos y scripts."
+
+msgid "Choose a nonempty UTF-8 text file up to 1 MiB."
+msgstr "Elige un archivo de texto UTF-8 no vacío de hasta 1 MiB."
+
+msgid "Large text files allow up to 1 MiB each, 2 MiB per message, 131072 lines and 16384 characters per line."
+msgstr "Límites de texto: 1 MiB por archivo, 2 MiB por mensaje, 131072 líneas y 16384 caracteres por línea."
+
+msgid "Files over 64 KiB need a model with attachment tools. Choose a compatible model or remove the large files. Your draft has been kept."
+msgstr "Los archivos de más de 64 KiB requieren un modelo con herramientas para adjuntos. Elige un modelo compatible o quita los archivos grandes. Se conserva el borrador."
+
+msgid "This attachment is unavailable. Reattach the file to use it again."
+msgstr "Este adjunto no está disponible. Vuelve a adjuntar el archivo para usarlo de nuevo."
+
+msgid "%s · Start of file"
+msgstr "%s · Inicio del archivo"
+
+msgid "%s · %d bytes · %d lines\nPreview start. The model can request excerpts this turn only."
+msgstr "%s · %d bytes · %d líneas\nVista previa del inicio. El modelo puede solicitar fragmentos solo en este turno."
+
+msgid "%s · %d bytes · %d lines\nReattach for another turn."
+msgstr "%s · %d bytes · %d líneas\nVuelve a adjuntarlo para otro turno."
+
+msgid "Inspect attachments"
+msgstr "Inspeccionar adjuntos"
+
+msgid "List attachments"
+msgstr "Listar adjuntos"
+
+msgid "Read attachment"
+msgstr "Leer adjunto"
+
+msgid "Search attachment"
+msgstr "Buscar en el adjunto"
+
+msgid "Choose a supported local file outside protected folders and symbolic links."
+msgstr "Elige un archivo local compatible fuera de carpetas protegidas y sin enlaces simbólicos."
+
+msgid "Save this project file before attaching it."
+msgstr "Guarda este archivo del proyecto antes de adjuntarlo."
+
 msgid "Attach images"
 msgstr "Adjuntar imágenes"
 

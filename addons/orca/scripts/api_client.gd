@@ -1,6 +1,7 @@
 @tool
 extends Node
-const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
+const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
+const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd")
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 
@@ -28,6 +29,8 @@ const LIFECYCLE_REQUEST_ID_OPTION := "lifecycle_request_id"
 const INCLUDE_HISTORY_IMAGES_OPTION := "_orca_include_history_images"
 const SERIAL_TOOL_CALLS_OPTION := "_orca_serial_tool_calls"
 const GENERATION_TIMEOUT_MESSAGE := "The response exceeded the total generation deadline."
+const IMAGE_REQUEST_LIMIT_ERROR := "Image history exceeds the 32 unique-image request limit."
+const REQUEST_BYTES_LIMIT_ERROR := "The request exceeds the 16 MiB request limit. Start a new conversation or reduce attachments."
 const MAX_RESPONSE_BYTES := 16 * 1024 * 1024
 const MAX_SSE_LINE_BYTES := 1024 * 1024
 const MAX_SSE_EVENT_BYTES := 1024 * 1024
@@ -83,6 +86,7 @@ var _response_start_timeout_ms := CONNECT_TIMEOUT_MS
 var _inactivity_timeout_ms := INACTIVITY_TIMEOUT_MS
 var _legacy_timeout_defaults := false
 var _partial_response_detected := false
+var _private_attachment_request := false
 var _configured_api_mode := "chat_completions"
 var _request_config_snapshot: Dictionary = {}
 var _responses_reply: Dictionary = {}
@@ -158,10 +162,18 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 		request_failed.emit(lifecycle_request_id, _make_error("Invalid API URL. Use a complete http:// or https:// URL.", "configuration", false))
 		return
 
-	var reference_error := ScriptReferences.validate_messages(messages)
+	var reference_error := TextAttachments.validate_messages(messages)
 	if not reference_error.is_empty():
 		request_failed.emit(lifecycle_request_id, _make_error(reference_error, "configuration", false))
 		return
+	var original_user := ImageAttachments.latest_user_index(messages)
+	var pages := AttachmentManager.project_pages(messages)
+	if pages.has("error") or (pages.get("has_pages", false) and provider_id == "orca_cloud"):
+		request_failed.emit(lifecycle_request_id, _make_error("Invalid or unavailable PDF page evidence.", "configuration", false))
+		return
+	var private_attachment_request: bool = pages.get("has_pages", false) or (original_user >= 0 \
+		and messages[original_user].get("text_attachments", []).any(func(file): return not file.has("content")))
+	messages = pages["messages"]
 	var has_images := false
 	var validated_images := {}
 	for message in messages:
@@ -185,7 +197,7 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 			if not cached.is_empty() and typeof(image.get("data")) == TYPE_STRING and typeof(image.get("width")) in [TYPE_INT, TYPE_FLOAT] and typeof(image.get("height")) in [TYPE_INT, TYPE_FLOAT] and image["data"] == cached["data"] and image["width"] == cached["width"] and image["height"] == cached["height"]:
 				continue
 			if cached.is_empty() and validated_images.size() >= ImageAttachments.MAX_SESSION_IMAGES:
-				request_failed.emit(lifecycle_request_id, _make_error("Image history exceeds the 32 unique-image request limit.", "configuration", false))
+				request_failed.emit(lifecycle_request_id, _make_error(IMAGE_REQUEST_LIMIT_ERROR, "configuration", false))
 				return
 			if not ImageAttachments.valid_record(image):
 				request_failed.emit(lifecycle_request_id, _make_error("Invalid image attachments.", "configuration", false))
@@ -200,52 +212,28 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 			return
 		include_history_images = request_options[INCLUDE_HISTORY_IMAGES_OPTION]
 	if has_images:
-		var current_user := ImageAttachments.latest_user_index(messages)
-		var current_has_images: bool = current_user >= 0 and not messages[current_user].get("images", []).is_empty()
+		var current_has_images: bool = pages.get("has_pages", false) or (original_user >= 0 and not messages[original_user].get("images", []).is_empty())
 		if include_history_images and image_capability != "supported":
 			request_failed.emit(lifecycle_request_id, _make_error("Image input support changed or is unconfirmed for this request. Choose a vision-capable model or continue in a new text-only turn.", "configuration", false))
 			return
 		if not include_history_images and current_has_images:
 			request_failed.emit(lifecycle_request_id, _make_error("This request cannot send new image attachments. Remove the draft images or start a turn with a vision-capable model.", "configuration", false))
 			return
-	var projected := ImageAttachments.request_messages(ScriptReferences.request_messages(messages), include_history_images)
 	if request_options.has(SERIAL_TOOL_CALLS_OPTION) and typeof(request_options[SERIAL_TOOL_CALLS_OPTION]) != TYPE_BOOL:
 		request_failed.emit(lifecycle_request_id, _make_error("Invalid serial tool-call request policy.", "configuration", false))
 		return
-	var serial_tools: bool = request_options.get(SERIAL_TOOL_CALLS_OPTION, false) or tools.any(func(tool): return typeof(tool) == TYPE_DICTIONARY and typeof(tool.get("function")) == TYPE_DICTIONARY and tool["function"].get("name") in ["blender_workspace", "blender_session", "inspect_mcp"])
-	var body: Dictionary
-	if _configured_api_mode == "responses":
-		var converted := ResponsesProtocol.request_body(projected, tools, request_config, serial_tools)
-		if not converted.get("success", false):
-			request_failed.emit(lifecycle_request_id, _make_error(str(converted.get("error", "Invalid Responses request.")), "configuration", false))
-			return
-		body = converted["body"]
-	elif _configured_api_mode == "anthropic_messages":
-		var converted := AnthropicMessages.request_body(projected, tools, request_config, serial_tools)
-		if not converted.get("success", false):
-			request_failed.emit(lifecycle_request_id, _make_error(str(converted.get("error", "Invalid Anthropic request.")), "configuration", false))
-			return
-		body = converted["body"]
-	else:
-		projected = ChatContinuation.project(projected, request_config)
-		body = {"model": request_config.get("model", ""), "messages": provider.prepare_messages(projected, request_config), "stream": true, "stream_options": {"include_usage": true}}
-		if not tools.is_empty():
-			body["tools"] = tools
-			body["tool_choice"] = "auto"
-			if serial_tools: provider.apply_serial_tool_options(body, request_config)
-		provider.apply_chat_options(body, str(request_config.get("reasoning_effort", "default")))
-		if provider_id == "orca_cloud":
-			body["max_tokens"] = clampi(int(request_config.get("hosted_output_tokens", 8192)), 1, 8192)
-		for message in body["messages"]:
-			if typeof(message) == TYPE_DICTIONARY:
-				message.erase(ResponsesProtocol.PRIVATE_FIELD)
-				message.erase(AnthropicMessages.PRIVATE_FIELD)
-	if JSON.stringify(body).to_utf8_buffer().size() > ImageAttachments.MAX_REQUEST_BYTES:
-		request_failed.emit(lifecycle_request_id, _make_error("The request exceeds the 16 MiB request limit. Start a new conversation or reduce attachments.", "configuration", false))
+	var prepared := build_request_body(messages, tools, request_config, include_history_images, original_user, request_options.get(SERIAL_TOOL_CALLS_OPTION, false))
+	if not prepared.get("success", false):
+		request_failed.emit(lifecycle_request_id, _make_error(prepared["error"], "configuration", false))
+		return
+	var body: Dictionary = prepared["body"]
+	if request_body_bytes(body) > ImageAttachments.MAX_REQUEST_BYTES:
+		request_failed.emit(lifecycle_request_id, _make_error(REQUEST_BYTES_LIMIT_ERROR, "configuration", false))
 		return
 
 	_request_config_snapshot = request_config.duplicate(true)
 	_reset_stream_state()
+	_private_attachment_request = private_attachment_request
 	if _configured_api_mode == "chat_completions": _mistral_decoder = provider.get_stream_decoder()
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
@@ -287,6 +275,38 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 	_perform_request(_request_serial, endpoint, headers, body, provider_id != "orca_cloud" and _configured_api_mode != "anthropic_messages" and bool(request_options.get("allow_stream_options_retry", true)), MAX_CONNECT_RETRIES)
 
 
+# Shared by budget preflight and transport. The caller supplies the original
+# user boundary because outgoing PDF images add a synthetic user message.
+static func build_request_body(messages: Array, tools: Array, config: Dictionary, include_history_images: bool, original_user: int, force_serial: bool = false) -> Dictionary:
+	var provider_id := str(config.get("provider", "custom"))
+	var provider = ProviderRegistry.get_provider(provider_id)
+	var projected := ImageAttachments.request_messages(TextAttachments.request_messages(messages), include_history_images)
+	var serial_tools := force_serial or tools.any(func(tool): return typeof(tool) == TYPE_DICTIONARY and typeof(tool.get("function")) == TYPE_DICTIONARY and tool["function"].get("name") in ["blender_workspace", "blender_session", "inspect_mcp"])
+	match provider.api_mode(config):
+		"responses":
+			return ResponsesProtocol.request_body(projected, tools, config, serial_tools)
+		"anthropic_messages":
+			return AnthropicMessages.request_body(projected, tools, config, serial_tools, original_user)
+	projected = ChatContinuation.project(projected, config, original_user)
+	var body: Dictionary = {"model": config.get("model", ""), "messages": provider.prepare_messages(projected, config, original_user), "stream": true, "stream_options": {"include_usage": true}}
+	if not tools.is_empty():
+		body["tools"] = tools
+		body["tool_choice"] = "auto"
+		if serial_tools: provider.apply_serial_tool_options(body, config)
+	provider.apply_chat_options(body, str(config.get("reasoning_effort", "default")))
+	if provider_id == "orca_cloud":
+		body["max_tokens"] = clampi(int(config.get("hosted_output_tokens", 8192)), 1, 8192)
+	for message in body["messages"]:
+		if typeof(message) == TYPE_DICTIONARY:
+			message.erase(ResponsesProtocol.PRIVATE_FIELD)
+			message.erase(AnthropicMessages.PRIVATE_FIELD)
+	return {"success": true, "body": body}
+
+
+static func request_body_bytes(body: Dictionary) -> int:
+	return JSON.stringify(body).to_utf8_buffer().size()
+
+
 func cancel_request() -> void:
 	if not _is_requesting:
 		return
@@ -300,6 +320,7 @@ func cancel_request() -> void:
 		_http_client = null
 	_reset_stream_state()
 	_request_config_snapshot.clear()
+	_private_attachment_request = false
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
 	_response_start_timeout_ms = CONNECT_TIMEOUT_MS
@@ -405,7 +426,7 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 		if not _is_current_request(request_id):
 			return
 	var content_type := _get_header(response_headers, "content-type").to_lower()
-	var media_type := content_type.split(";", false, 1)[0].strip_edges()
+	var media_type := content_type.get_slice(";", 0).strip_edges()
 	var is_sse := media_type == "text/event-stream"
 	var is_json := _is_json_media_type(media_type)
 	if response_code == HTTPClient.RESPONSE_OK:
@@ -504,7 +525,9 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 		_complete_json_response(request_id)
 		return
 	if not is_sse:
-		_fail_request(request_id, "The API returned an unexpected Content-Type: %s." % (media_type if not media_type.is_empty() else "missing"), "malformed_response", false)
+		var message := "The API returned an unexpected response format." if _private_attachment_request \
+			else "The API returned an unexpected Content-Type: %s." % (media_type if not media_type.is_empty() else "missing")
+		_fail_request(request_id, message, "malformed_response", false)
 		return
 
 	if _configured_provider == "orca_cloud" and (not _line_buffer.is_empty() or not _event_data_lines.is_empty()):
@@ -635,7 +658,7 @@ func _dispatch_sse_event() -> void:
 			_stream_usage = normalized_usage
 	if data.has("error"):
 		var api_error = data["error"]
-		if _mistral_decoder != null or _configured_provider == "zhipu":
+		if _private_attachment_request or _mistral_decoder != null or _configured_provider == "zhipu":
 			_stream_error = "The provider returned a streaming error."
 		elif typeof(api_error) == TYPE_DICTIONARY:
 			_stream_error = str(api_error.get("message", "The API returned a streaming error."))
@@ -741,7 +764,9 @@ func _consume_responses_event(data: Dictionary) -> void:
 	var event_type := str(data.get("type", ""))
 	if event_type in ["error", "response.failed", "response.incomplete"]:
 		var error = data.get("error", data.get("response", {}).get("error", {}) if typeof(data.get("response")) == TYPE_DICTIONARY else {})
-		_stream_error = _sanitize_provider_error(str(error.get("message", "Responses did not complete successfully."))) if typeof(error) == TYPE_DICTIONARY else "Responses did not complete successfully."
+		_stream_error = "Responses did not complete successfully."
+		if not _private_attachment_request and typeof(error) == TYPE_DICTIONARY:
+			_stream_error = _sanitize_provider_error(str(error.get("message", _stream_error)))
 		_stream_done = true
 		return
 	if event_type.ends_with(".delta"):
@@ -1146,6 +1171,7 @@ func _finish_request(request_id: int) -> bool:
 	_legacy_timeout_defaults = false
 	_partial_response_detected = false
 	_request_config_snapshot.clear()
+	_private_attachment_request = false
 	return true
 
 
@@ -1384,9 +1410,9 @@ func _validate_tool_call_array(tool_calls) -> String:
 		var tool_call: Dictionary = raw_call
 		if str(tool_call.get("type", "")) != "function":
 			return "The provider returned a tool call with an invalid type."
-		var call_id := str(tool_call.get("id", "")).strip_edges()
-		if call_id.is_empty():
-			return "The provider returned a tool call without an ID."
+		var call_id = tool_call.get("id")
+		if typeof(call_id) != TYPE_STRING or call_id.strip_edges().is_empty():
+			return "The provider returned a tool call without a nonempty string ID."
 		if seen_ids.has(call_id):
 			return "The provider returned duplicate tool-call IDs."
 		seen_ids[call_id] = true
@@ -1516,6 +1542,11 @@ func _format_http_error(response_code: int, error_body: String) -> String:
 	if _configured_api_mode == "anthropic_messages":
 		var messages := {400: "Check the selected model and its API settings.", 401: "Check the Anthropic API key.", 403: "Check this account's API access and billing.", 404: "Check the exact Anthropic model ID.", 429: "The Anthropic rate or usage limit was reached.", 529: "Anthropic is temporarily overloaded."}
 		return "HTTP %d: %s" % [response_code, messages.get(response_code, "Anthropic could not complete the request.")]
+	if _private_attachment_request:
+		# Provider-supplied error text may quote a complete excerpt or data URL.
+		var guidance := {401: "Check the API key.", 403: "Check this account's API access.", 404: "Check the endpoint and model ID.",
+			413: "Try inspecting fewer pages or using smaller attachments.", 429: "The provider rate or usage limit was reached."}
+		return "Provider returned HTTP %d: %s" % [response_code, guidance.get(response_code, "Check the selected model and provider connection.")]
 	var parsed = JSON.parse_string(error_body) if error_body.begins_with("{") else null
 	if typeof(parsed) == TYPE_DICTIONARY:
 		var error = parsed.get("error", null)
@@ -1546,13 +1577,15 @@ func _sanitize_provider_error(message: String) -> String:
 func _local_model_mismatch_error(actual_model: String) -> String:
 	if _configured_provider not in ["ollama", "lmstudio", "local_openai"] or "embed" not in _configured_request_model.to_lower() or actual_model.is_empty() or actual_model == _configured_request_model:
 		return ""
+	if _private_attachment_request:
+		return "The local provider served a different model. Check whether the selected model supports chat and is loaded."
 	return "The local provider served model '%s' instead of the selected model '%s'. The selected model may not support chat or may not be loaded." % [actual_model.left(256), _configured_request_model.left(256)]
 
 
 func _stream_error_category() -> String:
 	if _stream_error.contains("limit"):
 		return "response_limit"
-	if _stream_error.begins_with("The local provider served model"):
+	if _stream_error.begins_with("The local provider served "):
 		return "model_mismatch"
 	return "malformed_response"
 
