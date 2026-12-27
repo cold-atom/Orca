@@ -7,6 +7,9 @@ const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
+const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
+const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
+const AssetInspector = preload("res://addons/orca/scripts/asset_attachment_inspector.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const EditorSceneSave = preload("res://addons/orca/scripts/editor_scene_save.gd")
@@ -211,6 +214,7 @@ var _restored_cost_available := true
 var _restored_cost_estimated := false
 var _restored_context_limit := 0
 var _turn_provider_config: Dictionary = {}
+var _native_audio_offer := {}
 var _turn_include_history_images := true
 var _turn_ui_language := "en"
 var _request_attribution: Dictionary = {}
@@ -677,6 +681,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_native_audio_offer.clear()
 	attachments.clear()
 
 
@@ -716,6 +721,7 @@ func _disconnect_api_client(client) -> void:
 			connection[0].disconnect(connection[1])
 
 func _init_system_prompt() -> void:
+	_native_audio_offer.clear()
 	attachments.clear()
 	attachments = AttachmentManager.new()
 	_edit_permission_prompt_dirty = false
@@ -727,11 +733,11 @@ func _init_system_prompt() -> void:
 		"content": _get_system_prompt()
 	})
 
-func submission_error(images: Array = [], references: Array = [], files: Array = []) -> String:
-	return _submission_error(images, references, files, _capture_provider_config())
+func submission_error(images: Array = [], references: Array = [], files: Array = [], audio_confirmation: Dictionary = {}) -> String:
+	return _submission_error(images, references, files, _capture_provider_config(), audio_confirmation)
 
 
-func _submission_error(images: Array, references: Array, files: Array, profile: Dictionary) -> String:
+func _submission_error(images: Array, references: Array, files: Array, profile: Dictionary, audio_confirmation: Dictionary = {}) -> String:
 	var error := ScriptReferences.validate_references(references)
 	if files.size() > TextAttachments.MAX_FILES: return TextAttachments.COUNT_ERROR
 	if error.is_empty():
@@ -739,18 +745,60 @@ func _submission_error(images: Array, references: Array, files: Array, profile: 
 	if error.is_empty():
 		error = TextAttachments.validate(AttachmentManager.receipts(files), references)
 	if error.is_empty():
+		var route := _native_audio_candidate(images, files, profile)
+		if not audio_confirmation.is_empty():
+			if route.is_empty() or audio_confirmation != _native_audio_offer or route != audio_confirmation.get("route"):
+				return NativeAudio.CHANGED_ERROR
+			return _submission_error_for_profile(images, profile)
+		if not route.is_empty(): return NativeAudio.CONSENT_ERROR
 		if files.any(TextAttachments.is_pdf):
 			if profile.get("provider") == "orca_cloud" or not _profile_allows_attachments(profile):
 				return AttachmentManager.PDF_PROFILE_ERROR
 			if _pdf_executable().is_empty():
 				return PdfWorker.MISSING_ERROR
-		elif files.any(func(file): return file.has("snapshot")) and not _profile_allows_attachments(profile):
+		if files.any(TextAttachments.is_media):
+			if profile.get("provider") == "orca_cloud" or not _profile_allows_attachments(profile):
+				return AttachmentManager.MEDIA_PROFILE_ERROR
+			if _media_executable().is_empty():
+				return MediaWorker.MISSING_ERROR
+		if files.any(TextAttachments.is_asset) and (profile.get("provider") == "orca_cloud" or not _profile_allows_attachments(profile)):
+			return AssetInspector.PROFILE_ERROR
+		if files.any(func(file): return file.has("snapshot")) and not _profile_allows_attachments(profile):
 			return AttachmentManager.PROFILE_ERROR
 	return error if not error.is_empty() else _submission_error_for_profile(images, profile)
 
 
+func native_audio_confirmation(images: Array, files: Array) -> Dictionary:
+	_native_audio_offer.clear()
+	if _is_running: return {}
+	if not attachments.draft_error(files).is_empty(): return {}
+	var route := _native_audio_candidate(images, files, _capture_provider_config())
+	if route.is_empty(): return {}
+	_native_audio_offer = {"route": route, "nonce": Crypto.new().generate_random_bytes(16).hex_encode()}
+	return _native_audio_offer.duplicate(true)
+
+
+func cancel_native_audio_confirmation() -> void:
+	_native_audio_offer.clear()
+
+
+func _native_audio_candidate(images: Array, files: Array, profile: Dictionary) -> Dictionary:
+	if not NativeAudio.supports(profile) or not images.is_empty(): return {}
+	var snapshots := files.filter(func(file): return file.has("snapshot"))
+	if snapshots.size() != 1: return {}
+	var draft: Dictionary = snapshots[0]
+	if draft["name"].get_extension().to_lower() != "wav": return {}
+	var duration := NativeAudio.duration_ms(draft["snapshot"].binary)
+	if duration == 0: return {}
+	return {"snapshot": draft["snapshot"], "binding": NativeAudio.binding(profile), "name": draft["name"], "duration_ms": duration}
+
+
 func _pdf_executable() -> String:
 	return NativeHelper.installed_executable(NativeHelper.PDF_PREFIX)
+
+
+func _media_executable() -> String:
+	return NativeHelper.installed_executable(NativeHelper.MEDIA_PREFIX)
 
 
 func connection_setup() -> Dictionary:
@@ -850,19 +898,21 @@ func _submission_error_for_profile(images: Array, provider_config: Dictionary) -
 	return ""
 
 
-func send_user_message(text: String, images: Array = [], references: Array = [], files: Array = []) -> bool:
+func send_user_message(text: String, images: Array = [], references: Array = [], files: Array = [], audio_confirmation: Dictionary = {}) -> bool:
 	if _is_running or _committing_edit:
 		return false
 	var provider_config := _capture_provider_config()
-	if not _submission_error(images, references, files, provider_config).is_empty():
+	if not _submission_error(images, references, files, provider_config, audio_confirmation).is_empty():
 		return false
+	_native_audio_offer.clear()
 	var file_snapshots := AttachmentManager.receipts(files)
+	var direct_audio := not audio_confirmation.is_empty()
 	cancel_texture_refresh()
-	var include_history_images := ImageCapability.resolve(provider_config) == "supported"
+	var include_history_images := not direct_audio and ImageCapability.resolve(provider_config) == "supported"
 	_is_running = true
 	_turn_id_serial += 1
 	_active_turn_id = _turn_id_serial
-	attachments.begin(_active_turn_id, files)
+	attachments.begin(_active_turn_id, [] if direct_audio else files)
 	_cancel_requested = false
 	_tool_rounds = 0
 	_reset_turn_loop_state()
@@ -881,6 +931,11 @@ func send_user_message(text: String, images: Array = [], references: Array = [],
 	_work_mode_requested_this_turn = false
 	_reset_tool_batch_regeneration_state()
 	_turn_provider_config = provider_config.duplicate(true)
+	if direct_audio:
+		var route: Dictionary = audio_confirmation["route"]
+		var snapshot: AttachmentManager.Snapshot = route["snapshot"]
+		_turn_provider_config[NativeAudio.FIELD] = {"binding": route["binding"],
+			"receipt": snapshot.metadata.duplicate(), "bytes": snapshot.binary}
 	_turn_provider_config[ChatContinuation.TURN_FIELD] = Crypto.new().generate_random_bytes(16).hex_encode()
 	_turn_asset_references = AssetReferences.records() if _turn_allows_asset_references() else {}
 	_turn_commands = ConfiguredCommands.records() if _turn_allows_configured_commands() else {}
@@ -934,7 +989,9 @@ func _add_turn_context() -> void:
 		for id in _turn_mcp_snapshot.get("servers", {}):
 			if _turn_mcp_snapshot["servers"][id].get("live_authoring", false): live_ids.append(id)
 		if not live_ids.is_empty(): optional.append("LIVE BLENDER AUTHORING: user-enabled server IDs " + JSON.stringify(live_ids) + ". Use blender_session alone: help/inspect, edit, selected-object preview/export, import/place. Review unless the primary prompt grants separate live-session Auto apply; workspace/script grants never cover live edits. No arbitrary Python or document save/reload.")
-	if not _turn_allows_tools():
+	if _turn_provider_config.has(NativeAudio.FIELD):
+		sections.append("DIRECT WAV INPUT: The user approved the full WAV for this request. Respond in text; no project tools or local measurements are available this turn.")
+	elif not _turn_allows_tools():
 		sections.append("CHAT MODE: This hosted profile does not currently provide project tools. Answer conversationally and do not request or claim tool actions." if _turn_provider_config.get("provider") == "orca_cloud" else "CHAT MODE: Project tools are disabled until this exact profile passes Orca's Agent compatibility check and the user enables tools. Answer conversationally and do not request or claim tool actions.")
 	var instruction_result := _load_project_instructions()
 	if bool(instruction_result.get("success", false)):
@@ -2109,6 +2166,10 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 				assistant_message[continuation_field] = message[continuation_field]
 		
 		if message.has("tool_calls") and typeof(message.tool_calls) == TYPE_ARRAY and not message.tool_calls.is_empty():
+			if _turn_provider_config.has(NativeAudio.FIELD):
+				_record_request_usage(response)
+				_finish_request_error("The audio model returned tool calls in a direct audio turn. Orca did not execute them.")
+				return
 			assistant_message["tool_calls"] = message.tool_calls
 			ChatContinuation.bind_message(assistant_message, _turn_provider_config)
 			var response_mode := _mode
@@ -2166,8 +2227,9 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 					"tool_call_id": tool_call["id"],
 					"content": tool_result["result"]
 				})
-				if tool_result.has(AttachmentManager.PAGE_FIELD):
-					message_history.back()[AttachmentManager.PAGE_FIELD] = tool_result[AttachmentManager.PAGE_FIELD]
+				for field in AttachmentManager.VISUAL_FIELDS:
+					if tool_result.has(field):
+						message_history.back()[field] = tool_result[field]
 				if (str(tool_result.get("name", "")) == "update_tasks" and bool(tool_result.get("execution", {}).get("success", false))) or _work_changed_tasks:
 					task_context_refresh_needed = true
 					_work_changed_tasks = false
@@ -2342,7 +2404,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	var result := ""
 	var outcome := "completed"
 	var execution: Dictionary = {}
-	var page_evidence := {}
+	var visual_evidence := {}
 	var started_at := Time.get_ticks_msec()
 	if not _turn_allows_tools():
 		result = "Error: Tools are disabled for this local provider. Continue in Chat mode without requesting project actions."
@@ -2452,6 +2514,8 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if _attachments_allowed(signal_turn_id):
 			if attachments.is_pdf_request(arguments):
 				response = await attachments.inspect_pdf(signal_turn_id, arguments, _turn_include_history_images, _pdf_executable, get_tree(), _attachments_allowed.bind(signal_turn_id))
+			elif attachments.is_media_request(arguments):
+				response = await attachments.inspect_media(signal_turn_id, arguments, _turn_include_history_images, _media_executable, get_tree(), _attachments_allowed.bind(signal_turn_id))
 			else:
 				response = attachments.inspect(signal_turn_id, arguments)
 		if response.has("error"):
@@ -2461,7 +2525,9 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		else:
 			result = response["content"]
 			execution = {"content": response["activity"], "data": {"attachment_name": response["name"]}}
-			page_evidence = response.get(AttachmentManager.PAGE_FIELD, {})
+			for field in AttachmentManager.VISUAL_FIELDS:
+				if response.has(field):
+					visual_evidence[field] = response[field]
 	elif result.is_empty() and function_name == AssetReferences.NAME:
 		if not _reference_search_authorized(signal_turn_id):
 			result = "Error: Reference search is unavailable for this editor or request profile."
@@ -2662,8 +2728,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	# A Stop from a completion listener must wait for the batch to store its result.
 	_executing_tool_call = false
 	var receipt := {"call_id": provider_id, "name": function_name, "arguments": arguments, "result": result, "outcome": outcome, "execution": execution}
-	if not page_evidence.is_empty():
-		receipt[AttachmentManager.PAGE_FIELD] = page_evidence
+	receipt.merge(visual_evidence)
 	return receipt
 
 
@@ -3415,19 +3480,28 @@ func _set_running(value: bool, turn_id: int = -1) -> void:
 		if had_files and not message_history.is_empty() and message_history[0].get("role") == "system":
 			message_history[0]["content"] = _get_system_prompt()
 		var attachment_calls := {}
-		for message in message_history:
+		var active_user := ImageAttachments.latest_user_index(message_history)
+		for index in message_history.size():
+			var message = message_history[index]
 			if typeof(message) == TYPE_DICTIONARY:
 				ChatContinuation.strip_message(message)
-				message.erase(AttachmentManager.PAGE_FIELD)
+				for field in AttachmentManager.VISUAL_FIELDS:
+					message.erase(field)
+				if index <= active_user: continue
 				# Retire excerpts and query arguments only after the active protocol
 				# has settled. Provider call IDs can be reused in later batches.
 				if message.get("tool_calls") is Array:
 					attachment_calls.clear()
 					for call in message["tool_calls"]:
-						if call is Dictionary and call.get("function") is Dictionary and call["function"].get("name") == AttachmentManager.NAME:
-							attachment_calls[call.get("id")] = true
+						if call is Dictionary and call.get("function") is Dictionary and call["function"].get("name") == AttachmentManager.NAME and call.get("id") is String:
+							var receipt_id := AttachmentManager.new_activity_id()
+							attachment_calls[call["id"]] = receipt_id
+							call["id"] = receipt_id
 							call["function"]["arguments"] = "{}"
-				elif message.get("role") == "tool" and attachment_calls.erase(message.get("tool_call_id")):
+				elif message.get("role") == "tool" and attachment_calls.has(message.get("tool_call_id")):
+					var provider_id = message["tool_call_id"]
+					message["tool_call_id"] = attachment_calls[provider_id]
+					attachment_calls.erase(provider_id)
 					message["content"] = "Earlier attachment result omitted. Reattach for further inspection."
 		_turn_provider_config.clear()
 		_turn_asset_references.clear()
@@ -3461,6 +3535,8 @@ func _send_current_request() -> bool:
 		hosted_output = int(_turn_provider_config.get("hosted_output_tokens", 8192))
 	elif not _turn_provider_config.is_empty():
 		_turn_provider_config["context_input_limit"] = int(metadata.get("max_input_tokens", 0))
+		if _turn_provider_config.has(NativeAudio.FIELD):
+			context_window = mini(context_window, NativeAudio.CONTEXT_WINDOW) if context_window > 0 else NativeAudio.CONTEXT_WINDOW
 	var policy: Dictionary = _turn_provider_config.get("hosted_context_policy", {})
 	var force_serial := _tool_batch_regeneration_attempts > 0
 	var prepared := ContextBudget.prepare(message_history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
@@ -3607,7 +3683,8 @@ func _get_tool_definitions() -> Array:
 		return []
 	var definitions: Array = tools_script.get_tool_definitions(_mode == AgentMode.BUILD, _mode == AgentMode.PLAN and not _work_mode_requested_this_turn)
 	if _attachments_allowed(_active_turn_id):
-		definitions.append(AttachmentManager.definition(attachments.has_pdf(), _turn_include_history_images, attachments.has_large_text()))
+		definitions.append(AttachmentManager.definition(attachments.has_pdf(), _turn_include_history_images,
+			attachments.has_large_text(), attachments.has_media(), attachments.has_video(), attachments.asset_sections()))
 	if _mode == AgentMode.BUILD and _turn_allows_local_asset_import():
 		definitions.append(LocalAssetImport.definition())
 	if _mode == AgentMode.BUILD and _turn_allows_project_files():
@@ -3734,7 +3811,7 @@ func _profile_allows_attachments(profile: Dictionary) -> bool:
 
 func _attachments_allowed(turn_id: int) -> bool:
 	return _owns_turn(turn_id) and not _cancel_requested and not _loop_final_request and attachments.available(turn_id) and _profile_allows_attachments(_turn_provider_config) \
-		and (not attachments.has_pdf() or _turn_provider_config.get("provider") != "orca_cloud")
+		and (_turn_provider_config.get("provider") != "orca_cloud" or (not attachments.has_pdf() and not attachments.has_media() and not attachments.has_assets()))
 
 
 func _turn_allows_asset_references() -> bool:
@@ -3762,12 +3839,14 @@ func _requires_scene_authoring(name: String, arguments: Dictionary) -> bool:
 
 
 func _turn_allows_tools() -> bool:
-	return _profile_allows_tools(_turn_provider_config)
+	return not _turn_provider_config.has(NativeAudio.FIELD) and _profile_allows_tools(_turn_provider_config)
 
 
 func _profile_allows_tools(profile: Dictionary) -> bool:
 	if profile.is_empty():
 		return true
+	if profile.get("provider") == "openai" and profile.get("model") == NativeAudio.MODEL:
+		return false # Orca supports this model for Chat with a text reply.
 	var provider = ProviderRegistry.get_provider(str(profile.get("provider", "custom")))
 	var definition: Dictionary = provider.definition()
 	if profile.get("provider") == "orca_cloud":
@@ -4074,6 +4153,7 @@ func _record_request_usage(response: Dictionary) -> void:
 		"configured_model": configured_model,
 		"api_url": api_url,
 		"reported_cost": float(usage.get("cost", -1.0)),
+		"direct_audio": _turn_provider_config.has(NativeAudio.FIELD),
 		"hosted_metadata": preload("res://addons/orca/scripts/account_service.gd").pricing_metadata({"context_window": _turn_provider_config.get("hosted_context_window", 0), "pricing": _turn_provider_config.get("hosted_pricing", {})}) if _turn_provider_config.get("provider") == "orca_cloud" else {}
 	})
 	_recalculate_session_cost()
@@ -4174,7 +4254,7 @@ func _recalculate_session_cost() -> void:
 	_cost_estimated = _restored_cost_estimated
 	for request_data in _cost_records:
 		var request_cost := float(request_data.get("reported_cost", -1.0))
-		if request_cost < 0.0:
+		if request_cost < 0.0 and not request_data.get("direct_audio", false):
 			var metadata := ModelMetadata.resolve(
 				str(request_data.get("model", "")),
 				str(request_data.get("api_url", "")),
@@ -4219,7 +4299,7 @@ func _valid_continuation(continuation: Array) -> bool:
 	if not TextAttachments.validate_messages(continuation).is_empty():
 		return false
 	for message in continuation:
-		if typeof(message) != TYPE_DICTIONARY or message.has(AttachmentManager.PAGE_FIELD):
+		if typeof(message) != TYPE_DICTIONARY or message.has(AttachmentManager.PAGE_FIELD) or message.has(AttachmentManager.FRAME_FIELD):
 			return false
 		if str(message.get("role", "")) not in ["user", "assistant"] or typeof(message.get("content")) != TYPE_STRING:
 			return false

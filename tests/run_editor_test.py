@@ -20,6 +20,8 @@ import wave
 import zipfile
 
 from fixtures.pdf_fixture import sample_pdf
+from fixtures.asset_attachment_fixture import build_fixtures as build_asset_fixtures
+from media_worker_test import CLIP, generate_fixtures as generate_media_fixtures
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -51,6 +53,9 @@ CASES = {
     "editor_ui_scale_test.gd": ["startup_verification_editor_test.gd", "fixtures/gdscript_function_reader_fixture.gd"],
     "image_picker_editor_test.gd": [],
     "pdf_attachment_editor_test.gd": [],
+    "media_attachment_editor_test.gd": [],
+    "native_audio_editor_test.gd": [],
+    "asset_attachment_editor_test.gd": [],
     "remembered_edit_editor_test.gd": ["auto_apply_test.gd"],
     "update_editor_test.gd": [],
     "localization_editor_test.gd": [],
@@ -326,6 +331,8 @@ def main() -> int:
     parser.add_argument("--post-update", action="store_true", help="Exercise the first editor restart after a packaged addon swap")
     parser.add_argument("--pdf-worker", type=Path, default=ROOT / ".ci/pdf-worker/pdf_worker_linux.x86_64",
                         help="Locally built PDF worker for pdf_attachment_editor_test.gd")
+    parser.add_argument("--media-worker", type=Path, default=ROOT / ".ci/media-worker/media_worker_linux.x86_64",
+                        help="Locally built media worker for media_attachment_editor_test.gd")
     parser.add_argument("--platformer-source", type=Path, help="Opt-in local Platformer copy with the saved paid-exit prefab and input binding")
     parser.add_argument("--blender-lab-executable", type=Path, help="Opt-in MCP acceptance against an installed official server and an already open default Blender scene")
     parser.add_argument("--blender-workspace-executable", type=Path, help="Opt-in owned Blender workspace acceptance; starts only a disposable workspace")
@@ -372,7 +379,8 @@ def main() -> int:
             project = state / "project-parent" / "project"
         project.mkdir(parents=True)
         addon_archive = None
-        if args.case in {"mcp_editor_test.gd", "pdf_attachment_editor_test.gd"} or args.post_update:
+        if args.case in {"mcp_editor_test.gd", "pdf_attachment_editor_test.gd", "media_attachment_editor_test.gd",
+                         "asset_attachment_editor_test.gd", "native_audio_editor_test.gd"} or args.post_update:
             spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package_release.py")
             packaging = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(packaging)
@@ -422,6 +430,33 @@ def main() -> int:
         env.pop("ORCA_EDITOR_TEST_CASE", None)
         if args.case == "pdf_attachment_editor_test.gd":
             env["ORCA_TEST_PDF_FIXTURES"] = str(prepare_pdf_attachment(project, state))
+        if args.case == "media_attachment_editor_test.gd":
+            if not args.media_worker.is_file() or not shutil.which("ffmpeg"):
+                parser.error("Build the media worker with scripts/build_media_worker.py and install fixture ffmpeg")
+            spec = importlib.util.spec_from_file_location("build_media_worker", ROOT / "scripts/build_media_worker.py")
+            worker_build = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(worker_build)
+            worker_build.provision(project, state / "data", args.media_worker)
+            fixtures = state / "Private fixtures"
+            generate_media_fixtures(fixtures)
+            shutil.copyfile(fixtures / CLIP, project / "tests/arena.mp4")
+            env["ORCA_TEST_MEDIA_FIXTURES"] = str(fixtures)
+        if args.case == "asset_attachment_editor_test.gd":
+            fixtures = state / "Private asset fixtures"
+            build_asset_fixtures(fixtures)
+            shutil.copyfile(fixtures / "Asset notes.zip", project / "tests/project.zip")
+            for font in (Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
+                         Path("/usr/share/fonts/opentype/urw-base35/NimbusSans-Regular.otf")):
+                if font.is_file():
+                    shutil.copyfile(font, fixtures / font.name)
+            env["ORCA_TEST_ASSET_FIXTURES"] = str(fixtures)
+        if args.case == "native_audio_editor_test.gd":
+            fixtures = state / "Private audio fixtures"
+            fixtures.mkdir()
+            with wave.open(str(fixtures / "Arcade beep.wav"), "wb") as audio:
+                audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                audio.writeframes(struct.pack("<4h", 0, 12000, 0, -12000) * 4000)
+            env["ORCA_TEST_NATIVE_AUDIO"] = str(fixtures)
         if args.case == "configured_command_editor_test.gd":
             working_directory = state / "Build workspace"
             working_directory.mkdir()
@@ -591,6 +626,9 @@ def main() -> int:
             "editor_ui_scale_test.gd": "editor_ui_scale_test: PASS",
             "image_picker_editor_test.gd": "image_picker_editor_test: PASS",
             "pdf_attachment_editor_test.gd": "pdf_attachment_editor_test: PASS",
+            "media_attachment_editor_test.gd": "media_attachment_editor_test: PASS",
+            "asset_attachment_editor_test.gd": "asset_attachment_editor_test: PASS",
+            "native_audio_editor_test.gd": "native_audio_editor_test: PASS",
             "update_editor_test.gd": "Update editor: PASS",
             "project_inspection_editor_test.gd": "project_inspection_editor_test: PASS",
             "support_reminder_editor_test.gd": "support_reminder_editor_test: PASS",

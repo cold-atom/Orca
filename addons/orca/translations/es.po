@@ -1827,6 +1827,87 @@ msgstr "Elige hasta cuatro imágenes y un total de cuatro archivos de texto, PDF
 msgid "PDF documents"
 msgstr "Documentos PDF"
 
+msgid "Video files"
+msgstr "Archivos de vídeo"
+
+msgid "Send full WAV to OpenAI?"
+msgstr "¿Enviar el WAV completo a OpenAI?"
+
+msgid "Send full WAV"
+msgstr "Enviar WAV completo"
+
+msgid "A compatible Agent can inspect this WAV locally. With OpenAI’s audio model, Orca asks before sending an eligible WAV in full."
+msgstr "Un agente compatible puede examinar este WAV en local. Con el modelo de audio de OpenAI, Orca pide confirmación antes de enviar un WAV compatible completo."
+
+msgid "Local inspection is unavailable for this selection. Send the entire WAV “%s” (%d ms) to OpenAI at %s using %s? Orca requests a text reply with no tools. The recording is not saved in Orca History. Cancel to keep the draft."
+msgstr "No se puede examinar esta selección localmente. ¿Enviar el WAV completo «%s» (%d ms) a OpenAI en %s con %s? Orca solicita una respuesta de texto sin herramientas. La grabación no se guarda en el historial de Orca. Cancela para conservar el borrador."
+
+msgid "The audio delivery, attachment or model changed. Review it and send again."
+msgstr "Cambió el modo de envío del audio, el adjunto o el modelo. Revísalo y vuelve a enviar."
+
+msgid "3D assets, fonts and ZIP archives"
+msgstr "Recursos 3D, fuentes y archivos ZIP"
+
+msgid "Structured asset · %d bytes"
+msgstr "Recurso estructurado · %d bytes"
+
+msgid "Structural preview. Dependencies are not opened and nothing is imported or extracted."
+msgstr "Vista previa de la estructura. No se abren dependencias ni se importa o extrae nada."
+
+msgid "%s · Structured asset · %d bytes\nPreview structure"
+msgstr "%s · Recurso estructurado · %d bytes\nVer estructura"
+
+msgid "%s · Structured asset · %d bytes\nReattach for another turn."
+msgstr "%s · Recurso estructurado · %d bytes\nVuelve a adjuntarlo en otro turno."
+
+msgid "List asset structure"
+msgstr "Listar estructura del recurso"
+
+msgid "Inspect ZIP entry"
+msgstr "Examinar entrada ZIP"
+
+msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
+msgstr "Los recursos estructurados necesitan un modelo local o con tu propia clave y herramientas de agente. Se ha conservado tu borrador."
+
+msgid "Attach up to four non-image files or scripts combined."
+msgstr "Adjunta hasta cuatro archivos que no sean imágenes, incluidos los scripts."
+
+msgid "Choose up to four images and four other files or scripts."
+msgstr "Elige hasta cuatro imágenes y un total de cuatro archivos adicionales o scripts."
+
+msgid "Audio files"
+msgstr "Archivos de audio"
+
+msgid "Media · %d bytes"
+msgstr "Multimedia · %d bytes"
+
+msgid "%s · Media · %d bytes\nThe model can inspect this media during the sending turn."
+msgstr "%s · Multimedia · %d bytes\nEl modelo puede examinar este archivo durante el turno de envío."
+
+msgid "%s · Media · %d bytes\nReattach for another turn."
+msgstr "%s · Multimedia · %d bytes\nVuelve a adjuntarlo en otro turno."
+
+msgid "Media is inspected locally after Send. A compatible Agent can request duration, streams and audio levels. Selected video frames require confirmed vision. The original file is never uploaded."
+msgstr "El archivo se examina en local después del envío. Un agente compatible puede pedir la duración, las pistas y los niveles de audio. Para ver fotogramas concretos se necesita un modelo con visión confirmada. El archivo original nunca se sube."
+
+msgid "Sample video frame"
+msgstr "Extraer fotograma"
+
+msgid "Measure audio levels"
+msgstr "Medir niveles de audio"
+
+msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
+msgstr "Para examinar archivos multimedia necesitas el componente verificado de Orca para Linux. Se ha conservado tu borrador."
+
+msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "Los adjuntos multimedia necesitan un modelo local o con tu propia clave y herramientas de agente. Elige un modelo compatible o quita estos archivos. Se ha conservado tu borrador."
+
+msgid "Attach up to four text files, PDFs, media files and scripts combined."
+msgstr "Adjunta hasta cuatro archivos en total entre textos, PDF, multimedia y scripts."
+
+msgid "Choose up to four images and four text files, PDFs, media files or scripts."
+msgstr "Elige hasta cuatro imágenes y un total de cuatro textos, PDF, archivos multimedia o scripts."
+
 msgid "PDF · %d bytes"
 msgstr "PDF · %d bytes"
 

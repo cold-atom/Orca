@@ -75,7 +75,10 @@ func _run() -> void:
 	view._sync_model_ui()
 	_expect(not view.image_button.disabled and not view._image_intake_error(1).is_empty(), "text-only models must keep the file picker but reject images")
 	view._on_image_button_pressed()
-	_expect(view._image_picker != null and view._image_picker.filters.size() == 2 and view._image_picker.filters[0].contains("*.md") and view._image_picker.filters[1].begins_with("*.pdf") and view.image_button.tooltip_text.contains("does not support"), "text-only picker should offer text and PDF formats")
+	_expect(view._image_picker != null and view._image_picker.filters.size() == 5 and view._image_picker.filters[0].contains("*.md") \
+		and view._image_picker.filters[1].begins_with("*.pdf") and view._image_picker.filters[2].begins_with("*.mp4") \
+		and view._image_picker.filters[3].begins_with("*.wav") and view._image_picker.filters[4].begins_with("*.glb") \
+		and view.image_button.tooltip_text.contains("does not support"), "text-only picker offers all non-image attachment formats")
 	view._image_picker.canceled.emit()
 	input.paste()
 	_expect(view._draft_images.size() == count and view.clipboard_reads == 2 and not view.errors.is_empty(), "unsupported profile must reject image before clipboard decoding")
@@ -133,7 +136,8 @@ func _run() -> void:
 	input.paste()
 	_expect(view._draft_images.size() == 4 and view.clipboard_reads == reads, "full tray must reject paste before decoding")
 	view.image_button.pressed.emit()
-	_expect(view._image_picker != null and view._image_picker.filters.size() == 2 and view._image_picker.filters[1].begins_with("*.pdf"), "full image tray still allows text and PDF attachments")
+	_expect(view._image_picker != null and view._image_picker.filters.size() == 5 and view._image_picker.filters[1].begins_with("*.pdf"),
+		"full image tray still allows non-image attachments")
 	view._image_picker.canceled.emit()
 	view._remove_draft_image(3)
 	view._can_drop_image_data(Vector2.ZERO, data, view.prompt_input)
@@ -173,7 +177,10 @@ func _test_picker(view, absolute: String) -> void:
 	if first == null:
 		return
 	_expect(first.use_native_dialog and first.access == FileDialog.ACCESS_FILESYSTEM and first.file_mode == FileDialog.FILE_MODE_OPEN_FILES, "request the OS multi-file picker with filesystem access")
-	_expect(first.filters.size() == 3 and first.filters[0].contains("*.gd") and first.filters[1].begins_with("*.pdf") and first.filters[2].begins_with("*.png,*.jpg,*.jpeg,*.webp"), "picker should advertise text, PDF and image formats")
+	_expect(first.filters.size() == 6 and first.filters[0].contains("*.gd") and first.filters[1].begins_with("*.pdf") \
+		and first.filters[2].begins_with("*.mp4") and first.filters[3].begins_with("*.wav") \
+		and first.filters[4].begins_with("*.glb") and first.filters[5].begins_with("*.png,*.jpg,*.jpeg,*.webp"),
+		"vision picker advertises the same files plus still images")
 	view.image_button.pressed.emit()
 	_expect(view._image_picker == first and not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": selected}, view.prompt_input), "a pending chooser blocks duplicate openings and competing drops")
 	first.canceled.emit()

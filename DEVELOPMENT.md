@@ -2165,7 +2165,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 
 #### File attachments (unreleased)
 
-- The paperclip opens a multi-select filesystem picker in Plan and Work. Up to four text files, PDFs and project scripts combined can accompany up to four still images. Text and PDF filters stay available without vision. `chat_window.gd` accepts internal `res://` drops over the chat and prompt, and permits external absolute paths only through the current picker. Mixed batches validate type, capacity and image capability before decoding. Commit all chips and thumbnails together after preparation and storage checks. Hover never opens files. No project asset is created.
+- The paperclip opens a multi-select filesystem picker in Plan and Work. Up to four non-image files and project scripts combined can accompany up to four still images. Non-image filters stay available without vision. `chat_window.gd` accepts internal `res://` drops over the chat and prompt, and permits external absolute paths only through the current picker. Mixed batches validate type, capacity and image capability before decoding. Commit all chips and thumbnails together after preparation and storage checks. Hover never opens files. No project asset is created.
 - `text_attachments.gd` defines the extension list, rejects invalid paths and symlink traversal, and reads complete nonempty UTF-8 files up to 1 MiB per file. Strip a leading BOM and normalize line endings to LF. Reject binary, malformed or oversized data. Check editor dirty state for project text. Capture at selection; previews and tool reads use that revision even after deletion. Project `.gd` files (including through the picker) retain the separate source-at-Send contract below; external `.gd` files are plain text.
 - `text_attachments` on user messages contains inline `{name, content}` up to 64 KiB or metadata-only `{name, bytes, lines}` above that source size. Count inline normalized bytes and large source bytes toward a combined 2 MiB text limit. Names retain project-relative identity or the external basename (512 characters maximum). No host path, edit hash, executable resource or filesystem access handle is stored. `SessionStore` validates event and continuation records, rejects invalid saves and marks malformed restored history truncated. The normal plaintext 16 MiB session limit, retention, draft recovery and deletion rules apply.
 - `attachment_manager.gd` indexes large snapshots at selection. Cap each at 131,072 lines and 16,384 Unicode characters per line. A final LF terminates its line without adding a phantom row. Preview the first 8,192 characters. Only a draft carrying the current controller session identity can be admitted. Each submitted large file gets a fresh random ID for the sending turn, including distinct revisions with the same basename. The current project and active turn must still match. Busy-turn drafts stay independent. Completion, failure and Stop clear the lookup; a pre-tool failure may return the selection to an otherwise empty composer. New Session and restoration replace the session identity. No persistent cache, repeat file open or automatic reuse.
@@ -2174,7 +2174,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 - Attachment turns use locally generated activity IDs, independent of provider
   call IDs, which remain exact for protocol pairing. History replaces legacy
   attachment activity IDs with local ones on load or save.
-- Requests for the current large text/PDF attachments or projected PDF page
+- Requests for the current large text/PDF/media/structured attachments or projected visual
   evidence use local provider error messages before logging, UI display and
   History. HTTP status and retry guidance are retained. Successful replies and
   the sanitized recovery checkpoint keep their normal behavior.
@@ -2248,6 +2248,128 @@ There are no dependencies on installed PDF utilities, external font lookup,
 Python or Go at runtime. See
 [native components](addons/orca/native/README.md#pdf-worker) for provenance,
 builds and runtime support.
+
+#### Video and audio attachments (unreleased)
+
+- The shared picker/project drop accepts MP4, MOV, WebM, OGV, WAV, MP3, Ogg and
+  FLAC. It captures immutable bytes under the existing picker, project,
+  protected-path and no-link rules. Capture is limited to **16 MiB/file and
+  24 MiB/message**, separate from the text and PDF byte caps but within the
+  same four slots. Decoder validation is on demand. No asset import, scene
+  resource load, temp media file or source reopen is involved. Generic project
+  text reads and searches skip these media extensions.
+- Only `{name, kind, bytes}` is recorded on the user message (`kind: "video"`
+  or `"audio"`). The preview explains the turn lifetime and what the model can
+  request. The original file, external directory path, opaque handle, stream
+  report, selected frames and other tool evidence stay out of saved receipts.
+  Ordinary replies may cite inspected evidence. Settlement rewrites attachment
+  call IDs locally while keeping call/result pairing; active provider IDs remain
+  exact. Stop, unload, finish and session changes retire the snapshots and
+  evidence. Reattach to inspect again.
+- Requires a BYOK/local Agent profile with the verified local worker. Metadata
+  is available on text-only Agent profiles. Frame sampling requires confirmed
+  vision in the frozen turn profile and is independently checked at execution
+  and before transport. Missing worker or unsupported profile keeps the draft.
+  The existing authenticated Cloud large-text capability remains unchanged.
+- `attachment_worker_pipe.gd` runs one fixed operation per subprocess, off the UI
+  thread for pipe IO. The `OMD1` header has a magic and two little-endian 32-bit
+  lengths (request parameters and source, or reply JSON and PNG). The request is
+  12 bytes: operation, container code, stream index and zero byte, followed by
+  start/end milliseconds as uint32. Only snapshot bytes and numeric arguments
+  travel to the process, which has no children. Output JSON (3 KiB) and PNG
+  (1 MiB) lengths and typed reply fields are checked before use.
+- Deployment is initially Linux x86_64, with a separate locally provisioned
+  worker verified by the existing catalog and per-user cache. FFmpeg is pinned
+  and configured for a small decoder/demuxer set; there is no FFmpeg CLI
+  dependency at runtime. Custom seekable memory AVIO and disabled protocols
+  block external I/O inside FFmpeg. After loader startup, Linux seccomp blocks
+  filesystem and network access, new descriptors and subprocesses; the worker
+  clears the environment, closes inherited descriptors beyond its input/output pipes, and fails
+  closed if confinement cannot be installed. Bounds include 384 MiB virtual
+  address space, 6 CPU seconds, an 8-second watchdog, and a maximum of 24,000
+  packet reads or decoded frames per sampling operation.
+- **Dependency decision:** Godot's built-in Ogg Theora playback lacks this
+  container/codec coverage and bounded offline inspection contract. Distro
+  FFmpeg/ffprobe builds vary in license, version, protocol and codec support;
+  many are GPL-enabled. A WebAssembly build would offer a portable sandbox but
+  needs a separate cross-platform build/runtime and decode performance work.
+  The selected FFmpeg 8.1.2 C libraries exclude GPL, nonfree, auto-detected
+  libraries, network, protocols and hardware acceleration. They are statically
+  linked under LGPL 2.1 or later; system libc/zlib are dynamically linked.
+  The source build emits notices. Binary redistribution is deferred until
+  corresponding source, relinkable objects or an equivalent compliant linking
+  arrangement, notices, codec-patent review and target-specific verification
+  are ready. The addon ZIP stays binary-free.
+
+#### Structured asset attachments (unreleased)
+
+- The shared picker and project drop accept `.glb`, `.gltf`, `.ttf`, `.otf`, and
+  `.zip`. The four non-image slots are shared with the existing attachment
+  types. These assets have a separate **8 MiB/file, 16 MiB/message** limit.
+  The 3D JSON source or GLB JSON chunk is limited to **256 KiB**. Hover is lexical;
+  selection builds a bounded structural index from the exact source revision.
+  Validation failure rejects the selection batch atomically. The draft chip
+  previews the structural summary; the model gets `{name, kind, bytes}` until
+  it explicitly requests further evidence. GLB/glTF and fonts retain the index
+  only; ZIP retains bytes to support selected entry inspection. All evidence
+  and handles expire at turn settlement.
+- Inspection uses bounded GDScript over bytes and JSON. It never calls Godot
+  resource loaders/importers, executes code, or resolves buffers, images,
+  dependencies, links, URLs, or data URIs. The GLB header check is shared with
+  the existing Blender validator, which keeps its independent import criteria.
+  `.tscn`/`.tres` continue to use existing text attachment and supported scene
+  inspection tools. Binary Godot resources are not loaded by attachments.
+- BYOK/local Agent tooling is required in Plan or Work; vision is optional.
+  Cloud's legacy large-text contract does not admit these assets. Generic
+  project text tools skip recognized Phase 5 extensions.
+- Attachments confer no import authority. An exact-snapshot Work import was
+  considered: it would need to keep the original validated source explicitly,
+  bind the exact bytes and destination to a separate user approval, and use a
+  no-overwrite native publication path that accepts private bytes. The current
+  approved import opens a user-authorized source path and would not prove parity
+  with an earlier attachment. Keep that workflow separate for now.
+
+#### Direct audio routing (unreleased)
+
+- Attachment Send keeps inline text/images and local Agent inspection on their
+  existing routes. For the exact OpenAI `gpt-audio-1.5` model, canonical
+  `https://api.openai.com/v1`, Chat Completions and standard continuation,
+  one eligible WAV can go directly to the selected model. Orca exposes this
+  exact model in OpenAI discovery as Chat-only; arbitrary compatible
+  endpoints, similar model names and managed profiles cannot use native audio.
+  No provider/model switch is performed.
+- The direct candidate must be the sole on-demand snapshot in the draft and
+  cannot accompany new images. Inline text and script references can accompany
+  it. Validate plain RIFF/WAVE with exactly PCM `fmt ` and `data` chunks,
+  signed 16-bit PCM, mono/stereo, 8–48 kHz, at most **10 seconds and 1 MiB**.
+  The header check does not decode samples. Additional chunks and other WAV
+  layouts still use the local media workflow on compatible Agent profiles.
+- The confirmation names the recording, duration, endpoint and model and
+  discloses full-file transmission. The controller holds a one-use offer
+  bound to the captured snapshot, exact profile and credential identity.
+  Reject stale approval if any binding changes; cancel, reset or unload
+  clears it. Errors keep the draft under its existing recovery contract, and
+  another Send requires fresh consent. A local error never triggers upload.
+- `native_audio_input.gd` projects exactly one OpenAI `input_audio` WAV part
+  on the current outbound user message. The body requests `modalities:
+  ["text"]` with `store=false`, no tools, no historical images and no
+  automatic retry. Provider-returned tool calls cannot execute or create a
+  continuation for this route. Never accept wire audio parts from canonical
+  messages or issue Files API uploads. The active payload is kept only in
+  the controller's private turn config and the outgoing body. Save only the
+  attachment receipt and ordinary replies; provider errors use local
+  descriptions, and Stop and settlement retire the media.
+- Admission uses a 128K context cap for this model (a smaller configured
+  budget still applies). Reserve `128 + ceil(128 * duration_seconds)` input
+  tokens independently of base64; the standard **16 MiB** body cap counts
+  the complete serialized audio part. Compaction can omit only earlier
+  turns. An unfit active message is blocked instead of silently dropping the
+  WAV. Without reported costs, Orca does not estimate audio spending using
+  text rates.
+- Contract references: [GPT-Audio-1.5](https://developers.openai.com/api/docs/models/gpt-audio-1.5)
+  and [Audio in Chat Completions](https://developers.openai.com/api/docs/guides/audio-chat-completions.md).
+  Tests use a synthetic peer; native PDF/video, other audio profiles and
+  Orca Cloud would require their own confirmed contracts.
 
 #### Script References (1.4.0)
 
@@ -2368,7 +2490,7 @@ Plain Tab toggles Plan/Work only in the focused, visible prompt box and uses the
 | Tool | Modes | Purpose |
 | --- | --- | --- |
 | `list_directory` | Plan, Work | Lists one project directory. |
-| `inspect_attachment` | Plan, Work | Lists, describes, searches and pages large text/PDF snapshots from this message; renders selected PDF pages for vision models. |
+| `inspect_attachment` | Plan, Work | Inspects current large text, PDFs, media and structured assets; sends selected PDF pages or video frames to confirmed vision profiles. |
 | `read_file` | Plan, Work | Reads bounded one-based line ranges with line numbers and a SHA-256 hash. |
 | `search_files` | Plan, Work | Recursively searches bounded project text files and returns path/line/column matches. |
 | `inspect_scene` | Plan, Work | Reads bounded saved `PackedScene`/`SceneState` hierarchy, serialized properties, instances, groups, and signal connections without node instantiation. |
@@ -2746,9 +2868,9 @@ Each user turn allows at most three successful run attempts, in addition to 24 t
 
 ### `inspect_attachment` (unreleased)
 
-Expose one batchable read-only function only with active large text or PDFs in an eligible turn. Check eligibility again at execution, including cancellation and no-tools finalization. Cloud **large text only** requires authenticated literal `orca.text_attachments: true` in the fixed model snapshot plus managed readiness. Missing, false and malformed flags disable submission and access. The PDF vocabulary is BYOK/local only; an eventual Cloud contract needs separate review.
+Expose one batchable read-only function only with supported active snapshots in an eligible turn. Check eligibility again at execution, including cancellation and no-tools finalization. Cloud **large text only** requires authenticated literal `orca.text_attachments: true` in the fixed model snapshot plus managed readiness. Missing, false and malformed flags disable submission and access. PDF, media and structured assets are BYOK/local only.
 
-- `action: "list"` takes no other fields. Returns current large snapshots in order with `id`, `name`, and source `bytes` plus `lines` for text or `kind: "pdf"`. Names beyond 160 characters are clipped with `name_truncated`. For text, `info` takes just `id` and returns the full name, encoding and indexing conventions. No operation accepts a path.
+- `action: "list"` takes no other fields. Returns current snapshots in order with `id`, `name`, and source `bytes` plus `lines` for text or `kind` for structured formats. Names beyond 160 characters are clipped with `name_truncated`. For text, `info` takes just `id` and returns the full name, encoding and indexing conventions. No operation accepts a path.
 - `read` and `search` require `id`; optional one-based `start_line` defaults to 1 and `limit` defaults to 20 (1–64 rows). `read` accepts an optional one-based `column` on the first line and returns up to 768 characters per fragment. `search` requires a case-sensitive, single-line literal `query` of 1–128 characters. Return one snippet of up to 288 characters per matching line with the first `match_column`. Scan at most 8,192 lines and 256 Ki characters, with a cooperative 20 ms deadline checked between lines.
 - Results flag untrusted input. Numbered `rows` include a one-based Unicode `column` and `partial` for a clipped line. Report `through_line`, `total_lines`, `truncated`, and when applicable `next_line`/`next_column` for `start_line`/`column`. An empty truncated search is inconclusive. Cap each serialized result at 4 KiB and successful results at 128 KiB per turn; stop when another full page cannot be reserved. The shared turn, batch, repetition and context limits still apply.
 - No patch base, navigation, file import or permission is derived from a snapshot. Obtain fresh project evidence and normal Work authorization for edits. Search and paging never invoke commands, network services, resource loaders or directory traversal.
@@ -2785,7 +2907,75 @@ PDF operations:
   with rotation, to a bounded PNG (≤1200 px/side, ≤1 MiB, possible lower
   resolution). At most four distinct pages per turn. No forms execution,
   links, annotations, external fonts or embedded attachments are opened.
-  A visual reading by the model is not a local OCR transcript.
+   A visual reading by the model is not a local OCR transcript.
+
+Media operations:
+
+- `info(id)` reports the container duration in microseconds and up to eight
+  indexed streams (type, codec, decoder availability, coded dimensions,
+  channel count and sample rate). A known positive reported duration of at
+  most 120 seconds is required; some formats estimate it. The report omits tags,
+  paths, embedded pictures, and other arbitrary metadata. Decoder availability
+  does not guarantee a particular stream is within runtime bounds.
+- `frame(id, stream_index, time_ms)` takes one integer offset on the container
+  timeline, from zero up to but excluding its reported duration. It selects the
+  last decoded presentation timestamp at or before the request, with no FPS
+  assumption. The result includes `requested_ms`, the actual normalized
+  `actual_us`, and output dimensions. Time before the first frame, after the
+  known final frame interval, or without usable timestamps can fail. Supports
+  coded frames up to 2,073,600 pixels; PNG output is at most 800 px/side and
+  1 MiB. Frames use coded orientation and aspect; rotation/display transforms
+  are not applied. Batch requests for multiple timestamps; refine with additional calls.
+- `levels(id, stream_index, start_ms, end_ms)` selects a positive, half-open
+  range in integer milliseconds, at most ten seconds and inside the duration.
+  It works on audio attachments and audio tracks inside video with 1–8 channels
+  and 8–192 kHz. Output is peak absolute amplitude and RMS per decoded channel,
+  in millionths of digital full scale (`1,000,000` = full scale). It includes
+  the actual first and exclusive end bounds (µs), decoded sample count per
+  channel, sample rate and completeness. A timestamp gap or short track can
+  be incomplete; gaps are not measured as silence and no data is synthesized.
+  No raw samples, audio upload, or speech transcription.
+- At most sixteen media operation attempts and eight successful distinct
+  `(attachment, stream, requested time)` frame calls per turn, under the
+  existing 4 KiB/result and 128 KiB/turn text limits. The complete tool batch
+  is paired before projecting any images, in result order and at most four
+  per synthetic image message. The existing token reserves, 32 unique-image
+  and exact 16 MiB request caps, whole-turn compaction and no-tools finalization
+  rules apply unchanged. Canonical history never gets the synthetic messages.
+
+Structured asset operations:
+
+- `info(id)` returns the format and available sections. For GLB/glTF 2.0,
+  report counts and whether image/buffer URI fields are present; omit the
+  URI values. Mesh pages contain names, declared primitive modes and counts,
+  and a sum of the declared POSITION counts when every primitive provides one
+  (shared accessors can count more than once).
+  Animation pages contain name, channel/sampler counts and, if every input
+  accessor declares bounded scalar time extremes, the declared time range.
+  These are declarations, not decoded geometry, animation timing or import
+  eligibility. GLB binaries and referenced resources are never interpreted.
+- Single-face TrueType/OpenType sfnt reports table sizes, glyph count,
+  units per em and selected Unicode names from bounded, in-range tables.
+  This does not rasterize, shape text, enumerate the cmap or validate glyphs.
+- `asset_items(id, section, start_index?, page_size?)` pages zero-based
+  `meshes`, `animations`, `tables` or `entries` with up to eight rows.
+  `next_index` is the continuation cursor. Only sections available on the
+  current attachments are advertised; each call checks the exact attachment.
+- ZIP supports classic, single-volume, comment-free archives with stored or
+  deflate entries, up to 256 records, 32 MiB declared expansion in total, and
+  at most 128:1 per entry. Names are unique even case-folded and use the
+  conservative portable ASCII path policy; directory records are allowed.
+  Reject links, traversal, unsupported attributes/extras, local/central
+  mismatch, overlap, and unindexed payload. ZIP64, encryption, data descriptors
+  and nested extraction are unsupported. Only common timestamp/owner extras
+  are accepted and ignored.
+- `archive_entry(id, entry_index)` reports one selected record. For a stored
+  allowlisted text file up to 8 KiB, verify CRC-32 and UTF-8 before returning up
+  to 640 characters of untrusted text; mark clipping. Deflate, directories,
+  binary entries and nested archives return metadata only. No archive content
+  is decompressed, written, loaded or made navigable. Existing 4 KiB/result,
+  128 KiB/turn, tool-call and request limits apply. History keeps file receipts
+  and sanitized activity; normal answers may quote inspected material.
 
 ### `list_directory`
 
@@ -3577,6 +3767,41 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-27 — Phase 6 direct WAV routing (unreleased)
+
+- Added deterministic routing for one canonical OpenAI native-audio profile
+  alongside local attachment inspection. A single-use confirmation controls
+  transmission of the full small PCM WAV. Outbound audio is transient and the
+  direct route returns text without tools or replay.
+- Linux Godot 4.7.2 and 4.8 packaged-editor fixtures checked immutable audio
+  bytes, profile binding, request/History privacy, cancellation and budget
+  handling through capture-only requests. Live provider acceptance is pending.
+
+### 2026-12-27 — Phase 5 local structured asset inspection (unreleased)
+
+- Added GLB/glTF, TTF/OTF and classic ZIP attachments with local structural
+  previews, paged reports, and checksum-verified previews of selected small
+  stored text entries. No new native decoder or import permission.
+- On Linux Godot 4.7.2 and 4.8, the packaged-addon fixture inspected the deleted
+  snapshot of a three-vertex GLB with a declared 1.75-second animation,
+  reported native and synthetic font metadata, and retrieved a single
+  requested ZIP excerpt. Tests cover malformed structures, privacy across
+  requests and History, and the absence of extraction. Existing reviewed
+  import remains separately exercised.
+
+### 2026-12-27 — Phase 4 local video and audio inspection (unreleased)
+
+- Added immutable media attachments in Plan and Work, local duration and stream
+  inspection, VFR-aware sampling for confirmed vision, and bounded per-channel
+  audio levels. Shared projection preserves Phase 3 request limits, matching
+  tool results, and History privacy.
+- Linux Godot 4.7.2 and 4.8 passed strict initialization and the packaged-addon
+  media editor case with an independently provisioned worker. The generated
+  H.264/AAC replay turned green at 1.475 s, and the model request body contained
+  precisely the six selected frames. The native MP4/MOV/WebM/OGV and
+  WAV/MP3/Ogg/FLAC matrix and the Phase 3 PDF worker reruns passed. Codec,
+  platform and distribution gaps are recorded in `tests/README.md`.
 
 ### 2026-12-27 — Phase 3 PDF review fixes (unreleased)
 

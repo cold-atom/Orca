@@ -20,6 +20,7 @@ const AnthropicMessages = preload("res://addons/orca/scripts/anthropic_messages.
 const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 const Cloud = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
 const ApiClient = preload("res://addons/orca/scripts/api_client.gd")
+const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
 
 
 static func prepare(messages: Array, tools: Array, context_window: int, include_history_images: bool = true, hosted_output_tokens: int = 0, context_policy: Dictionary = {}, request_config: Dictionary = {}, force_serial: bool = false) -> Dictionary:
@@ -98,15 +99,15 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 
 
 static func _wire_limit_error(messages: Array, tools: Array, include_history_images: bool, config: Dictionary, force_serial: bool) -> String:
-	var pages := AttachmentManager.project_pages(messages)
-	if pages.has("error") or (pages.get("has_pages", false) and (not include_history_images or config.get("provider") == "orca_cloud")):
-		return "Invalid or unavailable PDF page evidence."
+	var projection := AttachmentManager.project_visual_evidence(messages)
+	if projection.has("error") or (projection.get("has_visual_evidence", false) and (not include_history_images or config.get("provider") == "orca_cloud")):
+		return "Invalid or unavailable attachment image evidence."
 	var active_user := ImageAttachments.latest_user_index(messages)
-	var with_pages: Array = pages["messages"]
+	var with_evidence: Array = projection["messages"]
 	var unique_ids := {}
 	var image_bytes := 0
-	for index in with_pages.size():
-		var message = with_pages[index]
+	for index in with_evidence.size():
+		var message = with_evidence[index]
 		if not message is Dictionary or not message.get("images") is Array:
 			continue
 		for image in message["images"]:
@@ -123,7 +124,7 @@ static func _wire_limit_error(messages: Array, tools: Array, include_history_ima
 				image_bytes += str(image.get("data", "")).length()
 				if image_bytes > ImageAttachments.MAX_REQUEST_BYTES:
 					return ApiClient.REQUEST_BYTES_LIMIT_ERROR
-	var prepared := ApiClient.build_request_body(with_pages, tools, config, include_history_images, active_user, force_serial)
+	var prepared := ApiClient.build_request_body(with_evidence, tools, config, include_history_images, active_user, force_serial)
 	if not prepared.get("success", false):
 		return prepared["error"]
 	return ApiClient.REQUEST_BYTES_LIMIT_ERROR if ApiClient.request_body_bytes(prepared["body"]) > ImageAttachments.MAX_REQUEST_BYTES else ""
@@ -174,7 +175,7 @@ static func estimate_tokens(messages: Array, tools: Array, include_history_image
 
 static func _outgoing(messages: Array, request_config: Dictionary) -> Array:
 	var projected := Cloud.project_history(messages, request_config)
-	return AttachmentManager.project_pages(projected).get("messages", projected)
+	return AttachmentManager.project_visual_evidence(projected).get("messages", projected)
 
 
 static func _estimate_projected(messages: Array, tools: Array, include_history_images: bool, hosted: bool, context_policy: Dictionary, request_config: Dictionary) -> int:
@@ -219,7 +220,8 @@ static func _estimate_projected(messages: Array, tools: Array, include_history_i
 		# billing reservation. Opaque Responses continuation retains full byte cost.
 		var contextual_bytes := byte_count + serialized.count(":") + serialized.count(",")
 		return image_tokens + opaque_tokens + ceili(float(contextual_bytes) / 3.0) + messages.size() * 32 + tools.size() * 64
-	return image_tokens + ceili(float(byte_count) / TOKEN_BYTES) + messages.size() * MESSAGE_OVERHEAD_TOKENS + tools.size() * TOOL_OVERHEAD_TOKENS
+	return image_tokens + NativeAudio.reserve(request_config) + ceili(float(byte_count) / TOKEN_BYTES) \
+		+ messages.size() * MESSAGE_OVERHEAD_TOKENS + tools.size() * TOOL_OVERHEAD_TOKENS
 
 
 static func _hosted_responses_projection(messages: Array, tools: Array, config: Dictionary) -> Dictionary:

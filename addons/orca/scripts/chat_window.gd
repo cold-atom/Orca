@@ -34,6 +34,9 @@ const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
+const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
+const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
+const AssetInspector = preload("res://addons/orca/scripts/asset_attachment_inspector.gd")
 const AttachmentHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
 const AttachmentPaths = preload("res://addons/orca/scripts/tools.gd")
 const ScriptReferenceTray = preload("res://addons/orca/scripts/script_reference_tray.gd")
@@ -222,6 +225,8 @@ var _scroll_follow_frames := 0
 var _draft_images: Array = []
 var _draft_script_paths: Array = []
 var _draft_files: Array = []
+var _native_audio_dialog: ConfirmationDialog
+var _native_audio_confirmation := {}
 var _pdf_helper: AttachmentHelper
 var _preview_text: TextEdit
 var _script_reference_tray: PanelContainer
@@ -450,6 +455,7 @@ func _process(_delta: float) -> void:
 
 
 func _exit_tree() -> void:
+	_clear_native_audio_confirmation()
 	if agent_controller != null:
 		agent_controller.cancel_current_request()
 	if mcp_service != null:
@@ -682,6 +688,9 @@ func _on_image_button_pressed() -> void:
 	if _draft_files.size() + _draft_script_paths.size() < TextAttachments.MAX_FILES:
 		picker.add_filter(TextAttachments.picker_filter(), Localization.message("Text files and scripts"))
 		picker.add_filter("*.pdf,*.PDF", Localization.message("PDF documents"))
+		picker.add_filter("*.mp4,*.MP4,*.mov,*.MOV,*.webm,*.WEBM,*.ogv,*.OGV", Localization.message("Video files"))
+		picker.add_filter("*.wav,*.WAV,*.mp3,*.MP3,*.ogg,*.OGG,*.flac,*.FLAC", Localization.message("Audio files"))
+		picker.add_filter("*.glb,*.GLB,*.gltf,*.GLTF,*.ttf,*.TTF,*.otf,*.OTF,*.zip,*.ZIP", Localization.message("3D assets, fonts and ZIP archives"))
 	if _image_intake_error(1).is_empty():
 		picker.add_filter("*.png,*.jpg,*.jpeg,*.webp", Localization.message("Images"))
 	picker.files_selected.connect(_on_images_selected.bind(picker, session_id))
@@ -760,7 +769,7 @@ func _has_draft_attachments() -> bool:
 # picker, never from a Control's arbitrary drag payload.
 func _attachment_batch(paths, from_picker: bool = false) -> Dictionary:
 	if not _attachment_input_available() or typeof(paths) not in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY] or paths.is_empty() or paths.size() > ImageAttachments.MAX_IMAGES + TextAttachments.MAX_FILES:
-		return {"error": "Choose up to four images and four text files, PDFs or scripts."}
+		return {"error": "Choose up to four images and four other files or scripts."}
 	var images: Array = []
 	var files: Array = []
 	var scripts := _draft_script_paths.duplicate()
@@ -813,17 +822,23 @@ func _attach_files(paths, from_picker: bool = false) -> bool:
 	var files := _draft_files.duplicate()
 	var remaining := AttachmentManager.MAX_TOTAL
 	var remaining_pdf := PdfWorker.MAX_TOTAL
+	var remaining_media := MediaWorker.MAX_TOTAL
+	var remaining_assets := AssetInspector.MAX_TOTAL
 	for file in files:
 		if TextAttachments.is_pdf(file): remaining_pdf -= TextAttachments.byte_count(file)
+		elif TextAttachments.is_media(file): remaining_media -= TextAttachments.byte_count(file)
+		elif TextAttachments.is_asset(file): remaining_assets -= TextAttachments.byte_count(file)
 		else: remaining -= TextAttachments.byte_count(file)
 	var manager: AttachmentManager = agent_controller.attachments if agent_controller is AgentController else null
 	for path in batch["files"]:
-		var result := TextAttachments.prepare_file(path, manager, remaining, remaining_pdf)
+		var result := TextAttachments.prepare_file(path, manager, remaining, remaining_pdf, remaining_media, remaining_assets)
 		if result.has("error"):
 			_show_image_intake_error(result["error"])
 			return false
 		files.append(result["file"])
 		if TextAttachments.is_pdf(result["file"]): remaining_pdf -= TextAttachments.byte_count(result["file"])
+		elif TextAttachments.is_media(result["file"]): remaining_media -= TextAttachments.byte_count(result["file"])
+		elif TextAttachments.is_asset(result["file"]): remaining_assets -= TextAttachments.byte_count(result["file"])
 		else: remaining -= TextAttachments.byte_count(result["file"])
 	var images: Array = []
 	for path in batch["images"]:
@@ -1118,12 +1133,29 @@ func _show_text_preview(record: Dictionary) -> void:
 	_preview_texture.hide()
 	_preview_text.show()
 	var pdf := TextAttachments.is_pdf(record)
+	var media := TextAttachments.is_media(record)
+	var asset := TextAttachments.is_asset(record)
 	if pdf:
 		var info := Localization.message("PDF · %d bytes") % TextAttachments.byte_count(record)
 		var detail := AttachmentManager.EXPIRED_ERROR
 		if record.has("snapshot"):
 			detail = "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
 		_preview_text.text = info + "\n\n" + Localization.message(detail)
+	elif media:
+		var info := Localization.message("Media · %d bytes") % TextAttachments.byte_count(record)
+		var detail := AttachmentManager.EXPIRED_ERROR
+		if record.has("snapshot"):
+			detail = "Media is inspected locally after Send. A compatible Agent can request duration, streams and audio levels. Selected video frames require confirmed vision. The original file is never uploaded."
+			if record["name"].get_extension().to_lower() == "wav":
+				detail = "A compatible Agent can inspect this WAV locally. With OpenAI’s audio model, Orca asks before sending an eligible WAV in full."
+		_preview_text.text = info + "\n\n" + Localization.message(detail)
+	elif asset:
+		var info := Localization.message("Structured asset · %d bytes") % TextAttachments.byte_count(record)
+		var detail := Localization.message(AttachmentManager.EXPIRED_ERROR)
+		if record.has("snapshot"):
+			detail = Localization.message("Structural preview. Dependencies are not opened and nothing is imported or extracted.") \
+				+ "\n\n" + JSON.stringify(record["snapshot"].structure["summary"], "  ")
+		_preview_text.text = info + "\n\n" + detail
 	elif record.has("snapshot"):
 		var source: String = record["snapshot"].text
 		_preview_text.text = source.left(8192) + ("\n…" if source.length() > 8192 else "")
@@ -1135,7 +1167,7 @@ func _show_text_preview(record: Dictionary) -> void:
 	_preview_text.scroll_vertical = 0
 	_preview_text.scroll_horizontal = 0
 	Localization.clear(_image_preview, &"title")
-	if record.has("snapshot") and not pdf:
+	if record.has("snapshot") and not pdf and not media and not asset:
 		Localization.bind(_image_preview, &"title", "%s · Start of file", [record["name"]])
 	else:
 		_image_preview.title = record["name"]
@@ -1263,7 +1295,9 @@ func _on_resume_remaining_work() -> void:
 	_on_send_button_pressed()
 
 
-func _on_send_button_pressed() -> void:
+func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
+	if audio_confirmation.is_empty() and is_instance_valid(_native_audio_dialog) and _native_audio_dialog.visible:
+		return
 	if _request_active:
 		if agent_controller != null:
 			agent_controller.cancel_current_request()
@@ -1291,7 +1325,12 @@ func _on_send_button_pressed() -> void:
 		_show_image_intake_error(str(prepared.get("error", "Could not prepare script references.")))
 		return
 	var references: Array = prepared["references"]
-	var attachment_error: String = agent_controller.submission_error(_draft_images, references, _draft_files)
+	var attachment_error: String = agent_controller.submission_error(_draft_images, references, _draft_files, audio_confirmation)
+	if attachment_error == NativeAudio.CONSENT_ERROR:
+		var confirmation: Dictionary = agent_controller.native_audio_confirmation(_draft_images, _draft_files)
+		if not confirmation.is_empty():
+			_show_native_audio_confirmation(confirmation)
+			return
 	if attachment_error.is_empty():
 		attachment_error = session_store.image_storage_error(_session, _draft_images)
 	if not attachment_error.is_empty():
@@ -1346,7 +1385,7 @@ func _on_send_button_pressed() -> void:
 	_draft_files.clear()
 	_refresh_attachment_tray()
 	_refresh_script_reference_tray()
-	if not agent_controller.send_user_message(text, images, references, files):
+	if not agent_controller.send_user_message(text, images, references, files, audio_confirmation):
 		_set_request_active(false)
 		_remove_transient_card()
 		if prompt_input.text.is_empty() and not _has_draft_attachments():
@@ -1362,6 +1401,36 @@ func _on_send_button_pressed() -> void:
 		_add_message("Attachments", "Submission was not accepted. Your draft has been kept.", Color.INDIAN_RED, "error")
 		return
 	_save_current_session()
+
+
+func _show_native_audio_confirmation(confirmation: Dictionary) -> void:
+	if not is_instance_valid(_native_audio_dialog):
+		_native_audio_dialog = preload("res://addons/orca/scripts/bounded_confirmation.gd").new()
+		add_child(_native_audio_dialog)
+		Localization.bind(_native_audio_dialog, &"title", "Send full WAV to OpenAI?")
+		Localization.bind(_native_audio_dialog.get_ok_button(), &"text", "Send full WAV")
+		_native_audio_dialog.confirmed.connect(_confirm_native_audio)
+		_native_audio_dialog.canceled.connect(_clear_native_audio_confirmation)
+	_native_audio_confirmation = {"route": confirmation, "session": _session.get("id")}
+	var route: Dictionary = confirmation["route"]
+	_native_audio_dialog.popup_message(
+		"Local inspection is unavailable for this selection. Send the entire WAV “%s” (%d ms) to OpenAI at %s using %s? Orca requests a text reply with no tools. The recording is not saved in Orca History. Cancel to keep the draft.",
+		[route["name"], route["duration_ms"], NativeAudio.BASE_URL, NativeAudio.MODEL])
+
+
+func _confirm_native_audio() -> void:
+	var pending := _native_audio_confirmation
+	_clear_native_audio_confirmation(false)
+	if not pending.is_empty() and pending["session"] == _session.get("id") and not _request_active:
+		_on_send_button_pressed(pending["route"])
+	if is_instance_valid(agent_controller): agent_controller.cancel_native_audio_confirmation()
+
+
+func _clear_native_audio_confirmation(retire_offer: bool = true) -> void:
+	_native_audio_confirmation = {}
+	if retire_offer and agent_controller is AgentController: agent_controller.cancel_native_audio_confirmation()
+	if is_instance_valid(_native_audio_dialog):
+		_native_audio_dialog.hide()
 
 
 func _setup_workspace_picker() -> void:
@@ -2647,6 +2716,7 @@ func _on_new_session_pressed() -> void:
 
 
 func _start_new_session() -> void:
+	_clear_native_audio_confirmation()
 	_dismiss_workspace_picker()
 	_cancel_live_auto_apply_confirmation()
 	if _live_auto_dialog != null: _live_auto_dialog.hide()
@@ -2718,6 +2788,7 @@ func _restore_active_session() -> void:
 
 
 func _restore_session(session: Dictionary) -> bool:
+	_clear_native_audio_confirmation()
 	_cancel_live_auto_apply_confirmation()
 	if _live_auto_dialog != null: _live_auto_dialog.hide()
 	if _edit_permission_dialog != null:

@@ -43,6 +43,14 @@ func configure(references: Array, removable: bool = true) -> void:
 			var caption := "%s · PDF · %d bytes\nReattach for another turn."
 			if reference.has("snapshot"): caption = "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."
 			Localization.bind(button, &"tooltip_text", caption, [path, TextAttachments.byte_count(reference)])
+		elif is_file and TextAttachments.is_media(reference):
+			var caption := "%s · Media · %d bytes\nReattach for another turn."
+			if reference.has("snapshot"): caption = "%s · Media · %d bytes\nThe model can inspect this media during the sending turn."
+			Localization.bind(button, &"tooltip_text", caption, [path, TextAttachments.byte_count(reference)])
+		elif is_file and TextAttachments.is_asset(reference):
+			var caption := "%s · Structured asset · %d bytes\nReattach for another turn."
+			if reference.has("snapshot"): caption = "%s · Structured asset · %d bytes\nPreview structure"
+			Localization.bind(button, &"tooltip_text", caption, [path, TextAttachments.byte_count(reference)])
 		elif reference.has("snapshot"):
 			var metadata: Dictionary = reference["snapshot"].metadata
 			Localization.bind(button, &"tooltip_text", "%s · %d bytes · %d lines\nPreview start. The model can request excerpts this turn only.", [path, metadata["bytes"], metadata["lines"]])

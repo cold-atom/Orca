@@ -126,3 +126,27 @@ Only the host reads/writes the private pipe header. The parser has no file,
 network, environment, external fonts, scripting or process access. Partial or
 unconfirmed replies are discarded. The plugin verifies the exact package hash
 before each launch and enforces its own deadlines alongside the worker's.
+
+## Media worker
+
+`scripts/build_media_worker.py` builds the optional Linux x86_64 companion
+from [FFmpeg 8.1.2](https://ffmpeg.org/releases/ffmpeg-8.1.2.tar.xz), verified
+by SHA-256. Build requirements: Python 3.12 with tar extraction filters, a
+C compiler, `make`, Linux seccomp headers and zlib development headers.
+Runtime requires Linux x86_64 with `close_range` (Linux 5.9+), seccomp filter
+support, and compatible glibc and zlib. No installed FFmpeg executable is used.
+
+To provision a checkout explicitly (writes its local catalog and per-user
+cache):
+
+```bash
+python3 scripts/build_media_worker.py --provision .
+```
+
+The build also writes `MEDIA-WORKER-NOTICES.txt`. The restricted FFmpeg
+configuration is LGPL 2.1 or later. The worker links FFmpeg statically and
+uses system zlib/libc. The source-build flow is local; compiled worker release
+assets are deferred pending LGPL source and relinking materials, notices,
+codec-patent review and platform validation. Keep the worker binary outside
+the addon, in the hash-addressed native cache. The addon ZIP includes no
+decoder binary and does not download one.

@@ -16,6 +16,7 @@ const MAX_DOWNLOAD_ATTEMPTS := 3
 const PLATFORMS := {"linux": ["x86_64"], "windows": ["x86_64"], "macos": ["arm64", "x86_64"]}
 const CREDENTIAL_PREFIX := "credential_helper"
 const PDF_PREFIX := "pdf_worker"
+const MEDIA_PREFIX := "media_worker"
 
 var state := "missing"
 var status := "Cloud sign-in needs the secure credential helper."
@@ -65,7 +66,7 @@ func _automatic_startup() -> void:
 
 
 static func normalize_catalog(value: Dictionary, expected_version: String) -> Dictionary:
-	if value.size() != 3 or value.get("format") != FORMAT or value.get("version") != expected_version or Package.version_parts(expected_version).is_empty() or typeof(value.get("helpers")) != TYPE_ARRAY or value["helpers"].is_empty() or value["helpers"].size() > 8:
+	if value.size() != 3 or value.get("format") != FORMAT or value.get("version") != expected_version or Package.version_parts(expected_version).is_empty() or typeof(value.get("helpers")) != TYPE_ARRAY or value["helpers"].is_empty() or value["helpers"].size() > 9:
 		return {"success": false}
 	var seen := {}
 	for item in value["helpers"]:
@@ -75,7 +76,10 @@ static func normalize_catalog(value: Dictionary, expected_version: String) -> Di
 		var suffix := "_%s.%s%s" % [item["platform"], item["architecture"], ".exe" if item["platform"] == "windows" else ""]
 		var size = item.get("size")
 		var digest = item.get("sha256")
-		if name not in [CREDENTIAL_PREFIX + suffix, PDF_PREFIX + suffix] or seen.has(name) or typeof(size) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(size)) or size != floorf(size) or size < 64 or size > _asset_limit(name) or typeof(digest) != TYPE_STRING or digest.length() != 64 or not digest.is_valid_hex_number(false) or digest != digest.to_lower():
+		var allowed := [CREDENTIAL_PREFIX + suffix, PDF_PREFIX + suffix]
+		if suffix == "_linux.x86_64":
+			allowed.append(MEDIA_PREFIX + suffix)
+		if name not in allowed or seen.has(name) or typeof(size) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(size)) or size != floorf(size) or size < 64 or size > _asset_limit(name) or typeof(digest) != TYPE_STRING or digest.length() != 64 or not digest.is_valid_hex_number(false) or digest != digest.to_lower():
 			return {"success": false}
 		seen[name] = true
 	return {"success": true, "helpers": value["helpers"].duplicate(true)}

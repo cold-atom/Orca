@@ -162,7 +162,7 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
    `.pdf` files and files with a leading PDF signature. There is no raw PDF
    upload, separate OCR service, document write, external path, page image or
    access handle in History, or Cloud PDF access under the text-attachment flag.
-   During a large-file or PDF attachment turn, HTTP and streaming errors use
+    During a large-text, PDF, media or structured asset attachment turn, HTTP and streaming errors use
    local descriptions so provider error echoes do not reach logs or History.
 - The separately verified PDF worker receives bytes and an allowlisted
   operation over a private pipe. PDFium runs in a bounded WebAssembly
@@ -172,7 +172,30 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
   fixes are released. The first PDF selection can prepare the matching official
   worker from GitHub; this download sends no document data and shares the
   per-user checksum-verified native cache. The executable itself is trusted
-  Orca code, separate from the credential bridge.
+   Orca code, separate from the credential bridge.
+- Video and audio are immutable, memory-only attachment snapshots. A BYOK/local
+  Agent gets the project-relative name or external basename and byte count. It
+  can ask for duration, streams and audio levels, and a vision profile can request selected
+  video frames from the attached revision. The companion receives only bounded
+  input bytes and numeric operations over private pipes; it cannot open files,
+  use the network or spawn processes after Linux seccomp confinement. Original
+  media bytes, frame PNGs, stream details and access handles are excluded from
+  saved attachment receipts. A reply can still cite what the model received.
+- Structured asset attachments are bounded, one-turn GLB/glTF, font and ZIP
+  snapshots. Inspection reads declarations and table directories without
+  native resource loading, referenced paths or URLs. ZIP inspection rejects
+  traversal and links and never decompresses or writes anything. A selected
+  small stored text entry can be sent to the chosen BYOK/local Agent after
+  checksum and UTF-8 checks. Saved receipts exclude structural and entry
+  evidence, external paths and access handles. Import still requires its own
+  Work approval of the exact source and destination.
+- Direct audio is a separate user-confirmed route for one bounded PCM WAV.
+  The confirmation discloses the full recording and the exact model and
+  endpoint. Orca sends it inline only to OpenAI Chat Completions for
+  `gpt-audio-1.5`, requesting text output and `store=false`. The request is
+  not automatically replayed; the media and consent are not persisted and
+  later turns cannot resend them. Local media inspection never promotes
+  evidence to direct input on failure.
 - Choose external files with the paperclip or paste image pixels. The chat drop target handles Godot's internal project-file drags. Only the fallback file browser running in its own native window handles a desktop drop through Orca. **Godot imports desktop files dropped on its main window, including the Orca dock, and can overwrite same-named files in the selected project folder.** Orca never replaces editor drop callbacks, disconnects import listeners, redirects project writes or deletes imported assets to undo a drop.
 - Project context and file contents may be sent to the configured model provider. Use only providers and endpoints you trust.
 - Editable endpoints are strictly parsed and normalized. Loopback endpoints may use HTTP without confirmation; LAN and remote endpoints require explicit confirmation bound to their exact scheme, host, and effective port before credentials, prompts, or project context can be sent.
