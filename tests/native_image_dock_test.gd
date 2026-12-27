@@ -77,7 +77,7 @@ func _run() -> void:
 	Config.save_provider_config("openai", "synthetic", "gpt-4o", "")
 	_view._sync_model_ui()
 	var seed := _directory.path_join("drop empty 0.png")
-	if not _view._attach_image_files(PackedStringArray([seed, seed, seed, seed])):
+	if not _view._attach_files(PackedStringArray([seed, seed, seed, seed]), true):
 		push_error("Cannot fill the tray")
 	await _settle()
 	await _drop("full", _center(_view.prompt_input), 0)

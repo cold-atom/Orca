@@ -67,6 +67,8 @@ class NativePackagingTests(unittest.TestCase):
                 self.assertNotIn("addons/orca/" + name, reader.namelist())
                 self.assertNotIn(name, entries)
                 descriptor = descriptors[Path(name).name]
+                platform, architecture = Path(name).name.removeprefix("credential_helper_").removesuffix(".exe").split(".")
+                self.assertEqual((descriptor["platform"], descriptor["architecture"]), (platform, architecture))
                 self.assertEqual((assets / descriptor["asset"]).read_bytes(), data)
                 self.assertEqual(descriptor["sha256"], hashlib.sha256(data).hexdigest())
                 self.assertEqual(descriptor["size"], len(data))
@@ -150,6 +152,45 @@ class NativePackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Source helper catalog differs"):
             packaging.build(self.source, self.root / "changed.zip", helper_assets=self.root / "changed-assets", require_platform_helpers=True)
         self.assertFalse((self.root / "changed.zip").exists())
+
+    def test_pdf_worker_assets_and_required_notices(self) -> None:
+        fixtures = {name.replace("credential_helper_", "pdf_worker_"): data for name, data in headers().items()}
+        linux = "native/pdf_worker_linux.x86_64"
+        scripts = self.source / "scripts"
+        scripts.mkdir()
+        (scripts / "pdf_attachment_worker.gd").write_text("extends RefCounted\n")
+        with self.assertRaisesRegex(ValueError, "Incomplete PDF worker platform set"):
+            packaging.build(self.source, self.root / "no-pdf.zip", require_platform_helpers=True, helper_assets=self.root / "no-pdf")
+        # The optional PDF component has its own transfer limit; addon files'
+        # and the credential bridge's individual caps are unchanged.
+        fixtures[linux] += bytes(packaging.MAX_FILE)
+        for name, data in fixtures.items():
+            (self.source / name).write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "third-party notices"):
+            packaging.build(self.source, self.root / "missing.zip", require_platform_helpers=True, helper_assets=self.root / "missing")
+        notices = b"Fixture notices for the separate PDF worker distribution."
+        (self.source / packaging.PDF_NOTICES).write_bytes(notices)
+        asset = self.source / linux
+        asset.unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete PDF worker platform set"):
+            packaging.build(self.source, self.root / "partial.zip", require_platform_helpers=True, helper_assets=self.root / "partial")
+        asset.write_bytes(fixtures[linux])
+        archive = self.root / "pdf.zip"
+        published = self.root / "assets"
+        packaging.build(self.source, archive, require_platform_helpers=True, helper_assets=published)
+        with zipfile.ZipFile(archive) as reader:
+            self.assertEqual(reader.read("addons/orca/" + packaging.PDF_NOTICES), notices)
+            catalog = json.loads(reader.read("addons/orca/" + packaging.HELPER_CATALOG))
+            self.assertEqual(len(catalog["helpers"]), 8)
+            descriptors = {item["asset"]: item for item in catalog["helpers"]}
+            for name, data in fixtures.items():
+                self.assertNotIn("addons/orca/" + name, reader.namelist())
+                descriptor = descriptors[Path(name).name]
+                platform, architecture = Path(name).name.removeprefix("pdf_worker_").removesuffix(".exe").split(".")
+                self.assertEqual((descriptor["platform"], descriptor["architecture"]), (platform, architecture))
+                self.assertEqual(descriptor["sha256"], hashlib.sha256(data).hexdigest())
+                self.assertEqual((published / Path(name).name).read_bytes(), data)
+            self.assertEqual((published / Path(packaging.PDF_NOTICES).name).read_bytes(), notices)
 
 
 if __name__ == "__main__":

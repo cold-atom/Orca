@@ -23,7 +23,7 @@ static func binding(config: Dictionary) -> String:
 	return JSON.stringify([FORMAT_VERSION, Provider.API_VERSION, config.get("provider", ""), config.get("base_url", ""), config.get("model", ""), config.get("reasoning_effort", "default"), "anthropic_messages"]).sha256_text()
 
 
-static func request_body(messages: Array, tools: Array, config: Dictionary, serial_tools: bool = false) -> Dictionary:
+static func request_body(messages: Array, tools: Array, config: Dictionary, serial_tools: bool = false, latest_user: int = -1) -> Dictionary:
 	if messages.size() > MAX_MESSAGES or tools.size() > 128: return _failure("Anthropic request exceeds its message or schema limit.")
 	var error := Provider.new().validate_config(config)
 	if not error.is_empty(): return _failure(error)
@@ -31,11 +31,11 @@ static func request_body(messages: Array, tools: Array, config: Dictionary, seri
 	var turns: Array = []
 	var pending := {}
 	var results: Array = []
-	var latest_user := -1
-	for index in range(messages.size() - 1, -1, -1):
-		if messages[index] is Dictionary and messages[index].get("role") == "user":
-			latest_user = index
-			break
+	if latest_user < 0:
+		for index in range(messages.size() - 1, -1, -1):
+			if messages[index] is Dictionary and messages[index].get("role") == "user":
+				latest_user = index
+				break
 	for index in messages.size():
 		var message = messages[index]
 		if typeof(message) != TYPE_DICTIONARY: return _failure("Invalid Anthropic input message.")

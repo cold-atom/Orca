@@ -73,7 +73,7 @@ func get_stream_decoder() -> RefCounted:
 	return null
 
 
-func prepare_messages(messages: Array, config: Dictionary) -> Array:
+func prepare_messages(messages: Array, config: Dictionary, _active_user: int = -1) -> Array:
 	return sanitize_messages(messages)
 
 

@@ -238,15 +238,54 @@ instance nodes need separate support.
 
 Assistant cards show the full configured model ID on the left and the generating request's Plan/Work mode on the right. Footers use Orca's metadata styling, wrap long identifiers with complete tooltips, and restore from per-answer history. Settings changes do not relabel earlier answers; unknown legacy and locally generated reports have no fabricated model attribution.
 
+## File Attachments
+
+In Plan or Work, click the **paperclip** to select files, or drag project files
+from Godot's **FileSystem** dock onto the conversation or prompt. For example,
+attach `inventory.md`, `items.csv` and a screenshot, then ask Orca to compare the
+inventory rules with the current UI. Click a text file to preview the snapshot
+or the beginning of a large file. Use × to remove an item. If any selected file fails, the
+whole selection is rejected and the existing draft stays intact.
+
+- Choose up to **four text files, PDFs and project scripts combined** per message. Text files must be nonempty UTF-8. Project `.gd` scripts use the separate [script snapshot rules](#script-references).
+- **Up to 64 KiB:** Orca sends the complete text, even in Chat-only mode. You can preview the submitted copy in History.
+- **Over 64 KiB, up to 1 MiB:** use an Agent model with attachment tools. Vision is optional. The model gets file details and can search for literal text and read numbered excerpts during that turn. Try attaching a log and asking “Find `E347`, read the surrounding lines and tell me where it first appears.” A search may cover only part of the file. Limits: 2 MiB of text per message, 131,072 lines per large file, 16,384 characters per line. If the model lacks these tools, Send keeps the draft so you can change models or remove the file. Orca Cloud needs an updated service catalog.
+- Supported text includes TXT, Markdown, logs, CSV, TSV, JSON, JSONL, XML, YAML, TOML, INI, CFG, GDScript, shaders, text scenes/resources, `project.godot`, C#, Python, JavaScript, TypeScript, HTML, CSS, SVG source, C/C++, Lua, Rust, Java and SQL. Save pending changes to project files before attaching them, except for supported active GDScript buffers.
+- Orca captures text when you attach it. To use later changes, remove and reattach the file. **Reattach large files for each new turn**, including after Stop or a restart. History keeps their name, size and line count. Replies may quote excerpts. The selected provider receives project paths or external filenames. Review the whole file for secrets before sending; the large-file preview shows only the start. Attachments do not copy files into your project or authorize edits.
+- **For external files, use the paperclip.** Godot imports desktop files dropped onto its editor, including the Orca dock, and can overwrite a same-named file in the selected project folder.
+
+### PDF documents (unreleased)
+
+Attach a PDF in Plan or Work and ask, for example, “Compare pages 8–12 of this
+design PDF with `items.csv`,” or “Find the inventory rules and show which page
+contains them.” An Agent-enabled BYOK or local model can inspect the page count
+and document metadata, read bounded page ranges, and search the embedded text.
+PDFs can be up to **8 MiB each, 16 MiB per message and 500 pages each**.
+Page numbers are counted from the first page of the file. Encrypted PDFs are
+unsupported.
+
+- If a page has no extractable text, Orca reports that explicitly. The page
+  could be scanned, blank, or use an unsupported encoding. Orca has no local
+  OCR. With a confirmed vision model, ask it to inspect a specific page image
+  (up to four distinct pages per turn). Text-only models can use the embedded
+  text or a searchable copy of the PDF.
+- Parsing happens locally with Orca’s separately verified PDF worker. A
+  packaged add-on can install the matching worker on first PDF selection.
+  Without a ready worker or a compatible model, Send keeps the draft. This
+  PDF workflow does not yet run on Orca Cloud.
+- The selected provider receives the filename/details and only the evidence
+  the tools retrieve. The raw PDF is never uploaded. The PDF stays in memory
+  for the sending turn; History keeps the name and size. Reattach to inspect it
+  again. Review the entire file before sending.
+
 ## Image Attachments
 
-- Choose a vision-capable model and click the image icon to open the file browser. Select up to four PNG, JPEG or WebP still images per message. Choosing a file attaches it without copying it into your project.
+- Choose a vision-capable model and click the paperclip. Select up to four PNG, JPEG or WebP still images per message in addition to text files.
 - Paste a screenshot into the prompt with Ctrl/Cmd+V or the context menu. Drag existing images from Godot's **FileSystem** dock anywhere over the conversation or prompt. The highlighted area shows where to drop them.
 - Thumbnails float above the input with Remove and larger-preview actions; submitted images restore with conversation history.
-- **For files outside the project, use the image icon or paste the image.** Godot imports files dropped from the desktop onto the editor, including the Orca dock. It can overwrite a file with the same name in the selected project folder.
 - Image capability is model/endpoint-specific. Unconfirmed profiles offer an explicit setting under Provider; vision support does not enable Agent tools.
 - Sessions can switch between vision and text-only models. Earlier images become placeholders only in text-only request copies; original previews/history remain intact and images return to vision requests when retained in context. New drafts still require confirmed image input, and active tool turns retain one model/image policy.
-- Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Documents, PDFs, animation, and automatic screenshots are not supported.
+- Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Office files, animation, audio and video analysis, and automatic screenshots are not supported.
 
 ## Project Code Navigation (1.5.0)
 
@@ -393,7 +432,7 @@ The **Request Timeouts** card in **Settings → Provider** groups response timin
 
 Hosted BYOK profiles use Orca's original 30-second response-header wait, 60-second body-inactivity wait and 45-second Agent test by default. Enable **Use custom timeouts** to reveal/use your own limits; turning it off retains custom values and restores the original policy. Local/customized two-step checks get one bounded total budget based on the selected waits, without invalidating protocol passes. Full requests remain capped at ten minutes and can be stopped. Orca Cloud keeps fixed timing and hides the whole card.
 
-Prompts, attached images, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. BYOK API keys are saved through Godot Editor Settings; managed account refresh/session credentials use the OS vault and access tokens stay in memory. Project-scoped session history (including submitted images/script snapshots) is plaintext JSON under Godot's `user://` storage. Submitted attachments are removed with conversation deletion/retention; pending drafts are memory-only. Provider EditorSettings and conversation JSON are not encrypted OS credential-vault storage.
+Prompts, attachments, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. BYOK API keys are saved through Godot Editor Settings; managed account refresh/session credentials use the OS vault and access tokens stay in memory. Project-scoped session history (including submitted images, text and script snapshots) is plaintext JSON under Godot's `user://` storage. Submitted attachments are removed with conversation deletion/retention; pending drafts are memory-only. Provider EditorSettings and conversation JSON are not encrypted OS credential-vault storage.
 
 If present, `res://AGENTS.md` and skill catalog metadata from `res://skills/<slug>/SKILL.md` are automatically sent as private request context. A skill body is sent only after an explicit tool call. Request-scoped guidance is not retained in resumable conversation history.
 

@@ -37,13 +37,13 @@ static func bind_message(message: Dictionary, config: Dictionary) -> void:
 	if not binding.is_empty(): message[BINDING_FIELD] = binding
 
 
-static func project(messages: Array, config: Dictionary) -> Array:
+static func project(messages: Array, config: Dictionary, active_user: int = -1) -> Array:
 	var binding := _binding(config)
-	var active_user := -1
-	for index in range(messages.size() - 1, -1, -1):
-		if messages[index] is Dictionary and messages[index].get("role") == "user":
-			active_user = index
-			break
+	if active_user < 0:
+		for index in range(messages.size() - 1, -1, -1):
+			if messages[index] is Dictionary and messages[index].get("role") == "user":
+				active_user = index
+				break
 	var projected := messages.duplicate(true)
 	for index in projected.size():
 		var message = projected[index]

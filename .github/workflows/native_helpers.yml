@@ -55,6 +55,35 @@ jobs:
         run: python scripts/test_native_asset_import.py
       - name: Test configured command supervision
         run: python scripts/test_native_configured_commands.py
+      - uses: actions/setup-go@v6
+        if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: addons/orca/native/pdf/go.sum
+      - name: Build and test the sandboxed PDF worker
+        if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
+        shell: bash
+        run: |
+          python scripts/build_pdf_worker.py
+          python tests/pdf_worker_test.py --worker ".ci/pdf-worker/${HELPER/credential_helper_/pdf_worker_}"
+        env:
+          HELPER: ${{ matrix.helper }}
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
+        with:
+          name: orca-pdf-worker-${{ matrix.helper }}
+          path: .ci/pdf-worker/pdf_worker_*
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: ${{ runner.os == 'Linux' && hashFiles('scripts/build_pdf_worker.py') != '' }}
+        with:
+          name: orca-pdf-notices
+          path: .ci/pdf-worker/PDF-WORKER-NOTICES.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: orca-helper-${{ matrix.helper }}
@@ -76,6 +105,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: orca-helper-*
+          merge-multiple: true
+          path: addons/orca/native
+      - uses: actions/download-artifact@v4
+        if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
+        with:
+          pattern: orca-pdf-*
           merge-multiple: true
           path: addons/orca/native
       - name: Package binary-free addon and separate tested helpers

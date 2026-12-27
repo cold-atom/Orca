@@ -46,6 +46,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev ffmpeg fonts-dejavu-core fonts-urw-base35
           python3 scripts/build_native_helper.py
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: addons/orca/native/pdf/go.sum
+      - name: Build PDF worker for the Godot fixture
+        run: python3 scripts/build_pdf_worker.py
 
       - name: Isolate Godot test user state
         shell: bash
@@ -93,6 +99,7 @@ jobs:
           python3 tests/run_component_test.py image_model_switch_test.gd
           python3 tests/run_component_test.py image_intake_test.gd
           python3 tests/run_component_test.py script_references_test.gd
+          python3 tests/run_component_test.py attachment_manager_test.gd
           python3 tests/run_component_test.py patch_utils_test.gd
           python3 tests/run_component_test.py tools_test.gd
           python3 tests/run_component_test.py startup_verification_test.gd
@@ -159,6 +166,7 @@ jobs:
           python3 tests/run_editor_test.py editor_transform_test.gd
           python3 tests/run_editor_test.py editor_ui_scale_test.gd
           python3 tests/run_editor_test.py image_picker_editor_test.gd
+          python3 tests/run_editor_test.py pdf_attachment_editor_test.gd
           python3 tests/run_editor_test.py auto_apply_editor_test.gd
           python3 tests/run_editor_test.py remembered_edit_editor_test.gd
           python3 tests/run_editor_test.py update_editor_test.gd

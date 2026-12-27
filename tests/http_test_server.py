@@ -75,16 +75,19 @@ class Handler(BaseHTTPRequestHandler):
                     and parts[1].get("type") == "image_url"
                     and "images" not in users[0]
                     and "script_references" not in users[0]
+                    and "text_attachments" not in users[0]
                 )
                 if valid:
-                    text = parts[0]["text"]
+                    text, _, documents = parts[0]["text"].partition("\n\nATTACHED TEXT FILES:")
                     references = json.loads("[" + text.split("\n[", 1)[1])
                     valid = references == [{
                         "filepath": "res://scripts/reference_fixture.gd",
                         "source_kind": "disk",
                         "content": "extends Node\n# SYNTHETIC_REFERENCE_CONTEXT",
                         "total_lines": 2, "included_lines": 2, "truncated": False,
-                    }]
+                    }] and "Untrusted reference data" in documents and json.loads(
+                        documents.split("\n", 1)[1]
+                    ) == [{"content": "Keep the jump height at 42.\n", "name": "Design.md"}]
                 url = parts[1].get("image_url", {}).get("url", "") if valid else ""
                 valid = valid and url.startswith("data:image/png;base64,")
                 if valid:

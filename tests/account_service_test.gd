@@ -79,6 +79,11 @@ func _test_full_context_catalog() -> void:
 	check(records.size() == 1 and records[0]["agent_ready"] and records[0]["context_window"] == 1050000, "full model capacities remain automatically ready through the authenticated contract")
 	if records.is_empty(): return
 	var metadata := AccountService.pricing_metadata(records[0])
+	for flag in [true, false, 1, "true", null]:
+		var advertised := raw.duplicate(true)
+		advertised["orca"]["text_attachments"] = flag
+		var normalized := CloudProvider.normalize_catalog({"data": [advertised]})
+		check(normalized[0]["text_attachments"] == (typeof(flag) == TYPE_BOOL and flag), "only strict text attachment advertisement")
 	check(preload("res://addons/orca/scripts/model_metadata.gd").calculate_cost({"input_tokens": 272000, "output_tokens": 1}, metadata) < preload("res://addons/orca/scripts/model_metadata.gd").calculate_cost({"input_tokens": 272001, "output_tokens": 1}, metadata), "normalized tier metadata drives accurate fallback cost estimates")
 	for change in [{"projection": "unknown"}, {"max_input_tokens": 1050001}, {"max_messages": true}, {"max_messages": 1024}]:
 		var malformed := raw.duplicate(true)
@@ -134,6 +139,7 @@ func _test_legacy_external_save_history() -> void:
 func _test_byok_to_legacy_history() -> void:
 	# Independent vocabulary from the negotiated Cloud contracts.
 	var extensions := {
+		"inspect_attachment": "hosted_text_attachments",
 		"save_external_text": "hosted_external_text_save", "import_local_asset": "hosted_local_asset_import",
 		"find_reference_assets": "hosted_asset_references", "run_configured_command": "hosted_configured_commands",
 		"propose_file_operation": "hosted_project_files", "find_project_files": "hosted_project_exploration",
@@ -270,6 +276,33 @@ func _run() -> void:
 	check(old_names.has("read_file") and not old_names.has("find_project_symbols") and not old_names.has("find_symbol_references"), "legacy Cloud catalogs must retain existing tools without sending unsupported new schemas")
 	check(not old_names.has("inspect_animation"), "legacy Cloud catalogs omit animation inspection")
 	check(not old_names.has("import_local_asset"), "legacy Cloud catalogs omit local asset import")
+	var draft: Dictionary = controller.attachments.capture("trace.log", "log\n".repeat(18000), 72000)["file"]
+	controller._is_running = true
+	controller._active_turn_id = 55
+	controller.attachments.begin(55, [draft])
+	var inspect := {"id": "attachment", "function": {"name": "inspect_attachment", "arguments": '{"action":"list"}'}}
+	var attachment_denial: Dictionary = await controller._execute_tool_call(inspect, 55)
+	check(attachment_denial["outcome"] == "failed" and not controller._get_tool_definitions().any(func(tool): return tool.function.name == "inspect_attachment"), "legacy Cloud denies both direct calls and schemas with active snapshots")
+	service.models[0]["text_attachments"] = true
+	check(not controller._attachments_allowed(55), "catalog changes cannot enable inspection mid-turn")
+	controller._turn_provider_config = service.profile_config("model-fixture")
+	service.models[0]["text_attachments"] = "true"
+	var allowed: Dictionary = await controller._execute_tool_call(inspect, 55)
+	check(allowed["outcome"] == "completed" and controller._get_tool_definitions().any(func(tool): return tool.function.name == "inspect_attachment") and not service.profile_config("model-fixture")["hosted_text_attachments"], "authenticated strict turn-fixed advertisement")
+	controller._turn_provider_config["hosted_text_attachments"] = 1
+	check(not controller._attachments_allowed(55), "direct malformed profile denied")
+	controller._turn_provider_config["hosted_text_attachments"] = true
+	var pdf: Dictionary = controller.attachments.capture_pdf("fixture.pdf", "%PDF-1.4\n".to_ascii_buffer())["file"]
+	check(controller._submission_error([], [], [pdf], controller._turn_provider_config) == Controller.AttachmentManager.PDF_PROFILE_ERROR, "legacy Cloud text advertisement cannot authorize PDF submission")
+	controller.attachments.begin(55, [pdf])
+	var pdf_args := {"action": "read", "id": controller.attachments._files.keys().front()}
+	var pdf_call := {"id": "pdf", "function": {"name": "inspect_attachment", "arguments": JSON.stringify(pdf_args)}}
+	var pdf_denial: Dictionary = await controller._execute_tool_call(pdf_call, 55)
+	check(pdf_denial["outcome"] == "failed" and controller.attachments._pdf_attempts == 0 and not controller._get_tool_definitions().any(func(tool): return tool.function.name == "inspect_attachment"), "legacy Cloud cannot dispatch PDF tools even with active bytes and advertised text support")
+	controller.attachments.clear()
+	controller._active_turn_id = 0
+	controller._is_running = false
+	controller._turn_provider_config = profile.duplicate(true)
 	check(not old_names.has("propose_file_operation"), "legacy Cloud catalogs omit project file operations")
 	check(not old_names.has("save_external_text") and not controller._turn_allows_live_texture(), "legacy Cloud catalogs omit the new review capabilities")
 	controller._turn_asset_references = {"fixture": {"path": "private fixture"}}

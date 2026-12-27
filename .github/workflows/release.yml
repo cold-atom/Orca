@@ -55,6 +55,12 @@ jobs:
           pattern: orca-helper-*
           merge-multiple: true
           path: addons/orca/native
+      - uses: actions/download-artifact@v4
+        if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
+        with:
+          pattern: orca-pdf-*
+          merge-multiple: true
+          path: addons/orca/native
       - name: Install Godot and restore helper permissions
         run: |
           mkdir -p .ci dist
@@ -115,4 +121,14 @@ jobs:
       - name: Publish selected tag
         run: |
           python3 scripts/check_release_tests.py
-          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md
+          shopt -s nullglob
+          pdf_assets=(dist/pdf_worker_*)
+          if ((${#pdf_assets[@]})); then
+            notices=dist/PDF-WORKER-NOTICES.txt
+            if [[ ! -f "$notices" || ! -s "$notices" ]]; then
+              echo "::error::Missing or empty PDF worker notices: $notices" >&2
+              exit 1
+            fi
+            pdf_assets+=("$notices")
+          fi
+          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* "${pdf_assets[@]}" --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md

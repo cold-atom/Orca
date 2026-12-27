@@ -5,6 +5,7 @@ const TaskUtils = preload("res://addons/orca/scripts/task_utils.gd")
 const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd")
 const ResponseAttribution = preload("res://addons/orca/scripts/response_attribution.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
+const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 
@@ -104,8 +105,8 @@ func save_session(session: Dictionary, make_active: bool = true) -> Dictionary:
 	for collection_name in ["events", "continuation"]:
 		var collection = session.get(collection_name, [])
 		for item in collection:
-			if _invalid_script_references(item, collection_name == "events"):
-				return {"success": false, "error": "Invalid script references; conversation was not saved."}
+			if _invalid_text_context(item, collection_name == "events"):
+				return {"success": false, "error": "Invalid text attachments or script references; conversation was not saved."}
 			if typeof(item) == TYPE_DICTIONARY and item.has("images") and (typeof(item["images"]) != TYPE_ARRAY or not ImageAttachments.validate_images(item["images"]).is_empty()):
 				return {"success": false, "error": "Invalid image data; conversation was not saved."}
 	var image_error := image_storage_error(sanitized)
@@ -244,7 +245,7 @@ func _sanitize_session(raw: Dictionary) -> Dictionary:
 		if typeof(collection) != TYPE_ARRAY:
 			continue
 		for item in collection:
-			if _invalid_script_references(item, collection_name == "events"):
+			if _invalid_text_context(item, collection_name == "events"):
 				was_truncated = true
 			if typeof(item) == TYPE_DICTIONARY and item.has("images") and (typeof(item["images"]) != TYPE_ARRAY or not ImageAttachments.validate_images(item["images"]).is_empty()):
 				was_truncated = true
@@ -281,11 +282,30 @@ func _sanitize_session(raw: Dictionary) -> Dictionary:
 	}
 
 
-func _invalid_script_references(item, is_event: bool) -> bool:
-	if typeof(item) != TYPE_DICTIONARY or not item.has("script_references"):
+func _invalid_text_context(item, is_event: bool) -> bool:
+	if item is Dictionary and item.has(TextAttachments.Manager.PAGE_FIELD):
+		return true
+	if typeof(item) != TYPE_DICTIONARY or (not item.has("script_references") and not item.has("text_attachments")):
 		return false
 	var user_owned: bool = item.get("type") == "message" and item.get("kind") == "user" if is_event else item.get("role") == "user"
-	return not user_owned or not ScriptReferences.validate_references(item["script_references"]).is_empty()
+	if item.has("text_attachments") and typeof(item.get("text" if is_event else "content")) != TYPE_STRING:
+		return true
+	var references = item.get("script_references", [])
+	return not user_owned or not ScriptReferences.validate_references(references).is_empty() or not TextAttachments.validate(item.get("text_attachments", []), references).is_empty()
+
+
+func _copy_text_context(source: Dictionary, target: Dictionary) -> void:
+	if source.has("script_references"):
+		target["script_references"] = ScriptReferences.sanitize_references(source["script_references"])
+	if source.has("text_attachments") and TextAttachments.validate(source["text_attachments"], target.get("script_references", [])).is_empty():
+		target["text_attachments"] = source["text_attachments"].duplicate(true)
+		# Godot parses JSON numbers as floats. Restore the validated counts
+		# to their canonical integer types for UI and provider projections.
+		for file in target["text_attachments"]:
+			if file.has("lines"):
+				file["lines"] = int(file["lines"])
+			if file.has("bytes"):
+				file["bytes"] = int(file["bytes"])
 
 
 func _sanitize_event(raw) -> Dictionary:
@@ -325,8 +345,8 @@ func _sanitize_event(raw) -> Dictionary:
 					event["mode"] = attribution["mode"]
 			if event["kind"] == "user" and typeof(raw.get("images")) == TYPE_ARRAY:
 				event["images"] = _sanitize_images(raw["images"])
-			if event["kind"] == "user" and raw.has("script_references"):
-				event["script_references"] = ScriptReferences.sanitize_references(raw["script_references"])
+			if event["kind"] == "user":
+				_copy_text_context(raw, event)
 			return event
 		"tool":
 			event["id"] = _bounded_text(str(raw.get("id", "")), 160)
@@ -335,6 +355,11 @@ func _sanitize_event(raw) -> Dictionary:
 			event["outcome"] = _bounded_text(str(raw.get("outcome", "completed")), 32)
 			event["summary"] = _bounded_text(str(raw.get("summary", "")), MAX_SUMMARY_CHARS)
 			event["duration_ms"] = maxi(0, int(raw.get("duration_ms", 0)))
+			if event["name"] == TextAttachments.Manager.NAME:
+				if not TextAttachments.Manager.valid_activity_id(event["id"]):
+					event["id"] = TextAttachments.Manager.new_activity_id()
+				event["summary"] = TextAttachments.Manager.EXPIRED_ERROR
+				return event
 			if event["name"] in ["inspect_mcp", "blender_workspace", "blender_session"]:
 				event["summary"] = ("Live Blender operation completed." if event["outcome"] == "completed" else "Live Blender operation did not complete.") if event["name"] == "blender_session" else "MCP inspection completed." if event["outcome"] == "completed" else "MCP inspection did not complete."
 				return event
@@ -384,6 +409,7 @@ static func sanitize_message_time(message: Dictionary) -> Dictionary:
 
 
 func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
+	if tool_name == "inspect_attachment": return {}
 	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset", "save_external_text"]:
 		return {}
 	if typeof(raw) != TYPE_DICTIONARY:
@@ -509,8 +535,8 @@ func _sanitize_continuation(raw) -> Array:
 		result.append({"role": role, "content": _bounded_text(message["content"], MAX_MESSAGE_CHARS)})
 		if role == "user" and typeof(message.get("images")) == TYPE_ARRAY:
 			result.back()["images"] = _sanitize_images(message["images"])
-		if role == "user" and message.has("script_references"):
-			result.back()["script_references"] = ScriptReferences.sanitize_references(message["script_references"])
+		if role == "user":
+			_copy_text_context(message, result.back())
 	return result
 
 

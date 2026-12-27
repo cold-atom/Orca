@@ -1,6 +1,12 @@
 """Offline checks for the release workflow's exact-tag test gate."""
 
+import os
+import re
+import shutil
+import subprocess
 import sys
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -66,6 +72,48 @@ class ReleaseTestGateTest(unittest.TestCase):
             self.assertIn(f"python3 tests/run_component_test.py {case}", workflow)
         self.assertIn("actions: read", workflow)
         self.assertLess(workflow.index("python3 scripts/check_release_tests.py"), workflow.index("gh release create"))
+
+    def test_release_pdf_asset_arguments(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        step = re.search(r"(?m)^      - name: Publish selected tag\n        run: \|\n((?:^ {10}[^\n]*\n)+)", workflow)
+        self.assertIsNotNone(step)
+        # Run the real Bash block with builtins standing in for the GitHub
+        # gate and publication. No executable lookup or credentials are available.
+        script = """\
+python3() { [[ "$*" == "scripts/check_release_tests.py" ]]; }
+gh() { printf '%s\\0' "$@"; }
+""" + textwrap.dedent(step[1])
+        names = ["linux.x86_64", "macos.arm64", "macos.x86_64", "windows.x86_64.exe"]
+        workers = [f"dist/pdf_worker_{name}" for name in names]
+        helpers = [f"dist/credential_helper_{name}" for name in names]
+        notices = "dist/PDF-WORKER-NOTICES.txt"
+        base = ["release", "create", self.tag, f"dist/orca-{self.tag}.zip", f"dist/orca-{self.tag}.zip.sha256"]
+        options = ["--verify-tag", "--title", f"Orca {self.tag}", "--notes-file", "dist/release-notes.md"]
+        bash = shutil.which("bash")
+        self.assertIsNotNone(bash)
+        for label, pdf_files, notice_text, expected in (
+            ("older tag", [], None, []),
+            ("notices without workers", [], "Notices", []),
+            ("complete PDF assets", workers, "Notices", workers + [notices]),
+            ("missing PDF notices", workers, None, None),
+            ("empty PDF notices", workers, "", None),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory(dir=os.environ.get("ORCA_TEST_TMPDIR")) as temp:
+                directory = Path(temp)
+                (directory / "dist").mkdir()
+                for path in helpers + pdf_files:
+                    (directory / path).touch()
+                if notice_text is not None:
+                    (directory / notices).write_text(notice_text, encoding="utf-8")
+                result = subprocess.run([bash, "-eu", "-o", "pipefail", "-c", script], cwd=directory, check=False,
+                                        env={"PATH": "", "LC_ALL": "C", "RELEASE_TAG": self.tag}, capture_output=True, timeout=5)
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(b"PDF-WORKER-NOTICES.txt", result.stderr + result.stdout)
+                    self.assertNotIn(b"release\0create\0", result.stdout)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.decode().split("\0"), base + helpers + expected + options + [""])
 
 
 if __name__ == "__main__":

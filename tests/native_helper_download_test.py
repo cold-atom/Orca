@@ -28,14 +28,19 @@ class HelperDownloadTests(unittest.TestCase):
         binary = os.environ.get("GODOT_BIN")
         if not binary:
             self.skipTest("Set GODOT_BIN for helper download acceptance")
-        data = native_bytes()
-        entry = {"platform": "linux", "architecture": "x86_64", "asset": "credential_helper_linux.x86_64", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
-        catalog = {"format": "orca-native-helpers-v1", "version": "1.4.0", "helpers": [entry]}
         with tempfile.TemporaryDirectory(prefix="orca-helper-download-", dir=os.environ.get("ORCA_TEST_TMPDIR")) as temporary:
-            for kind in ("background", "success", "redirect", "checksum", "oversized", "disconnect", "bad_redirect", "duplicate_redirect", "cancel", "shutdown", "teardown", "cancel_before_download", "cancel_before_auth", "lock", "cached", "symlink", "retry", "retry_exhausted", "retry_signin", "restore", "restore_missing", "startup_cancelled", "suppressed"):
+            for kind in ("background", "success", "redirect", "checksum", "oversized", "disconnect", "bad_redirect", "duplicate_redirect", "cancel", "shutdown", "teardown", "cancel_before_download", "cancel_before_auth", "lock", "cached", "symlink", "retry", "retry_exhausted", "retry_signin", "restore", "restore_missing", "startup_cancelled", "suppressed", "pdf"):
                 if os.environ.get("ORCA_TEST_HELPER_KIND") and kind != os.environ["ORCA_TEST_HELPER_KIND"]:
                     continue
                 with self.subTest(kind=kind):
+                    data = native_bytes()
+                    name = "credential_helper_linux.x86_64"
+                    if kind == "pdf":
+                        name = "pdf_worker_linux.x86_64"
+                        data += bytes(8 * 1024 * 1024)  # Above the credential-only cap; never executed.
+                    entry = {"platform": "linux", "architecture": "x86_64", "asset": name,
+                             "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                    catalog = {"format": "orca-native-helpers-v1", "version": "1.4.0", "helpers": [entry]}
                     root = Path(temporary) / kind
                     root.mkdir()
                     cache = root / "cache"

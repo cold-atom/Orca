@@ -4,6 +4,9 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
+- Attach PDFs in Plan or Work with a compatible BYOK or local Agent. Ask for metadata, page counts, text ranges and literal search. Vision-capable models can inspect selected rendered pages. PDFs are processed locally for one turn, with no raw upload or local OCR.
+- In Plan or Work, compatible Agent models can search and read numbered excerpts from attached UTF-8 files over 64 KiB through 1 MiB. Large files stay in memory for one turn. Reattach for later questions.
+- Attach UTF-8 documents, code, logs and structured data with the paperclip or drag project files from Godot’s FileSystem into chat. Preview text before sending and in History. Combine up to four text files or script references with up to four images on a vision-capable model. Text files also work with text-only models.
 - [#25](https://github.com/cold-atom/Orca/issues/25): Hover over a user or Orca message or focus it with the keyboard to see its timestamp. Hover over the time for the full date, time and zone. Saved conversations retain their original message times.
 
 ## 1.13.0

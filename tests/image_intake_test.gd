@@ -73,9 +73,10 @@ func _run() -> void:
 	view.capability = "unsupported"
 	var count: int = view._draft_images.size()
 	view._sync_model_ui()
-	_expect(view.image_button.disabled and view.image_icon_view.self_modulate.a < 0.6 and view.image_button.mouse_default_cursor_shape == Control.CURSOR_ARROW, "switching to a text-only model must disable and dim image action immediately")
+	_expect(not view.image_button.disabled and not view._image_intake_error(1).is_empty(), "text-only models must keep the file picker but reject images")
 	view._on_image_button_pressed()
-	_expect(view._image_picker == null and view.image_button.tooltip_text.contains("does not support"), "text-only model action must not open a picker")
+	_expect(view._image_picker != null and view._image_picker.filters.size() == 2 and view._image_picker.filters[0].contains("*.md") and view._image_picker.filters[1].begins_with("*.pdf") and view.image_button.tooltip_text.contains("does not support"), "text-only picker should offer text and PDF formats")
+	view._image_picker.canceled.emit()
 	input.paste()
 	_expect(view._draft_images.size() == count and view.clipboard_reads == 2 and not view.errors.is_empty(), "unsupported profile must reject image before clipboard decoding")
 	view.capability = "supported"
@@ -108,10 +109,11 @@ func _run() -> void:
 	view.clipboard_image = Image.new()
 	input.paste()
 	_expect(view._draft_images.size() == 2, "invalid clipboard image must preserve accepted draft")
-	var path := "user://orca_image_intake_%d.png" % Time.get_ticks_usec()
+	var path := "res://.orca_image_intake_%d.png" % Time.get_ticks_usec()
 	_expect(image.save_png(path) == OK, "test image should save")
 	var absolute := ProjectSettings.globalize_path(path)
-	var data := {"type": "files", "files": PackedStringArray([absolute])}
+	var data := {"type": "files", "files": PackedStringArray([path])}
+	_expect(not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": [absolute]}, view.prompt_input), "internal drag payloads cannot stand in for external file picker consent")
 	_expect(view._can_drop_image_data(Vector2.ZERO, data, view.prompt_input), "image file payload should be accepted without decoding")
 	_expect(view.file_reads == 0, "hover must never read image files")
 	_expect(view._image_drop_cue.visible, "accepted internal drag should show temporary cue")
@@ -120,9 +122,9 @@ func _run() -> void:
 	_expect(not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": [absolute, "/invalid.pdf"]}, view.prompt_input), "mixed image/document drag must reject atomically")
 	_expect(not view._can_drop_image_data(Vector2.ZERO, {"type": "resource", "resource": image}, view.prompt_input), "resource objects must not be loaded as file attachments")
 	_expect(not view._can_drop_image_data(Vector2.ZERO, "ordinary dragged text", view.prompt_input), "text drags must stay on native TextEdit path")
-	view._attach_image_files(PackedStringArray([absolute, absolute]))
+	view._attach_files(PackedStringArray([absolute, absolute]), true)
 	_expect(view._draft_images.size() == 3 and view.file_reads == 1, "count overflow must preserve prior draft before reading files")
-	view._attach_image_files(PackedStringArray([absolute, "/invalid.pdf"]))
+	view._attach_files(PackedStringArray([absolute, "/invalid.pdf"]), true)
 	_expect(view._draft_images.size() == 3 and view.file_reads == 1, "invalid selection must not partially add images or read files")
 	view._drop_image_data(Vector2.ZERO, data, view.prompt_input)
 	_expect(view._draft_images.size() == 4, "fourth image should fit")
@@ -131,7 +133,8 @@ func _run() -> void:
 	input.paste()
 	_expect(view._draft_images.size() == 4 and view.clipboard_reads == reads, "full tray must reject paste before decoding")
 	view.image_button.pressed.emit()
-	_expect(view._image_picker == null, "full tray must deny the picker")
+	_expect(view._image_picker != null and view._image_picker.filters.size() == 2 and view._image_picker.filters[1].begins_with("*.pdf"), "full image tray still allows text and PDF attachments")
+	view._image_picker.canceled.emit()
 	view._remove_draft_image(3)
 	view._can_drop_image_data(Vector2.ZERO, data, view.prompt_input)
 	view._notification(Control.NOTIFICATION_DRAG_END)
@@ -170,7 +173,7 @@ func _test_picker(view, absolute: String) -> void:
 	if first == null:
 		return
 	_expect(first.use_native_dialog and first.access == FileDialog.ACCESS_FILESYSTEM and first.file_mode == FileDialog.FILE_MODE_OPEN_FILES, "request the OS multi-file picker with filesystem access")
-	_expect(first.filters.size() == 1 and first.filters[0].begins_with("*.png,*.jpg,*.jpeg,*.webp"), "picker should advertise only the supported formats")
+	_expect(first.filters.size() == 3 and first.filters[0].contains("*.gd") and first.filters[1].begins_with("*.pdf") and first.filters[2].begins_with("*.png,*.jpg,*.jpeg,*.webp"), "picker should advertise text, PDF and image formats")
 	view.image_button.pressed.emit()
 	_expect(view._image_picker == first and not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": selected}, view.prompt_input), "a pending chooser blocks duplicate openings and competing drops")
 	first.canceled.emit()
@@ -274,8 +277,20 @@ func _test_drop_targets(view, data: Dictionary) -> void:
 	await _release(prompt)
 	_expect(view.prompt_input.text.contains("dragged text") and view._draft_images.size() == 1, "normal native text drag must still insert text without image intake")
 	var absolute: String = data.files[0]
-	view._attach_image_files(PackedStringArray([absolute, absolute + "missing.png"]))
+	view._attach_files(PackedStringArray([absolute, absolute + "missing.png"]))
 	_expect(view._draft_images.size() == 1, "second-file decoding failure must not accept first prepared image")
+	var note := "res://orca_drop_%d.txt" % Time.get_ticks_usec()
+	var mixed := {"type": "files", "files": [absolute, note]}
+	_expect(view._can_drop_image_data(Vector2.ZERO, mixed, view.prompt_input), "hover checks formats without opening a missing text file")
+	var file := FileAccess.open(note, FileAccess.WRITE)
+	file.store_string("First line\r\nSecond line")
+	file.close()
+	await _hover(drag_source, mixed, middle)
+	await _release(middle)
+	_expect(view._draft_images.size() == 2 and view._draft_files == [{"name": note, "content": "First line\nSecond line"}], "real mixed project drag attaches image and text together")
+	_expect(not view._attach_files([note, absolute + "missing.png"]) and view._draft_files.size() == 1 and view._draft_images.size() == 2, "late image failure must preserve the entire previous draft")
+	_expect(not view._attach_files([absolute, note, "res://addons/orca/README.md"]) and view._draft_files.size() == 1 and view._draft_images.size() == 2, "protected file must reject the entire selection")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(note))
 	drag_source.queue_free()
 
 

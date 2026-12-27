@@ -2163,22 +2163,108 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 - `Config.record_agent_probe_pass()` still records a disabled pass by default. The Settings action separately calls guarded `set_agent_enabled()` using the captured user intent; a protocol pass alone never authorizes tools. Runtime exact-binding checks and project approvals are retained. No pending intent or credentials enter persisted compatibility metadata.
 - URL edits immediately refresh visible compatibility state. Saving when switching providers retains Azure API/continuation selections so an enabled exact profile does not lose its binding on return. Real EditorSettings/UI regressions cover all five editable provider types, manual opt-out/restoration, duplicate/stale outcomes, model/credential/API/style drift, failure/cancellation, and origin-confirmation paths.
 
+#### File attachments (unreleased)
+
+- The paperclip opens a multi-select filesystem picker in Plan and Work. Up to four text files, PDFs and project scripts combined can accompany up to four still images. Text and PDF filters stay available without vision. `chat_window.gd` accepts internal `res://` drops over the chat and prompt, and permits external absolute paths only through the current picker. Mixed batches validate type, capacity and image capability before decoding. Commit all chips and thumbnails together after preparation and storage checks. Hover never opens files. No project asset is created.
+- `text_attachments.gd` defines the extension list, rejects invalid paths and symlink traversal, and reads complete nonempty UTF-8 files up to 1 MiB per file. Strip a leading BOM and normalize line endings to LF. Reject binary, malformed or oversized data. Check editor dirty state for project text. Capture at selection; previews and tool reads use that revision even after deletion. Project `.gd` files (including through the picker) retain the separate source-at-Send contract below; external `.gd` files are plain text.
+- `text_attachments` on user messages contains inline `{name, content}` up to 64 KiB or metadata-only `{name, bytes, lines}` above that source size. Count inline normalized bytes and large source bytes toward a combined 2 MiB text limit. Names retain project-relative identity or the external basename (512 characters maximum). No host path, edit hash, executable resource or filesystem access handle is stored. `SessionStore` validates event and continuation records, rejects invalid saves and marks malformed restored history truncated. The normal plaintext 16 MiB session limit, retention, draft recovery and deletion rules apply.
+- `attachment_manager.gd` indexes large snapshots at selection. Cap each at 131,072 lines and 16,384 Unicode characters per line. A final LF terminates its line without adding a phantom row. Preview the first 8,192 characters. Only a draft carrying the current controller session identity can be admitted. Each submitted large file gets a fresh random ID for the sending turn, including distinct revisions with the same basename. The current project and active turn must still match. Busy-turn drafts stay independent. Completion, failure and Stop clear the lookup; a pre-tool failure may return the selection to an otherwise empty composer. New Session and restoration replace the session identity. No persistent cache, repeat file open or automatic reuse.
+- `TextAttachments.request_messages` materializes script and file records on outgoing copies as labeled untrusted user text. API transport and context estimates use the same representation before image projection, including for Cloud, Responses and Anthropic. Only the original prompt is used for user-named paths and permission decisions. Compaction can omit earlier file contents with a filename note; it cannot discard active attachments to fit.
+- Inline text works without tools. Large-file submission needs normal Agent eligibility; preserve the draft if unsupported. The primary prompt lists current IDs in order, with names kept in user content. Inspection results are retained only through active continuations and safe finalization. Settlement strips arguments and replaces raw results while preserving protocol pairing within each batch. Live cards show coverage; saved activity excludes queries, excerpts and navigation. Ordinary user and assistant text may include quoted excerpts.
+- Attachment turns use locally generated activity IDs, independent of provider
+  call IDs, which remain exact for protocol pairing. History replaces legacy
+  attachment activity IDs with local ones on load or save.
+- Requests for the current large text/PDF attachments or projected PDF page
+  evidence use local provider error messages before logging, UI display and
+  History. HTTP status and retry guidance are retained. Successful replies and
+  the sanitized recovery checkpoint keep their normal behavior.
+
+#### PDF documents (unreleased)
+
+- Capture exact PDF bytes at selection, using the existing project/protected-path,
+  symlink and picker checks. Require a `%PDF-` header, up to **8 MiB per file /
+  16 MiB per message** apart from the text budget. Full PDF parsing is on demand
+  after Send; a malformed file with a PDF signature can fail at inspection.
+  The same immutable snapshot survives source edits or deletion. The composer
+  preview explains this lifetime and shows the byte size. Only `{name, kind:
+  "pdf", bytes}` is kept on the user message in memory/History and initially
+  projected to the model. Filenames are project-relative paths or external
+  basenames. Never store access handles, page contents, document metadata,
+  rendered images or external source paths in receipts. Ordinary replies may
+  quote what the model saw. A PDF can be used again by reattaching it.
+- Send requires an eligible BYOK/local Agent profile and the matching verified
+  PDF worker. Failed preflight preserves the draft. Cloud's legacy
+  `text_attachments` capability retains its original schema; PDF submission and
+  rendering are unavailable on Cloud. On subsequent Cloud turns, settled
+  attachment calls with scrubbed arguments project to plain historical receipts.
+  An attachment grants no project access or edit/import authority.
+- `pdf_attachment_worker.gd` starts a version-matched companion by absolute
+  path after catalog, platform, checksum and no-link verification. A dedicated
+  IO thread transfers one fixed operation and raw snapshot on bounded private
+  pipes (`OPD1`). The editor remains responsive during parsing/rendering. No
+  input filename, extra path or command is sent. Only one owned worker per
+  controller is active; Stop/unload closes or kills it and drains no raw
+  diagnostics into the editor. The subprocess watchdog (10 s) also covers orphan
+  pipes. `addons/orca/native/pdf/` limits the interpreter to 256 MiB of linear
+  memory and seven seconds per operation. The worker has no guest filesystem,
+  live descriptors, environment, network or process hooks. Guest aborts and
+  exceeded limits return explicit failure.
+- Rendering is a read-only `inspect_attachment` action for a specific page.
+  The controller enforces the same confirmed, turn-fixed vision policy as
+  ordinary images independently of Agent readiness. Private image evidence
+  is validated against the exact render call and matching complete batch.
+  Transport inserts labeled user-image messages **after** the last tool result
+  on outgoing copies only. Each active result must consume one pending call;
+  orphan, duplicate, missing or interleaved results invalidate the projection.
+  Chat/Responses/Anthropic keep matching textual tool results and the original
+  active-user boundary for private reasoning/signatures.
+  Budgeting charges the projected message and normal still-image reserves before
+  dispatch. It checks the 32 distinct-image cap and the exact serialized
+  16 MiB request cap, including each repeated image occurrence, even when the
+  model context window is unknown. It uses the transport's body builder and
+  compacts only complete earlier turns. No-tools finalization can use retained
+  page evidence; Orca stops if it cannot fit the complete group. Stop, settlement,
+  provider changes between turns and restoration cannot replay page evidence.
+
+**Dependency decision.** [PDFium](https://pdfium.googlesource.com/pdfium/) has
+mature metadata, text and page APIs; the selected
+[chromium/8230 WASM artifact](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8230)
+excludes V8 and XFA and is pinned by SHA-256. PDFium's BSD-3-Clause and bundled
+permissive notices (including Apache, JPEG and FreeType terms) and the
+[wazero](https://github.com/tetratelabs/wazero) Apache-2.0 runtime allow separate
+redistribution with attribution. The build preserves all upstream notices plus
+the Go, Emscripten and runtime notices. Poppler is GPL and requires coordinating
+CLI/library delivery (including non-Linux releases); MuPDF is AGPL or commercial.
+PDF.js is Apache-2.0 but would add a JS runtime and a canvas implementation to
+cover rendering outside a browser. Native PDFium could start faster, but needs
+OS-specific sandbox and dynamic-library rules; WebAssembly gives the same closed
+host interface on every target. The interpreter trades slower complex rendering
+for a faster short-lived startup than recompiling the module to native code on
+each call. The upstream archive is 2.7 MiB, its module 5.4 MiB, and the measured
+stripped Linux worker is about 8.4 MiB. Ship one separate worker per target and
+keep the addon ZIP binary-free. The publication step includes the notices only
+when publishing workers and refuses a worker set without a nonempty notices file.
+There are no dependencies on installed PDF utilities, external font lookup,
+Python or Go at runtime. See
+[native components](addons/orca/native/README.md#pdf-worker) for provenance,
+builds and runtime support.
+
 #### Script References (1.4.0)
 
 - Drag up to four standalone project `.gd` files from the FileSystem dock or open-script list onto the composer. Compact removable chips float above the input/images/checklist without reserving conversation space. Clicking a chip explicitly opens the current script after rechecking project, symlink, protected-addon, and existence boundaries; full paths appear in tooltips. Submitted/restored user messages show non-removable reference chips.
 - `script_references.gd` reads source at Send, not drop/hover. Disk input is bounded to 2 MiB, validated as UTF-8 without NUL, and normalized to LF. Each immutable source snapshot contains at most 300 lines / 16 KiB with explicit total/included lines, source provenance, and truncation. A 100 ms inter-file preparation deadline bounds batches alongside byte/count limits. Exact active unsaved CodeEdit text is accepted through public APIs without a disk hash; an inactive dirty script fails with activation/save guidance rather than using stale saved content. Built-in scripts, directories, external paths, symlinks, and Orca's own addon are excluded.
 - Godot 4.7.2 open-script-list drags carry `script_list_element`, an internal editor-control identity rather than a file path. Orca only compares it to public `get_current_editor()` and resolves the already-open `get_current_script()` path. It never traverses the supplied control, invokes its methods, loads a resource for attachment intake, or persists object references. FileSystem drags use bounded `files`/`files_and_dirs` paths. Hover reads neither source nor resources; mixed unsupported batches reject atomically and duplicates do not add chips.
-- The **Drop scripts to attach** cue is confined to the composer. **Drop images to attach** covers the visible conversation and composer for project images.
+- The **Drop files to attach** cue covers the visible conversation and composer for eligible project files.
 - Canonical user messages retain text, images, and optional strict-allowlist `script_references` snapshots. `AgentController` snapshots/copies them at submission and restoration. `APIClient` validates canonical records before converting references into clearly labeled untrusted user text, then applies image projection/materialization; Chat and Responses receive no attachment metadata field. `ContextBudget` estimates the same outgoing representation while compaction retains canonical snapshots and complete turns. Chat-only/text-only profiles can use source context without enabling tools or vision.
 - References belong to their original message and are not automatically refreshed or attached to later messages. Retained historical snapshots remain available until normal complete-turn compaction. Existing file mutation paths still require a fresh saved `read_file` hash and explicit approval. Draft paths are memory-only; submitted project paths and bounded source snapshots persist as plaintext local conversation data under the existing 16 MiB session limit and delete with the session. Invalid stored references mark restoration truncated/view-only. Support reports and historical tool events do not receive reference source.
 - Busy turns accept next-message reference drafts. Preflight errors preserve drafts, successful submission clears only submitted attachments, and a provider failure before tools restores the submitted draft only if no newer text/image/reference draft exists. New Session/restoration clears pending reference paths. Script references coexist with image intake and the composer Tab shortcut. Actual open-list mouse-drag acceptance, live model usefulness, and additional platforms remain manual checks; permanent fixtures cover payload identity and real Control drop routing.
 
 #### Image Attachments (1.3.0; picker and chat drops updated for 1.13.0)
 
-- In Plan and Work, attach PNG, JPEG and WebP still images with the image button, an explicit clipboard-image Paste or a drag from Godot's FileSystem dock onto the chat. The image button is capability-aware; vision support is independent of Agent-tool compatibility. No automatic screenshots, image tools, OCR, or document extraction are included.
+- In Plan and Work, attach PNG, JPEG and WebP still images with the paperclip, an explicit clipboard-image Paste or a drag from Godot's FileSystem dock onto the chat. Image intake requires confirmed vision independently of Agent-tool compatibility. PDF page rendering uses the separate inspection contract above. There is no automatic screenshot or local OCR workflow.
 - `composer_input.gd` uses public `TextEdit._paste()` to handle both native Paste shortcuts (Ctrl/Cmd+V) and context-menu Paste. It checks clipboard image availability only on explicit Paste, reads pixel data only after capability/session/count checks, and normalizes images through the same bounded preparation. Image paste preserves text, caret, and selection; text-only clipboard content retains selection replacement and undo regardless of model vision. Image files copied in a file manager are not clipboard pixels. Platform clipboard decoding happens inside Godot before Orca can check returned dimensions; oversized returned images are rejected before Orca duplicates or encodes them.
-- `chat_window.gd` opens a fresh filesystem `FileDialog` directly on each image-button press with multi-selection and `use_native_dialog`. `popup_file_dialog()` sizes the Godot fallback against the containing editor window or screen. This removes the small intermediate window that clipped the browser in single-window mode ([#26](https://github.com/cold-atom/Orca/issues/26)). Track the active picker by identity and opening session ID: an OS picker can be pending while `FileDialog.visible` is false. Cancel, navigation, model changes and teardown invalidate it. Stale results cannot read files, close a newer picker or change a draft.
-- Internal Godot `files`/`files_and_dirs` drags use public Control drag forwarding. During an eligible image drag a temporary hit target covers the visible conversation and composer, including nested controls and thumbnails. It leaves the header, Settings, History and modal surfaces alone. Hover checks payload shape, local extensions, profile/session and count without reading files or constructing resources. TextEdit handles ordinary text drags; script references retain their composer targets. Picker, Paste and drop recheck permissions, count and storage before accepting an atomic batch. A busy turn can still receive next-message drafts.
+- `chat_window.gd` opens a fresh filesystem `FileDialog` directly on each paperclip press with multi-selection and `use_native_dialog`. `popup_file_dialog()` sizes the Godot fallback against the containing editor window or screen. This removes the small intermediate window that clipped the browser in single-window mode ([#26](https://github.com/cold-atom/Orca/issues/26)). Track the active picker by identity and opening session ID: an OS picker can be pending while `FileDialog.visible` is false. Cancel, navigation, model changes and teardown invalidate it. Stale results cannot read files, close a newer picker or change a draft.
+- Internal Godot `files`/`files_and_dirs` drags use public Control drag forwarding. During an eligible file drag a temporary hit target covers the visible conversation and composer, including nested controls and thumbnails. It leaves the header, Settings, History and modal surfaces alone. Hover checks payload shape, local extensions, profile/session and count without reading files or constructing resources. TextEdit handles ordinary text drags. Picker, Paste and drop recheck permissions, count and storage before accepting an atomic batch. A busy turn can still receive next-message drafts.
 - The Godot fallback browser can receive `files_dropped` itself when it owns a separate native window. Defer handling until the OS transfer finishes and recheck window identity, visibility and exclusive ownership. Never register on the editor window, replace callbacks, disconnect listeners or delete imported files. [Godot 4.7.2](https://github.com/godotengine/godot/blob/4.7.2-stable/editor/editor_node.cpp#L7041-L7051) and [4.8](https://github.com/godotengine/godot/blob/4.8-stable/editor/editor_node.cpp#L7236-L7246) copy desktop drops into the project from a non-cancellable window signal. [4.8 also connects floating docks](https://github.com/godotengine/godot/blob/4.8-stable/editor/gui/window_wrapper.cpp#L348). Control drag forwarding cannot prevent this copy. The tooltip directs users to choose files or paste pixels and identifies Godot's FileSystem as the source for chat drops.
 - The X11 dock fixture reproduced an overwrite of a same-named project PNG on both versions. The tooltip warns about this risk. A disposable callback experiment misrouted drops in both directions when the pointer moved before selection delivery. It also displaced other callback owners. Keep the host callback untouched. See the [proposed Godot hook](docs/NATIVE_FILE_DROPS.md) for release-time routing and ownership requirements.
 - Removable 56 px thumbnails float above the composer inside a non-container overlay host, so the dock's MarginContainer cannot stretch them across the conversation. The transparent 64 px row is sized to its thumbnails rather than the dock, with individual neutral thumbnail frames, subtle shadows, and compact close controls. It reserves no layout row: conversation, composer, and empty-state geometry remain unchanged, and conversation content scrolls behind the thumbnails. A visible task checklist shifts the overlay above the checklist without covering it. The composer image and Send actions use matching independently sized 22 px editor-scaled artwork. The image action has an explicit muted disabled tint; unavailable actions cannot open the picker or display hover feedback. Submitted and restored user messages contain clickable previews. Drafts remain editable during active turns; preflight failures preserve them, and provider failures before tools restore the submitted image draft only when no newer draft exists.
@@ -2187,7 +2273,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 - DeepSeek capability is model-specific: its public [Vision guide](https://api-docs.deepseek.com/guides/vision) and [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing), checked 2026-10-12, document `deepseek-flash` and its retired Flash aliases as image-capable; `deepseek-v4-pro`, legacy `deepseek-chat`, and `deepseek-reasoner` have text-only fallbacks. Exact fallback names apply only to the canonical provider endpoint, never arbitrary aliases/servers. Available image-action tooltips name the selected model; unavailable controls retain a stronger muted tint and are tested through model-switch refresh and picker denial. This metadata check is not a live-provider vision test.
 - Internal user history keeps text plus immutable image records. Model switching in 1.4.0 adapts only outgoing copies: `image_attachments.gd` projects earlier user images into explicit text placeholders for text-only/unconfirmed profiles, retaining original text and prior assistant descriptions. Returning to a confirmed vision profile rematerializes original images still in retained model context. The current user turn's images are never projected away. `APIClient` validates canonical records before projection, rechecks capability for inclusive requests, creates standard Chat Completions text/image_url parts when permitted, and rejects requests above 16 MiB before transport.
 - Context budgeting excludes base64 from text estimates and reserves conservative per-image capacity (at least 4096 tokens, scaled by dimensions). Budgeting estimates the same turn-bound projection used by transport, counts placeholder text rather than omitted image reserves, and returns canonical history when compacting so retained images survive model switches. This is not provider-exact image token accounting; reported usage remains authoritative.
-- New attachments still require confirmed image support and retain their text/image drafts on preflight rejection. Existing historical images no longer block text-only turns. The image-action tooltip gives non-blocking feedback that original images are preserved while text requests use placeholders/prior descriptions. The controller snapshots the image policy with the provider before turn signals; every follow-up/finalization passes the same private boolean to transport. Capability loss in an image-inclusive active turn fails rather than silently discarding that turn's images. Neither the private policy nor temporary placeholders are persisted.
+- New images still require confirmed image support and retain their drafts on preflight rejection. Existing historical images no longer block text-only turns. The paperclip tooltip gives non-blocking feedback that original images are preserved while text requests use placeholders/prior descriptions. The controller snapshots the image policy with the provider before turn signals; every follow-up/finalization passes the same private boolean to transport. Capability loss in an image-inclusive active turn fails rather than silently discarding that turn's images. Neither the private policy nor temporary placeholders are persisted.
 - Session JSON stores hash-addressed image records once per conversation and references them from visible events and continuation. Storage is project-scoped, plaintext local data, bounded to 32 unique images / 8 MiB decoded image data per conversation and 16 MiB total session JSON. Images are removed through the existing conversation retention/deletion lifecycle. Existing text-only sessions remain readable. Missing/corrupt references make restoration truncated/view-only. Draft attachments and pending approvals are memory-only.
 - Permanent image component, isolated editor and loopback tests cover picker ownership, forced Control drags, clipboard behavior, normalization, model switching, persistence, layout and multimodal transport. See [the test guide](tests/README.md) for graphical fallback checks, native X11 file transfers and manual acceptance.
 
@@ -2208,7 +2294,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 - Bounded opaque streamed tool-call metadata is retained so Gemini thought signatures survive multi-round tool continuation.
 - LM Studio, Ollama, and Local OpenAI-compatible adapters merge string system messages into one leading system message on the outgoing request copy, accommodating templates that reject multiple or later system messages. Fresh editor/project guidance, tasks, correction/budget/observation/cleanup/finalization notices retain their original section order; user, assistant, multimodal, and tool messages retain their order and matching IDs. Controller context indices, compaction, persistence, and permission checks remain based on the original history.
 - Gemini's OpenAI-compatible endpoint may label a complete valid tool-call response with `finish_reason: stop`; its adapter explicitly permits that provider quirk while other providers retain strict contradictory-finish rejection.
-- Every provider tool batch is preflighted atomically before execution. Each argument must decode to one JSON object, and multiple calls are permitted only when every call is a known independent read-only tool. Work-mode requests, task updates, reviewed mutations, run/stop operations, observations, verifications, and unknown tools require singleton batches. Invalid batches execute no tools, are excluded from protocol history, and receive at most one side-effect-free regeneration request; a second invalid batch ends visibly without replay.
+- Every provider tool batch is preflighted atomically before execution. Call IDs must be nonblank strings unique within the batch and are matched exactly to their results; an ID can recur in a later batch. Each argument must decode to one JSON object, and multiple calls are permitted only when every call is a known independent read-only tool. Work-mode requests, task updates, reviewed mutations, run/stop operations, observations, verifications, and unknown tools require singleton batches. Invalid batches execute no tools, are excluded from protocol history, and receive at most one side-effect-free regeneration request; a second invalid batch ends visibly without replay.
 - Transport failures retain structured category, phase, HTTP status, byte count, retryability, and partial-response metadata through the controller boundary.
 - Failed partial responses are marked incomplete in the transcript and are not committed to model history.
 - Completed conversations, bounded activity summaries, changed-file summaries, mode, and usage are persisted per project.
@@ -2282,6 +2368,7 @@ Plain Tab toggles Plan/Work only in the focused, visible prompt box and uses the
 | Tool | Modes | Purpose |
 | --- | --- | --- |
 | `list_directory` | Plan, Work | Lists one project directory. |
+| `inspect_attachment` | Plan, Work | Lists, describes, searches and pages large text/PDF snapshots from this message; renders selected PDF pages for vision models. |
 | `read_file` | Plan, Work | Reads bounded one-based line ranges with line numbers and a SHA-256 hash. |
 | `search_files` | Plan, Work | Recursively searches bounded project text files and returns path/line/column matches. |
 | `inspect_scene` | Plan, Work | Reads bounded saved `PackedScene`/`SceneState` hierarchy, serialized properties, instances, groups, and signal connections without node instantiation. |
@@ -2657,6 +2744,49 @@ Each user turn allows at most three successful run attempts, in addition to 24 t
 
 ## Tool Contracts
 
+### `inspect_attachment` (unreleased)
+
+Expose one batchable read-only function only with active large text or PDFs in an eligible turn. Check eligibility again at execution, including cancellation and no-tools finalization. Cloud **large text only** requires authenticated literal `orca.text_attachments: true` in the fixed model snapshot plus managed readiness. Missing, false and malformed flags disable submission and access. The PDF vocabulary is BYOK/local only; an eventual Cloud contract needs separate review.
+
+- `action: "list"` takes no other fields. Returns current large snapshots in order with `id`, `name`, and source `bytes` plus `lines` for text or `kind: "pdf"`. Names beyond 160 characters are clipped with `name_truncated`. For text, `info` takes just `id` and returns the full name, encoding and indexing conventions. No operation accepts a path.
+- `read` and `search` require `id`; optional one-based `start_line` defaults to 1 and `limit` defaults to 20 (1–64 rows). `read` accepts an optional one-based `column` on the first line and returns up to 768 characters per fragment. `search` requires a case-sensitive, single-line literal `query` of 1–128 characters. Return one snippet of up to 288 characters per matching line with the first `match_column`. Scan at most 8,192 lines and 256 Ki characters, with a cooperative 20 ms deadline checked between lines.
+- Results flag untrusted input. Numbered `rows` include a one-based Unicode `column` and `partial` for a clipped line. Report `through_line`, `total_lines`, `truncated`, and when applicable `next_line`/`next_column` for `start_line`/`column`. An empty truncated search is inconclusive. Cap each serialized result at 4 KiB and successful results at 128 KiB per turn; stop when another full page cannot be reserved. The shared turn, batch, repetition and context limits still apply.
+- No patch base, navigation, file import or permission is derived from a snapshot. Obtain fresh project evidence and normal Work authorization for edits. Search and paging never invoke commands, network services, resource loaders or directory traversal.
+
+PDF operations:
+
+- `info(id)` reads the physical page count (1–500), file version and available
+  bounded Title/Author/Subject/Creator/Producer/date entries. Large metadata
+  fields can be clipped or omitted with `metadata_truncated`. Encrypted PDFs
+  are rejected, including PDFs that open with an empty password.
+- `read(id, start_page?, end_page?, offset?)` defaults to page 1 or the chosen
+  start page only; `search(id, query, start_page?, end_page?)` defaults to the
+  whole remaining document. Ranges are inclusive and one-based, independent
+  of labels printed on the page. Search is literal and case-sensitive,
+  returning the first hit per page. Read clips to 384 Unicode characters per
+  excerpt; search shows up to 192. Report requested/covered pages, `next_page`
+  and (for a split read page) one-based Unicode `next_offset`, for the
+   original `end_page`. Cap each call at 16 pages, each page at 16,384 PDFium
+   text positions, and a turn at 16 native operations, all within the shared
+   4 KiB/result and 128 KiB/turn text budgets. Verify reply types, requested
+   bounds, text rows, coverage and exact cursor progression before constructing
+   a result or activity. A split read reports its page as `next_page`;
+   `through_page` is the preceding completed page. `text_limit_pages` and
+  `unreadable_pages` mark incomplete coverage. A partial or no-text search
+   cannot establish that a word is absent. Text is extracted from the embedded
+   text layer, with LF normalization and control characters suppressed. Preserve
+   leading and trailing whitespace for literal matching and one-based offsets;
+   whitespace-only pages still count as no extractable text. Complex layout
+   order, cropped/hidden text and unsupported encodings can differ from the
+   rendered page.
+- `no_text_pages` means no extractable text was found for those pages; the
+  page could be a scan, drawing, blank or use an unsupported encoding.
+  `ocr_available` is false. `render(id, start_page)` uses exactly that page,
+  with rotation, to a bounded PNG (≤1200 px/side, ≤1 MiB, possible lower
+  resolution). At most four distinct pages per turn. No forms execution,
+  links, annotations, external fonts or embedded attachments are opened.
+  A visual reading by the model is not a local OCR transcript.
+
 ### `list_directory`
 
 Input:
@@ -2686,6 +2816,8 @@ Limits:
 - Maximum returned text: 128 KB.
 
 Output includes actual range, total lines, truncation state, SHA-256, and navigation metadata.
+Files with a case-insensitive `.pdf` extension or a leading `%PDF-` signature
+(including after a UTF-8 BOM) return attachment guidance without source or a hash.
 
 ### `search_files`
 
@@ -2703,6 +2835,8 @@ Limits:
 - Maximum individual file size: 1 MB.
 - Maximum execution window: approximately 2.5 seconds.
 - Binary files, `.godot`, Orca's directory, and symbolic links are skipped.
+- Exact-file and directory searches also skip PDFs by extension or leading
+  signature and report them as incomplete coverage.
 
 Output includes matches with path, one-based line, one-based column, preview, truncation state, and first-match navigation metadata.
 Live activity additionally presents each bounded match as its own checked navigation action; historical query summaries retain no stale result list.
@@ -3290,7 +3424,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 
 ### UI And Sessions
 
-- Prompt enhancement remains a visual placeholder. Use the image picker or paste for external images. The chat accepts project-image drags; desktop drops on the main editor still invoke Godot import. Windows, macOS, Wayland, detached editor windows and actual OS clipboard behavior need platform checks. Document attachments and automated screenshot observation remain deferred.
+- Prompt enhancement remains a visual placeholder. Use the paperclip for external files or paste screenshot pixels. The chat accepts project-file drags; desktop drops on the main editor still invoke Godot import. Windows, macOS, Wayland, detached editor windows and actual OS clipboard behavior need platform checks. Office document and media analysis, local OCR and automated screenshot observation remain deferred.
 - Conversations cannot yet be renamed or exported.
 - History is keyed by the canonical project path, so moving the project does not automatically migrate its saved sessions.
 - Session history is plaintext local data and has no configurable retention count beyond the built-in limit of 50.
@@ -3355,6 +3489,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Per-match text-search navigation shipped in 1.7.0; richer grouped result presentation can follow real editor feedback.
 - Add richer changed-file summaries and context-budget warnings.
 - Implement prompt enhancement and expand image context toward bounded screenshot observation; user image attachments are implemented in 1.3.0.
+- Build on one-turn PDF/text inspection for timestamped video frames and audio analysis. Require explicit model capability, resource limits, private processing and clear indications of which portions reached the model. Keep reads confined to user-selected snapshots.
 - Desktop drops onto docked chat require a Godot hook that supplies the receiving window and drop position and lets the targeted control consume the drop before `EditorNode` copies files. Validate zero project changes for accepted, rejected and cancelled drops, normal import elsewhere, detached windows and plugin teardown before offering this path.
 
 ### P2: Providers And Privacy
@@ -3442,6 +3577,40 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-27 — Phase 3 PDF review fixes (unreleased)
+
+- Require exact string tool-call pairing, exclude PDFs from generic text
+  tools, and keep provider error echoes and attachment activity handles out
+  of saved receipts. Validate the complete image batch and the worker's
+  requested text range before using either as evidence.
+- Compact earlier turns against the actual image and byte limits. Preserve
+  literal whitespace and character offsets across PDF fragments. Verify
+  optional PDF release arguments offline.
+- Permanent regressions cover the nine findings. Linux Godot 4.7.2 and 4.8
+  passed strict initialization and the 54-component sweep, with focused
+  reruns of the affected cases. All seven Linux worker tests passed.
+
+### 2026-12-27 — PDF attachment inspection (unreleased)
+
+- Extended the Phase 2 manager with a separate, checksum-pinned PDFium
+  WebAssembly worker. Plan/Work expose local page metadata, text and search;
+  vision profiles can receive selected page images after a complete tool batch.
+  No local OCR, raw PDF upload, document writes or Cloud vocabulary change.
+- Linux Godot 4.7.2 and 4.8 passed strict setup and the real packaged-worker
+  editor case, with synthetic Chat, Anthropic and Responses requests, scanned
+  page pixels, fixed vision, cancellation and unload. Windows and both macOS
+  targets cross-build. Native non-Linux and live-provider acceptance are separate.
+
+### 2026-12-27 — On-demand text attachment inspection (unreleased)
+
+- Added one-turn `inspect_attachment` for large text in Plan and Work. The composer captures the selected revision, previews its beginning and keeps blocked drafts. History stores validated file details and sanitized activity. Existing script, image, edit and import permissions remain separate.
+- Linux Godot 4.7.2 and 4.8 exercised a synthetic search and numbered read after source deletion, legacy and advertised Cloud profiles, compact Work budgeting, cancellation, restoration, editor picker and localization. The Cloud service contract and live model acceptance remain pending.
+
+### 2026-12-27 — Mixed text and image attachments (unreleased)
+
+- Added the paperclip, mixed project drops, previewable text snapshots and text-only model support. Preserved project GDScript source capture at Send, image capability checks and the separate reviewed import workflow. Added mixed selection, history, malformed record, compaction and wire-format regressions.
+- Godot 4.7.2 and 4.8 passed isolated Linux initialization, focused components, loopback SSE, normal-editor checks and mixed Markdown/PNG transfers to the standalone fallback picker under Xvfb. The latter verified no project changes on acceptance or rejection. Provider payloads used synthetic profiles. Direct desktop drops on the dock remain unsupported.
 
 ### 2026-12-27 — Chat message timestamps (#25)
 

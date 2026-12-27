@@ -244,6 +244,18 @@ includes existing non-ignored untracked files but cannot detect absent runtime
 dependencies; `zip` also updates an existing archive. Test the freshly extracted
 complete addon, importing its assets before enabling the plugin as on a new install.
 
+### Optional PDF worker (unreleased)
+
+The first PDF selection can prepare the matching worker from the same official
+release as the addon. The verified worker is cached in its own hash directory.
+It does not share an executable with the credential bridge. Offline
+provisioning uses the same exact `asset`/`sha256` procedure above. For a local
+test ZIP, run `python3 scripts/build_pdf_worker.py` and copy the worker for your
+platform plus `PDF-WORKER-NOTICES.txt` from `.ci/pdf-worker/` to `addons/orca/native/`
+in a disposable source copy before running `package_release.py --helper-assets …`.
+The ZIP includes the notices and catalog; the worker stays separate. No
+downloads or model calls are needed for offline provisioning.
+
 ## Builds and downloads from GitHub Actions
 
 Tests calls **Native credential helpers** automatically; it can also be dispatched
@@ -255,7 +267,8 @@ require no signing/account secret. All native jobs must pass before packaging.
 The aggregate artifacts are:
 
 - **orca-package**: binary-free `orca-v<version>.zip` and its checksum.
-- **orca-native-release-assets**: four raw helpers matching that ZIP's catalog.
+- **orca-native-release-assets**: the four credential helpers matching that ZIP's
+  catalog and, for tags with PDF support, the four PDF workers and their notices.
 - **orca-native-helpers**: a permissions-preserving tar.gz under `addons/orca/native/`
   for local build preparation. It is not an Asset Store submission.
 
@@ -277,8 +290,9 @@ tool Node with `--editor --script`.
 Only explicit publication has repository write permission; jobs do
 not commit, tag, push or submit to Godot.
 
-When Publish is checked, Actions uses `release-notes.md` as the release description;
-only the ZIP, checksum and four helpers are attached as GitHub release assets.
+When Publish is checked, Actions uses `release-notes.md` as the release description.
+The ZIP, checksum, credential helpers and any tested PDF worker set with notices
+are attached as GitHub release assets.
 Publication requires a successful tag-push **Tests** run for the exact packaged
 commit, with both Godot 4.7.2 and 4.8 jobs passing. A passing branch run is separate.
 GitHub uses the `@mentions` in the description to display contributor avatars.
@@ -327,7 +341,8 @@ meet the updater's deliberately narrow archive contract.
 
 - Plugin release JSON: 128 KiB, at most 32 assets; stable numeric version triples.
 - Plugin download: at most 32 MiB; bounded request timeouts and four requests including
-  redirects. Helper catalog: 8 KiB/four entries. Helper: at most 8 MiB, a 120-second
+  redirects. Helper catalog: 8 KiB/eight entries. Credential helper: at most 8 MiB;
+  PDF worker: at most 12 MiB. Both have a 120-second
   whole-download deadline and at most four requests including redirects per attempt,
   inside the 150-second shared preparation deadline.
 - Metadata never redirects. Download redirects allow only the initial official

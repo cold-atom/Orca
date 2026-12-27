@@ -19,6 +19,7 @@ func _init() -> void:
 	_test_structured_error_metadata()
 	_test_cloud_interruption_metadata()
 	_test_provider_error_formatting()
+	_test_private_responses_errors()
 	_test_required_auth_configuration()
 	_test_timeout_policy()
 	_test_tool_call_validation()
@@ -207,6 +208,24 @@ func _test_tool_call_validation() -> void:
 	_expect(not client._validate_json_response({"choices": [{"message": "invalid"}]}).is_empty(), "non-streamed JSON assistant messages must have a valid dictionary shape")
 	_expect(not client._validate_json_response({"choices": []}).is_empty(), "non-streamed JSON responses must contain a choice")
 	_expect(client._validate_json_response({"choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}]}).is_empty(), "valid non-streamed JSON assistant messages should pass validation")
+	client.free()
+
+
+func _test_private_responses_errors() -> void:
+	const ECHO := "PRIVATE_RESPONSE_ERROR_ECHO"
+	var client := RequestCapture.new()
+	var failures: Array[Dictionary] = []
+	client.request_failed.connect(func(_id: int, error: Dictionary): failures.append(error))
+	var config := {"provider": "azure", "base_url": "http://127.0.0.1:1/openai/v1", "model": "fixture", "api_key": "synthetic", "api_mode": "responses"}
+	var messages := [{"role": "user", "content": "Inspect", "text_attachments": [{"name": "fixture.pdf", "kind": "pdf", "bytes": 100}]}]
+	client.send_chat_completion(messages, [], config)
+	client._consume_sse_bytes(("data: " + JSON.stringify({"type": "response.failed", "response": {"error": {"message": ECHO}}}) + "\n\n").to_utf8_buffer())
+	_expect(client._stream_done and client._stream_error == "Responses did not complete successfully.", "Responses SSE must not expose attachment error text")
+	client.cancel_request()
+	client.send_chat_completion(messages, [], config)
+	client._raw_response = JSON.stringify({"status": ECHO, "error": {"message": ECHO}}).to_utf8_buffer()
+	client._complete_json_response(client._request_serial)
+	_expect(failures.size() == 1 and failures[0].message.contains("status: unknown") and not failures[0].message.contains(ECHO), "Responses JSON must not expose an unrecognized status or error detail")
 	client.free()
 
 

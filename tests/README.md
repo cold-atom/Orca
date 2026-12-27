@@ -21,6 +21,36 @@ in the imported disposable copy, with `XDG_DATA_HOME` set to
 
 ## Normal-editor fixture runner
 
+### PDF attachments (unreleased)
+
+```bash
+python3 scripts/build_pdf_worker.py
+python3 tests/pdf_worker_test.py --worker .ci/pdf-worker/pdf_worker_linux.x86_64
+python3 tests/run_editor_test.py pdf_attachment_editor_test.gd
+```
+
+Run the editor case with `GODOT_BIN` set to each supported engine. It installs
+a locally assembled binary-free ZIP and the exact cataloged worker in isolated
+user data and drives the normal paperclip,
+project drop, preview, Plan/Work tool loop and History. It uses synthetic
+provider replies and inspects real outgoing Chat, Anthropic and Responses
+bodies. Evidence checks include source deletion, inclusive page ranges, a
+rotated scanned page, text-only denial of rendering, bounded context and Stop
+during a live worker operation. The native matrix runs `pdf_worker_test.py`
+against each built executable; the Linux Godot fixture does not prove native
+Windows/macOS picker or packaged execution. The fixtures generate their own
+PDFs; no real provider, documents, OCR or hosted service is needed.
+
+The Phase 3 review regressions also run in the ordinary suites:
+`script_references_test.gd` checks exact JSON call IDs, Plan/Work PDF exclusions
+and attachment error recovery; `api_client_test.gd` covers Responses error
+echoes. `context_budget_test.gd` exercises the 32-image and 16 MiB wire bounds
+while keeping the active rendered-page batch intact. `attachment_manager_test.gd`
+checks batch pairing, reply validation and legacy activity IDs. The packaged
+editor case resumes real split pages and reloads History after a provider uses
+the attachment handle as its call ID. The native worker suite verifies
+whitespace-sensitive search and offsets across read fragments.
+
 ### 1.13.0 review regressions
 
 Run with each `GODOT_BIN` (4.7.2 and 4.8). `project_files_editor_test.gd`
@@ -45,9 +75,10 @@ startup History receipts. The Cloud editor case measures real script/selection
 capture at 32K and 64K with synthetic integration metadata. Component and local
 transport fixtures cover the configured/discovered context fallback, legacy
 Cloud history, compact finalization and Anthropic ID projection. For release
-checks, run `python3 tests/release_test_gate_test.py`; it does not contact
-GitHub or dispatch a workflow. The Windows Hidden-attribute case runs in the
-native helper suite only on Windows.
+checks, run `python3 tests/release_test_gate_test.py`; it exercises the actual
+Bash argument construction for optional PDF assets with local stand-ins.
+It does not contact GitHub or dispatch a workflow. The Windows Hidden-attribute
+case runs in the native helper suite only on Windows.
 
 The low-severity pass extends the same suites: `local_asset_import_editor_test.gd`
 checks the mode selector after an unsafe interruption, saved partial/cleanup
@@ -1167,7 +1198,7 @@ With `ORCA_TEST_REQUESTS=10 python3 tests/http_test_server.py` running, verify a
 
 The fixture checks the original two-request image continuation plus eight text → vision → text → vision requests. It requires exact tool IDs/results/order and prior descriptions, unchanged original PNG data when vision returns, no attachment pixels/image_url parts in text-only payloads, and no serialized private policy. New unsupported image drafts are rejected before another network request. The component model-switch suite also covers canonical compaction, restart, cancellation/failure, and preserved drafts. All images/models are synthetic; these are transport-contract tests, not live vision acceptance.
 
-The first two image requests also carry one synthetic project-script snapshot. The server requires its exact source/path/provenance/line metadata in user text on both requests, alongside the image and matching tool result; canonical `script_references` metadata must not leak into provider fields.
+The first two image requests also carry a synthetic project-script snapshot and Markdown file. The server requires their exact content in user text on both requests, alongside the image and matching tool result; canonical `script_references` and `text_attachments` metadata must not leak into provider fields.
 
 Script-reference preparation, path/UTF-8/count/record bounds, projection/budget/compaction, Chat-only/Responses/multimodal bodies, real read-tool continuation, persistence/restoration, forced Control drop routing, duplicate/atomic intake, narrow chips, and draft recovery:
 
@@ -1179,7 +1210,13 @@ Script-reference preparation, path/UTF-8/count/record bounds, projection/budget/
 
 Manual model-switch acceptance: start with either a text-only or vision model, discuss an image, switch to text-only, and send a text follow-up in the same session. Check that prior text/descriptions are usable, previews remain clickable, and the image-action tooltip explains placeholders without an error card. Switch back to vision and ask about the retained image. Exercise a tool loop, settings changes during a turn, saved/restored history, and rejection/removal of unsupported new drafts. Normal compaction can remove old turns from model context while their visible transcript previews remain saved.
 
-Manual image gates: click the image icon once and select external PNG/JPEG/WebP files. Verify the native picker and the Godot fallback in single-window mode, including a narrow dock, editor scaling, Cancel, repeat openings and multi-selection. Check thumbnail removal, preview, and preservation of the prompt. Drag project images from Godot's FileSystem over the empty chat, messages, thumbnails and prompt. Check hover, leaving the chat, cancellation, Settings/History, profile changes, a full tray, malformed files and a detached dock. Verify no project copies are created. Desktop drops onto the main editor still invoke Godot import; use a disposable project for any such checks.
+`script_references_test.gd` also exercises external and project text snapshots, strict UTF-8/size/path checks, shared script/text limits, preview after disk changes, attachment-only Send, draft recovery, compaction and corrupt History. `image_intake_test.gd` covers mixed project drops and late failures. `image_picker_editor_test.gd` checks a mixed external selection and switching between text and image previews.
+
+Large text inspection: run `python3 tests/run_component_test.py attachment_manager_test.gd` and `python3 tests/run_component_test.py script_references_test.gd`. The first covers size, line, search, cursor, Unicode and history limits. The second captures actual serialized request bodies with synthetic responses, including a deleted log, a match on line 5003, adjacent lines, mixed outcomes, profile changes, Stop, draft recovery and expiration. Run `account_service_test.gd` for authenticated catalog gates and legacy history, `hosted_defaults_test.gd` for 32K Work sizing and finalization, and `image_picker_editor_test.gd` and `localization_editor_test.gd` with the editor runner for large previews and language changes.
+
+Manual attachment gates: click the paperclip once and select external Markdown and PNG/JPEG/WebP files. Verify the native picker and Godot fallback in single-window mode, including a narrow dock, editor scaling, Cancel, repeat openings and multi-selection. Check removal, preview, and preservation of the prompt. On a text-only profile, attach a small log with no prompt, send it, reopen History and verify the preview. Drag project files from Godot's FileSystem over the empty chat, messages, thumbnails and prompt. Check hover, leaving the chat, cancellation, Settings/History, profile changes, a full tray, malformed files and a detached dock. Verify no project copies are created. Desktop drops onto the main editor still invoke Godot import; use a disposable project for any such checks.
+
+With a compatible Agent, attach a 100 KiB synthetic log and delete the source. Ask for a unique error near the end and the lines around it. Verify the exact line numbers and the reported scope of inspection, then check that another turn requires reattachment. On a Chat-only profile, check that the draft survives a blocked Send. Check History for metadata and ordinary replies only. Live model behavior and a Cloud server advertising the new contract require separate acceptance.
 
 Paste real screenshot pixels with Ctrl/Cmd+V and context-menu Paste; verify text replacement, undo and text-only-model behavior. Send to a vision-capable profile, exercise tool follow-ups, switch to a text-only profile, fail/cancel with a newer draft, restart and inspect saved previews, then delete the conversation. Headless tests use a fake clipboard; localhost tests do not establish live-provider vision quality.
 

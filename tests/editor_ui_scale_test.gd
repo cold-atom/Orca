@@ -54,13 +54,15 @@ func _run() -> void:
 	var record: Dictionary = ImageAttachments.prepare_image(image)["image"]
 	_test_composer_mode_shortcut(view, record)
 	_expect(view.image_icon_view.size.is_equal_approx(UiMetrics.scaled_vector(Vector2(22, 22))) and view.send_icon_view.size.is_equal_approx(view.image_icon_view.size), "image and Send artwork must share 22 px editor-scaled geometry independently of action-row height")
+	view._session_resumable = false
 	view._sync_image_button("unsupported")
 	var disabled_tint: Color = view.image_icon_view.self_modulate
-	_expect(view.image_button.disabled and disabled_tint.a < 1.0, "unsupported image input must be non-clickable with visibly dimmed artwork")
+	_expect(view.image_button.disabled and disabled_tint.a < 1.0, "view-only attachment input must be non-clickable with visibly dimmed artwork")
+	view._session_resumable = true
 	view._sync_image_button("supported")
 	_expect(not view.image_button.disabled and view.image_icon_view.self_modulate.r > disabled_tint.r, "supported input must restore available icon appearance")
 	view._sync_image_button("unknown")
-	_expect(view.image_button.disabled, "unconfirmed image input must remain disabled")
+	_expect(not view.image_button.disabled and view.image_button.tooltip_text.contains("unconfirmed"), "unconfirmed image input still permits text files")
 	var composer_position: Vector2 = view.composer.global_position
 	var composer_size: Vector2 = view.composer.size
 	var conversation_rect: Rect2 = view.chat_scroll.get_global_rect()

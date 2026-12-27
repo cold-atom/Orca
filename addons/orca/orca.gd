@@ -12,7 +12,7 @@ const AnalyticsService = preload("res://addons/orca/scripts/analytics_service.gd
 const ASSETS := "res://addons/orca/assets"
 # Only textures used by the toolbar, chat scene and their script preloads.
 const UI_TEXTURES := [
-	"orca.svg", "settings.svg", "send-alt.svg", "history.svg", "new_session.svg", "image.svg", "check.svg",
+	"orca.svg", "settings.svg", "send-alt.svg", "history.svg", "new_session.svg", "attachment.svg", "check.svg",
 	"orca-animated-sheet.png", "providerconfig.svg", "systems.svg", "about.svg", "profile.svg", "extension.svg", "chevron_down.svg",
 ]
 

@@ -62,7 +62,7 @@ Connect Orca Cloud, a hosted provider, or a compatible local model server. See [
 
 ### More Godot workflows
 
-- Attach screenshots and reference images, or include explicit GDScript references with a prompt.
+- Attach screenshots, GDScript references and [files](addons/orca/README.md#file-attachments) such as design notes, logs and data tables. Compatible Agent models can search large text files and PDFs and inspect selected PDF pages (unreleased).
 - Inspect scene structure, animation data, APIs, project settings, and resource dependencies.
 - Create and review Blender assets through the optional [Blender Asset Studio](docs/BLENDER.md).
 - Browse prior project conversations and maintain a checklist for multi-step work.
@@ -126,7 +126,7 @@ Orca complements source control, code review, backups, and project testing; it d
 
 ## Data And Privacy
 
-Prompts, attached images, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. Project conversation history, including submitted images and script references, is stored locally as plaintext JSON. BYOK keys are saved in Godot Editor Settings; Orca Cloud refresh credentials use the OS credential vault, while access tokens stay in memory. Review [Security](SECURITY.md) for storage and endpoint details.
+Prompts, attachments, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. Project conversation history, including submitted images, inline text and script references, is stored locally as plaintext JSON. Large text files and PDFs stay in memory for one turn; History keeps file details and any excerpts quoted in replies. BYOK keys are saved in Godot Editor Settings; Orca Cloud refresh credentials use the OS credential vault, while access tokens stay in memory. Review [Security](SECURITY.md) for storage and endpoint details.
 
 Optional **Help improve Orca** sharing starts off and requires an explicit
 choice in System Settings. Inspectable daily metadata summaries use a random

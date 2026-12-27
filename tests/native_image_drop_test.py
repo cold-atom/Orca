@@ -276,7 +276,7 @@ def main(dock):
             else:
                 for action in ("ready", "reject_ready"):
                     ready = wait_json(directory / (action + ".json"), process)
-                    send_drop(connection, [ready["source"]], ready["window"])
+                    send_drop(connection, [ready["source"], ready["note"]], ready["window"])
                 output, _ = process.communicate(timeout=20)
             print(output, end="")
             marker = "native_image_dock_test: complete" if dock else "image_picker_editor_test: PASS"
