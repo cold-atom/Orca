@@ -166,8 +166,10 @@ func _test_text_files() -> void:
 	_expect(TextFiles.validate([expected], _paths.slice(0, 3)).is_empty() and not TextFiles.validate([expected], _paths.slice(0, 4)).is_empty(), "script and text counts must share the tray limit")
 	for name in ["readme.txt", "notes.md", "log.log", "tuning.csv", "save.JSON", "player.tscn", "world.tres", "project.godot", "script.gd", "icon.svg", "water.gdshader", "controller.cs"]:
 		_expect(TextFiles.valid_name(name), "allow supported text: " + name)
-	for name in ["../file.txt", "a\\file.md", "/outside.txt", "C:/secret.log", "user://secret.txt", ".hidden.txt", "res://../escape.md", "res://addons/orca/README.md", "res://.orca-update/backup.md", _paths[0], "archive.zip", "video.mp4", "music.mp3", "malformed\nname.txt"]:
+	for name in ["../file.txt", "a\\file.md", "/outside.txt", "C:/secret.log", "user://secret.txt", ".hidden.txt", "res://../escape.md", "res://addons/orca/README.md", "res://.orca-update/backup.md", _paths[0], "archive.7z", "video.mkv", "music.m4a", "malformed\nname.txt"]:
 		_expect(not TextFiles.valid_name(name), "reject unsupported or unsafe names: " + name)
+	_expect(TextFiles.valid_name("video.MP4") and TextFiles.valid_name("music.mp3") and TextFiles.valid_name("archive.ZIP"),
+		"media and ZIP take the shared attachment path")
 	if OS.get_name() == "Linux":
 		var link := _directory.path_join("linked.md")
 		_expect(OS.execute("ln", ["-s", ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(link)]) == 0, "create link fixture")
@@ -514,7 +516,7 @@ func _test_composer_intake() -> void:
 	view._drop_image_data(Vector2.ZERO, data, view.prompt_input)
 	view._drop_image_data(Vector2.ZERO, data, view.prompt_input)
 	_expect(view._draft_script_paths == [_paths[0]] and view.prompt_input.text == "Compare another script" and view.prompt_input.has_selection(), "drops must deduplicate and preserve prompt/selection")
-	_expect(not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": [_paths[0], "res://unsupported.zip"]}, view.prompt_input), "mixed unsupported batches must reject atomically")
+	_expect(not view._can_drop_image_data(Vector2.ZERO, {"type": "files", "files": [_paths[0], "res://unsupported.7z"]}, view.prompt_input), "mixed unsupported batches must reject atomically")
 	_expect(not view._can_drop_image_data(Vector2.ZERO, {"type": "script_list_element", "script_list_element": view.prompt_input}, view.prompt_input), "arbitrary editor-control drag references must be rejected")
 	view._set_request_active(true)
 	_expect(view._attach_files([_paths[1]]), "busy turns must allow next-message reference drafts")

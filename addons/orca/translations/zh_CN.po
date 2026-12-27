@@ -3290,3 +3290,84 @@ msgstr "配置的可执行文件不存在，或路径包含链接。"
 
 msgid "The working directory is missing or uses a linked path."
 msgstr "工作目录不存在，或路径包含链接。"
+
+msgid "Video files"
+msgstr "视频文件"
+
+msgid "Send full WAV to OpenAI?"
+msgstr "将完整 WAV 发送给 OpenAI？"
+
+msgid "Send full WAV"
+msgstr "发送完整 WAV"
+
+msgid "A compatible Agent can inspect this WAV locally. With OpenAI’s audio model, Orca asks before sending an eligible WAV in full."
+msgstr "兼容的代理可以在本地检查此 WAV。使用 OpenAI 音频模型时，Orca 会先确认，再发送符合条件的完整 WAV。"
+
+msgid "Local inspection is unavailable for this selection. Send the entire WAV “%s” (%d ms) to OpenAI at %s using %s? Orca requests a text reply with no tools. The recording is not saved in Orca History. Cancel to keep the draft."
+msgstr "此选择无法在本地检查。要将完整的 WAV“%s”（%d 毫秒）发送到 OpenAI 的 %s 并使用 %s 吗？Orca 只请求文本回复，不使用工具。录音不会保存在 Orca 历史记录中。取消可保留草稿。"
+
+msgid "The audio delivery, attachment or model changed. Review it and send again."
+msgstr "音频发送方式、附件或模型已变更。请检查后重新发送。"
+
+msgid "3D assets, fonts and ZIP archives"
+msgstr "3D 资产、字体和 ZIP 归档"
+
+msgid "Structured asset · %d bytes"
+msgstr "结构化资产 · %d 字节"
+
+msgid "Structural preview. Dependencies are not opened and nothing is imported or extracted."
+msgstr "结构预览。不会打开依赖项，也不会导入或提取文件。"
+
+msgid "%s · Structured asset · %d bytes\nPreview structure"
+msgstr "%s · 结构化资产 · %d 字节\n预览结构"
+
+msgid "%s · Structured asset · %d bytes\nReattach for another turn."
+msgstr "%s · 结构化资产 · %d 字节\n如需在其他轮次使用，请重新附加。"
+
+msgid "List asset structure"
+msgstr "列出资产结构"
+
+msgid "Inspect ZIP entry"
+msgstr "检查 ZIP 条目"
+
+msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
+msgstr "结构化资产需要支持代理工具的自带密钥或本地模型。已保留草稿。"
+
+msgid "Attach up to four non-image files or scripts combined."
+msgstr "非图像文件和脚本合计最多可附加四个。"
+
+msgid "Choose up to four images and four other files or scripts."
+msgstr "最多选择四张图片，其他文件和脚本合计最多四个。"
+
+msgid "Audio files"
+msgstr "音频文件"
+
+msgid "Media · %d bytes"
+msgstr "媒体 · %d 字节"
+
+msgid "%s · Media · %d bytes\nThe model can inspect this media during the sending turn."
+msgstr "%s · 媒体 · %d 字节\n模型可在发送文件的这一轮检查此媒体。"
+
+msgid "%s · Media · %d bytes\nReattach for another turn."
+msgstr "%s · 媒体 · %d 字节\n如需在其他轮次使用，请重新附加。"
+
+msgid "Media is inspected locally after Send. A compatible Agent can request duration, streams and audio levels. Selected video frames require confirmed vision. The original file is never uploaded."
+msgstr "发送后在本地检查媒体。兼容的代理可请求时长、流信息和音频电平。查看所选视频帧需要已确认的视觉支持。原始文件不会上传。"
+
+msgid "Sample video frame"
+msgstr "提取视频帧"
+
+msgid "Measure audio levels"
+msgstr "测量音频电平"
+
+msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
+msgstr "检查媒体需要 Orca 验证的 Linux 媒体处理程序。已保留草稿。"
+
+msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "媒体附件需要支持代理工具的自带密钥或本地模型。请选择兼容模型或移除媒体文件。已保留草稿。"
+
+msgid "Attach up to four text files, PDFs, media files and scripts combined."
+msgstr "文本文件、PDF、媒体文件和脚本合计最多可附加四个。"
+
+msgid "Choose up to four images and four text files, PDFs, media files or scripts."
+msgstr "最多选择四张图片，文本文件、PDF、媒体文件和脚本合计最多四个。"

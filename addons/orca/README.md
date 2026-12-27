@@ -247,7 +247,7 @@ inventory rules with the current UI. Click a text file to preview the snapshot
 or the beginning of a large file. Use × to remove an item. If any selected file fails, the
 whole selection is rejected and the existing draft stays intact.
 
-- Choose up to **four text files, PDFs and project scripts combined** per message. Text files must be nonempty UTF-8. Project `.gd` scripts use the separate [script snapshot rules](#script-references).
+- Choose up to **four non-image files and project scripts combined** per message. Text files must be nonempty UTF-8. Project `.gd` scripts use the separate [script snapshot rules](#script-references).
 - **Up to 64 KiB:** Orca sends the complete text, even in Chat-only mode. You can preview the submitted copy in History.
 - **Over 64 KiB, up to 1 MiB:** use an Agent model with attachment tools. Vision is optional. The model gets file details and can search for literal text and read numbered excerpts during that turn. Try attaching a log and asking “Find `E347`, read the surrounding lines and tell me where it first appears.” A search may cover only part of the file. Limits: 2 MiB of text per message, 131,072 lines per large file, 16,384 characters per line. If the model lacks these tools, Send keeps the draft so you can change models or remove the file. Orca Cloud needs an updated service catalog.
 - Supported text includes TXT, Markdown, logs, CSV, TSV, JSON, JSONL, XML, YAML, TOML, INI, CFG, GDScript, shaders, text scenes/resources, `project.godot`, C#, Python, JavaScript, TypeScript, HTML, CSS, SVG source, C/C++, Lua, Rust, Java and SQL. Save pending changes to project files before attaching them, except for supported active GDScript buffers.
@@ -277,6 +277,41 @@ unsupported.
   the tools retrieve. The raw PDF is never uploaded. The PDF stays in memory
   for the sending turn; History keeps the name and size. Reattach to inspect it
   again. Review the entire file before sending.
+
+### Video and audio (unreleased)
+
+Attach a clip and ask, “Show frames around 1.5 seconds and tell me when the
+target changes color,” or attach audio and ask for peak and RMS levels between
+two times. The local Linux x86_64 media worker supports selected MP4, MOV, WebM,
+OGV, WAV, MP3, Ogg and FLAC codecs. It is provisioned separately from a source
+checkout; see [Media worker](native/README.md#media-worker).
+
+- Compatible BYOK/local Agents can read duration, stream/channel details and
+  levels. Selected video frames require confirmed vision; their actual decoded
+  timestamps can differ from those requested. Limits: 16 MiB per file, 24 MiB
+  per message, 120 seconds per file, eight selected frames per turn, ten seconds
+  per level measurement.
+- During local inspection the selected provider receives file details and the
+  evidence requested by the model. Orca keeps the original file local and
+  does not transcribe speech.
+  History keeps the filename, kind and size; ordinary replies may cite inspected
+  evidence. Reattach to inspect the media in a later turn.
+
+**Direct WAV input:** Select `gpt-audio-1.5` on the official OpenAI connection
+and attach a plain 16-bit PCM WAV (one or two channels, up to 10 seconds and
+1 MiB). Orca asks for confirmation before sending the entire recording in
+the request. The model responds in text without tools; the recording is not
+saved in Orca History. Use a compatible Agent and the media worker to inspect
+locally instead.
+
+### 3D assets, fonts and ZIP archives (unreleased)
+
+Use the same picker or project drop to attach GLB/glTF 2.0, TTF/OTF, or ZIP.
+Click a draft chip to preview its structure. With a BYOK/local Agent in Plan
+or Work, ask for a mesh or animation list, font names and table sizes, or
+ZIP entry details. Small stored UTF-8 entries can provide a text excerpt;
+compressed entries provide metadata. Inspection is read-only and does not
+open dependencies or extract, render, or import assets. Reattach for a new turn.
 
 ## Image Attachments
 

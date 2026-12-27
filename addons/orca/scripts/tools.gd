@@ -2,6 +2,8 @@
 extends Node
 
 const DiffUtils = preload("res://addons/orca/scripts/diff_utils.gd")
+const MediaTypes = preload("res://addons/orca/scripts/media_attachment_worker.gd")
+const AssetTypes = preload("res://addons/orca/scripts/asset_attachment_inspector.gd")
 const PatchUtils = preload("res://addons/orca/scripts/patch_utils.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_service.gd")
@@ -907,6 +909,10 @@ static func _read_file(filepath: String, start_line: int = 1, end_line: int = 0)
 		return _tool_error("File does not exist at path: " + filepath)
 	if filepath.get_extension().to_lower() == "pdf":
 		return _tool_error("Attach a .pdf copy with the paperclip to inspect its pages.")
+	if not MediaTypes.kind(filepath.get_extension().to_lower()).is_empty():
+		return _tool_error("Use the paperclip to inspect video or audio attachments.")
+	if not AssetTypes.kind(filepath.get_extension().to_lower()).is_empty():
+		return _tool_error("Use the paperclip to inspect the structure of the 3D asset, font or ZIP.")
 	var file := FileAccess.open(filepath, FileAccess.READ)
 	if file == null:
 		return _tool_error("Could not open file for reading.")
@@ -1111,6 +1117,8 @@ static func _search_files(query: String, path: String, file_glob: String, case_s
 static func _search_text_file(filepath: String, query: String, case_sensitive: bool, matches: Array[Dictionary], max_results: int, deadline: int) -> Dictionary:
 	if not _validate_path(filepath, false).is_empty(): return {"skipped": "unsafe_path"}
 	if filepath.get_extension().to_lower() == "pdf": return {"skipped": "pdf"}
+	if not MediaTypes.kind(filepath.get_extension().to_lower()).is_empty(): return {"skipped": "binary"}
+	if not AssetTypes.kind(filepath.get_extension().to_lower()).is_empty(): return {"skipped": "binary"}
 	var file := FileAccess.open(filepath, FileAccess.READ)
 	if file == null or file.get_length() > MAX_SEARCH_FILE_BYTES:
 		if file != null:

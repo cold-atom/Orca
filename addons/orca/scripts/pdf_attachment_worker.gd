@@ -1,5 +1,5 @@
 @tool
-extends RefCounted
+extends "res://addons/orca/scripts/attachment_worker_pipe.gd"
 
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const Utf8 = preload("res://addons/orca/scripts/mcp_stdio_client.gd")
@@ -30,92 +30,15 @@ const ERRORS := {
 	"result_limit": "The PDF result exceeded its output limit.",
 }
 
-var _process := {}
-var _thread: Thread
-
-
 func run(source: PackedByteArray, args: Dictionary, executable: String, tree: SceneTree, authorized: Callable) -> Dictionary:
 	if not authorized.is_valid() or not authorized.call():
 		return {"error": CANCELLED}
 	if executable.is_empty():
 		return {"error": MISSING_ERROR}
-	if _thread != null:
-		return {"error": FAILED}
-	# Only the small, fixed launch happens on the main thread. Blocking pipe
-	# IO is owned by the thread, so it cannot stall drawing or the Stop action.
-	_process = OS.execute_with_pipe(executable, ["--inspect-pdf-v1"], true)
-	if _process.is_empty(): return {"error": FAILED}
-	_thread = Thread.new()
-	if _thread.start(_exchange.bind(_process["stdio"], source, JSON.stringify(args).to_utf8_buffer())) != OK:
-		stop()
-		return {"error": FAILED}
-	var deadline := Time.get_ticks_msec() + DEADLINE_MS
-	var exit_code := -1
-	while _thread != null and authorized.is_valid() and authorized.call() and Time.get_ticks_msec() < deadline:
-		if not _thread.is_alive():
-			exit_code = OS.get_process_exit_code(_process["pid"])
-			if exit_code != -1: break
-		await tree.process_frame
-	if _thread == null or not authorized.is_valid() or not authorized.call():
-		stop()
-		return {"error": CANCELLED}
-	if exit_code != 0:
-		stop()
-		return {"error": FAILED}
-	var reply: Dictionary = _thread.wait_to_finish()
-	_thread = null
-	_close_process()
+	var reply := await exchange(source, JSON.stringify(args).to_utf8_buffer(), executable,
+		"--inspect-pdf-v1", "OPD1", MAX_JSON, Images.MAX_IMAGE_BYTES, DEADLINE_MS, tree, authorized)
+	if reply.has("cancelled"): return {"error": CANCELLED}
 	return _validate_reply(reply, args)
-
-
-func stop() -> void:
-	# Kill only the exact process we launched, which has no children. Closing
-	# the other end releases blocking IO before joining or closing our pipes.
-	var pid: int = _process.get("pid", 0)
-	if pid > 0 and OS.is_process_running(pid):
-		OS.kill(pid)
-	if _thread != null:
-		if _thread.is_started(): _thread.wait_to_finish()
-		_thread = null
-	_close_process()
-
-
-func _close_process() -> void:
-	for key in ["stdio", "stderr"]:
-		var pipe = _process.get(key)
-		if pipe is FileAccess and pipe.is_open(): pipe.close()
-	_process.clear()
-
-
-static func _exchange(pipe: FileAccess, source: PackedByteArray, args: PackedByteArray) -> Dictionary:
-	var header := "OPD1".to_ascii_buffer()
-	header.resize(12)
-	header.encode_u32(4, args.size())
-	header.encode_u32(8, source.size())
-	if not pipe.store_buffer(header) or not pipe.store_buffer(args):
-		return {}
-	for offset in range(0, source.size(), 65536):
-		if not pipe.store_buffer(source.slice(offset, offset + 65536)):
-			return {}
-	header = _read_exact(pipe, 12)
-	if header.size() != 12 or header.slice(0, 4).get_string_from_ascii() != "OPD1": return {}
-	var json_size := header.decode_u32(4)
-	var image_size := header.decode_u32(8)
-	if json_size < 2 or json_size > MAX_JSON or image_size > Images.MAX_IMAGE_BYTES: return {}
-	var json := _read_exact(pipe, json_size)
-	var image := _read_exact(pipe, image_size)
-	if json.size() != json_size or image.size() != image_size or not pipe.get_buffer(1).is_empty(): return {}
-	return {"json": json, "png": image}
-
-
-static func _read_exact(pipe: FileAccess, count: int) -> PackedByteArray:
-	var result := PackedByteArray()
-	while result.size() < count:
-		var chunk := pipe.get_buffer(mini(count - result.size(), 65536))
-		if chunk.is_empty(): return PackedByteArray()
-		result.append_array(chunk)
-	return result
-
 
 static func _validate_reply(reply: Dictionary, args: Dictionary) -> Dictionary:
 	if reply.is_empty() or not Utf8._valid_utf8(reply["json"]) or reply["json"].has(0):

@@ -7,20 +7,28 @@ const MAX_BYTES := 16 * 1024 * 1024
 const MAX_JSON := 1024 * 1024
 const LIGHTS := "KHR_lights_punctual"
 
-static func inspect(bytes: PackedByteArray) -> Dictionary:
+static func json_chunk_end(bytes: PackedByteArray, max_json: int = MAX_JSON) -> int:
 	if bytes.size() < 20 or bytes.size() > MAX_BYTES or bytes.decode_u32(0) != 0x46546c67 or bytes.decode_u32(4) != 2 or bytes.decode_u32(8) != bytes.size():
-		return _error("Invalid or oversized GLB header.")
+		return -2
 	var json_length := bytes.decode_u32(12)
-	if json_length == 0 or json_length > MAX_JSON or json_length % 4 != 0 or 20 + json_length > bytes.size() or bytes.decode_u32(16) != 0x4e4f534a:
+	if json_length == 0 or json_length > max_json or json_length % 4 != 0 or 20 + json_length > bytes.size() or bytes.decode_u32(16) != 0x4e4f534a:
+		return -1
+	return 20 + json_length
+
+
+static func inspect(bytes: PackedByteArray) -> Dictionary:
+	var offset := json_chunk_end(bytes)
+	if offset == -2:
+		return _error("Invalid or oversized GLB header.")
+	if offset < 0:
 		return _error("Invalid GLB JSON chunk.")
-	var source := bytes.slice(20, 20 + json_length)
+	var source := bytes.slice(20, offset)
 	if not preload("res://addons/orca/scripts/mcp_stdio_client.gd")._valid_utf8(source): return _error("Invalid GLB UTF-8.")
 	if not preload("res://addons/orca/scripts/mcp_stdio_client.gd")._bounded_json(source.get_string_from_utf8()): return _error("GLB JSON nesting exceeds its budget.")
 	var parser := JSON.new()
 	if parser.parse(source.get_string_from_utf8()) != OK or typeof(parser.data) != TYPE_DICTIONARY: return _error("Invalid GLB document.")
 	var data: Dictionary = parser.data
 	if typeof(data.get("asset")) != TYPE_DICTIONARY or data["asset"].get("version") != "2.0": return _error("Only glTF 2.0 is supported.")
-	var offset := 20 + json_length
 	var binary := PackedByteArray()
 	if offset < bytes.size():
 		if offset + 8 > bytes.size() or bytes.decode_u32(offset + 4) != 0x004e4942 or bytes.decode_u32(offset) % 4 != 0 or offset + 8 + bytes.decode_u32(offset) != bytes.size(): return _error("Invalid GLB binary chunk.")

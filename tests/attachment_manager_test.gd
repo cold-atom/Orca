@@ -6,6 +6,7 @@ const Store = preload("res://addons/orca/scripts/session_store.gd")
 const Budget = preload("res://addons/orca/scripts/context_budget.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
+const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
 
 class CaptureClient extends "res://addons/orca/scripts/api_client.gd":
 	var bodies: Array[Dictionary] = []
@@ -40,6 +41,7 @@ func _run() -> void:
 	_test_queries()
 	_test_pdf_batch_projection()
 	_test_pdf_text_reply_ranges()
+	_test_media_limits_and_projection()
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(directory)
 	for failure in failures: push_error(failure)
@@ -182,7 +184,7 @@ func _test_pdf_batch_projection() -> void:
 		red.result, error_result, blue.result,
 	]
 	var complete := batch + [{"role": "assistant", "content": "", "tool_calls": [green.call]}, green.result]
-	var projected := Manager.project_pages(complete)
+	var projected := Manager.project_visual_evidence(complete)
 	var messages: Array = projected.get("messages", [])
 	check(messages.size() == 9 and messages[2].tool_call_id == "render" and messages[3] == error_result and messages[4].tool_call_id == "second", "projection retains matching successes and error results together")
 	if messages.size() == 9:
@@ -204,7 +206,7 @@ func _test_pdf_batch_projection() -> void:
 		"non-string result": batch.slice(0, 3) + [error_result.merged({"content": {}}, true), blue.result],
 	}
 	for label in variants:
-		check(Manager.project_pages(variants[label]).has("error"), "page projection rejects " + label)
+		check(Manager.project_visual_evidence(variants[label]).has("error"), "page projection rejects " + label)
 		client.send_chat_completion(variants[label], [], config)
 	check(client.bodies.size() == 1 and failed.size() == variants.size(), "malformed batches never reach Chat request dispatch")
 	client.free()
@@ -221,6 +223,39 @@ func _page_result(call_id: String, attachment: String, number: int, color: Color
 			Manager.PAGE_FIELD: {"id": attachment, "page": number, "image": image}},
 		"image": image,
 	}
+
+
+func _test_media_limits_and_projection() -> void:
+	var receipt := {"name": "clip.WEBM", "kind": "video", "bytes": MediaWorker.MAX_SOURCE}
+	check(Text.validate([receipt]).is_empty() and Text.validate([receipt, receipt]) == MediaWorker.LIMIT_ERROR, "media size budget is separate and combined")
+	check(not Text.validate([receipt.merged({"kind": "audio"}, true)]).is_empty(), "media history kind matches the extension")
+	var attachment := "d".repeat(24)
+	var pdf := _page_result("pdf1", attachment, 2, Color.RED)
+	var calls := [pdf.call]
+	var results := [pdf.result]
+	var ordered := [pdf.image]
+	for index in range(1, 6):
+		var image: Dictionary = _page_result("unused", attachment, 2, Color(index / 6.0, 0.5, 0.5)).image
+		var id := "frame%d" % index
+		var args := {"action": "frame", "id": attachment, "stream_index": 0, "time_ms": index * 10}
+		var report := {"action": "frame", "id": attachment, "stream_index": 0, "requested_ms": index * 10,
+			"actual_us": index * 9900, "image_follows_tool_batch": true}
+		var evidence := {"id": attachment, "stream_index": 0, "requested_ms": index * 10, "actual_us": index * 9900, "image": image}
+		calls.append({"id": id, "type": "function", "function": {"name": Manager.NAME, "arguments": JSON.stringify(args)}})
+		results.append({"role": "tool", "tool_call_id": id, "content": JSON.stringify(report), Manager.FRAME_FIELD: evidence})
+		ordered.append(image)
+	var batch := [{"role": "user", "content": "Mixed evidence"}, {"role": "assistant", "content": "", "tool_calls": calls}] + results
+	var messages: Array = Manager.project_visual_evidence(batch).get("messages", [])
+	check(messages.size() == batch.size() + 2 and messages[-3].get("tool_call_id") == "frame5" \
+		and messages[-2].images == ordered.slice(0, 4) and messages[-1].images == ordered.slice(4),
+		"mixed PDF and video evidence is chunked after the entire batch, in order")
+	var report := {"stream_index": 0, "start_ms": 100, "end_ms": 200, "first_us": 100000, "end_us": 200000,
+		"sample_count": 4800, "sample_rate": 48000, "complete": true, "channels": [{"index": 0, "peak_ppm": 500000, "rms_ppm": 300000}]}
+	var request := {"action": "levels", "container": "wav", "stream_index": 0, "start_ms": 100, "end_ms": 200}
+	check(MediaWorker._valid_levels(report, request), "admit exactly matching audio evidence")
+	for changed in [{"start_ms": 99}, {"sample_count": 4801}, {"complete": false}, {"first_us": 99999}, {"first_us": 101000},
+			{"channels": [{"index": 0, "peak_ppm": 500000, "rms_ppm": 600000}]}]:
+		check(not MediaWorker._valid_levels(report.merged(changed, true), request), "reject invalid level coverage or amplitudes: " + str(changed))
 
 
 func _test_pdf_text_reply_ranges() -> void:

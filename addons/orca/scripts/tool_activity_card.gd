@@ -224,6 +224,10 @@ func _display_name(tool_name: String) -> String:
 				"read": return "Read attachment"
 				"search": return "Search attachment"
 				"render": return "Render PDF page"
+				"frame": return "Sample video frame"
+				"levels": return "Measure audio levels"
+				"asset_items": return "List asset structure"
+				"archive_entry": return "Inspect ZIP entry"
 			return "Inspect attachments"
 		"blender_workspace":
 			return "Blender asset workspace"

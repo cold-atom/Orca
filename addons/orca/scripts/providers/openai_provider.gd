@@ -1,6 +1,7 @@
 @tool
 extends "res://addons/orca/scripts/providers/provider_base.gd"
 
+const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
 const REASONING_EFFORTS := {
 	"o1": ["low", "medium", "high"],
 	"o3": ["low", "medium", "high"],
@@ -27,7 +28,7 @@ func definition() -> Dictionary:
 
 
 func apply_chat_options(body: Dictionary, effort: String) -> void:
-	if not effort.is_empty() and effort != "default":
+	if body.get("model") != NativeAudio.MODEL and not effort.is_empty() and effort != "default":
 		body["reasoning_effort"] = effort
 
 
@@ -39,6 +40,9 @@ func normalize_models(response) -> Array[Dictionary]:
 	var models := super.normalize_models(response)
 	var chat_models: Array[Dictionary] = []
 	for model in models:
+		if model["id"] == NativeAudio.MODEL:
+			chat_models.append(model)
+			continue
 		var model_id := str(model["id"]).to_lower()
 		if not CHAT_MODEL_PREFIXES.any(func(prefix: String) -> bool: return model_id == prefix or model_id.begins_with(prefix + "-")):
 			continue

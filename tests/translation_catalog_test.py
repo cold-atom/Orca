@@ -111,10 +111,17 @@ class TranslationCatalogTest(unittest.TestCase):
         labels.extend(re.findall(r'"[^"]+": "([^"]+)"', errors))
         labels.extend(["Inspect attachments", "List attachments", "Read attachment", "Search attachment",
                        "Render PDF page", "PDF documents", "PDF · %d bytes",
-                       "Choose up to four images and four text files, PDFs or scripts.",
+                       "Choose up to four images and four other files or scripts.",
                        "Preparing Orca’s verified PDF worker. Send again when it’s ready.",
                        "%s · PDF · %d bytes\nReattach for another turn.",
-                       "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn."])
+                       "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn.",
+                       "Video files", "Audio files", "Media · %d bytes", "Sample video frame", "Measure audio levels",
+                       "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept.",
+                       "%s · Media · %d bytes\nReattach for another turn.",
+                       "%s · Media · %d bytes\nThe model can inspect this media during the sending turn.",
+                       "3D assets, fonts and ZIP archives", "Structured asset · %d bytes",
+                       "List asset structure", "Inspect ZIP entry",
+                       "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."])
         labels.extend(re.findall(r'\{"error": "([^"]+)"\}', files))
         self.assertGreaterEqual(len(labels), 8)
         self.assertEqual(sorted(set(labels) - catalog.keys()), [])

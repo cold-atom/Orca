@@ -3290,3 +3290,84 @@ msgstr "설정된 실행 파일이 없거나 경로에 링크가 포함되어 �
 
 msgid "The working directory is missing or uses a linked path."
 msgstr "작업 디렉터리가 없거나 경로에 링크가 포함되어 있습니다."
+
+msgid "Video files"
+msgstr "동영상 파일"
+
+msgid "Send full WAV to OpenAI?"
+msgstr "전체 WAV를 OpenAI로 보낼까요?"
+
+msgid "Send full WAV"
+msgstr "전체 WAV 보내기"
+
+msgid "A compatible Agent can inspect this WAV locally. With OpenAI’s audio model, Orca asks before sending an eligible WAV in full."
+msgstr "호환되는 에이전트는 이 WAV를 로컬에서 검사할 수 있습니다. OpenAI 오디오 모델을 사용하면 Orca가 조건에 맞는 WAV 전체를 보내기 전에 확인합니다."
+
+msgid "Local inspection is unavailable for this selection. Send the entire WAV “%s” (%d ms) to OpenAI at %s using %s? Orca requests a text reply with no tools. The recording is not saved in Orca History. Cancel to keep the draft."
+msgstr "이 선택 항목은 로컬에서 검사할 수 없습니다. WAV “%s” 전체(%d ms)를 OpenAI의 %s로 %s 모델을 사용해 보낼까요? Orca는 도구 없이 텍스트 응답을 요청합니다. 녹음은 Orca 기록에 저장되지 않습니다. 초안을 유지하려면 취소하세요."
+
+msgid "The audio delivery, attachment or model changed. Review it and send again."
+msgstr "오디오 전송 방식, 첨부 파일 또는 모델이 변경되었습니다. 확인 후 다시 보내세요."
+
+msgid "3D assets, fonts and ZIP archives"
+msgstr "3D 에셋, 글꼴 및 ZIP 아카이브"
+
+msgid "Structured asset · %d bytes"
+msgstr "구조화된 에셋 · %d바이트"
+
+msgid "Structural preview. Dependencies are not opened and nothing is imported or extracted."
+msgstr "구조 미리보기입니다. 종속 파일을 열거나 파일을 가져오거나 추출하지 않습니다."
+
+msgid "%s · Structured asset · %d bytes\nPreview structure"
+msgstr "%s · 구조화된 에셋 · %d바이트\n구조 미리보기"
+
+msgid "%s · Structured asset · %d bytes\nReattach for another turn."
+msgstr "%s · 구조화된 에셋 · %d바이트\n다른 턴에서 사용하려면 다시 첨부하세요."
+
+msgid "List asset structure"
+msgstr "에셋 구조 나열"
+
+msgid "Inspect ZIP entry"
+msgstr "ZIP 항목 검사"
+
+msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
+msgstr "구조화된 에셋에는 에이전트 도구를 지원하는 BYOK 또는 로컬 모델이 필요합니다. 초안을 유지했습니다."
+
+msgid "Attach up to four non-image files or scripts combined."
+msgstr "이미지 외 파일과 스크립트를 합쳐 최대 4개까지 첨부하세요."
+
+msgid "Choose up to four images and four other files or scripts."
+msgstr "이미지는 최대 4개, 그 외 파일과 스크립트는 합쳐 최대 4개까지 선택하세요."
+
+msgid "Audio files"
+msgstr "오디오 파일"
+
+msgid "Media · %d bytes"
+msgstr "미디어 · %d바이트"
+
+msgid "%s · Media · %d bytes\nThe model can inspect this media during the sending turn."
+msgstr "%s · 미디어 · %d바이트\n모델이 파일을 보낸 턴에 이 미디어를 검사할 수 있습니다."
+
+msgid "%s · Media · %d bytes\nReattach for another turn."
+msgstr "%s · 미디어 · %d바이트\n다른 턴에서 사용하려면 다시 첨부하세요."
+
+msgid "Media is inspected locally after Send. A compatible Agent can request duration, streams and audio levels. Selected video frames require confirmed vision. The original file is never uploaded."
+msgstr "전송 후 미디어를 로컬에서 검사합니다. 호환되는 에이전트는 길이, 스트림, 오디오 레벨을 요청할 수 있습니다. 동영상 프레임을 보려면 이미지 입력 지원이 확인되어야 합니다. 원본 파일은 업로드되지 않습니다."
+
+msgid "Sample video frame"
+msgstr "동영상 프레임 추출"
+
+msgid "Measure audio levels"
+msgstr "오디오 레벨 측정"
+
+msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
+msgstr "미디어를 검사하려면 Orca의 검증된 Linux 미디어 처리 프로그램이 필요합니다. 초안을 유지했습니다."
+
+msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "미디어를 사용하려면 에이전트 도구를 지원하는 BYOK 또는 로컬 모델이 필요합니다. 호환 모델을 선택하거나 미디어 파일을 제거하세요. 초안을 유지했습니다."
+
+msgid "Attach up to four text files, PDFs, media files and scripts combined."
+msgstr "텍스트 파일, PDF, 미디어, 스크립트를 합쳐 최대 4개까지 첨부할 수 있습니다."
+
+msgid "Choose up to four images and four text files, PDFs, media files or scripts."
+msgstr "이미지는 최대 4개, 텍스트 파일, PDF, 미디어, 스크립트는 합쳐 최대 4개까지 선택하세요."

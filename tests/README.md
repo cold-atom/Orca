@@ -21,6 +21,101 @@ in the imported disposable copy, with `XDG_DATA_HOME` set to
 
 ## Normal-editor fixture runner
 
+### Direct WAV input (unreleased)
+
+```bash
+GODOT_BIN=/path/to/Godot python3 tests/run_editor_test.py native_audio_editor_test.gd
+```
+
+The fixture generates a one-second mono PCM WAV, installs the binary-free
+addon in an isolated editor, and captures actual request bodies before any
+network access. It covers the picker, local route selection on a vision
+Agent, exact OpenAI audio-model discovery, cancel, stale model/credential
+and snapshot binding, one-use consent, source deletion, and exact
+`input_audio` bytes. It checks WAV bounds, context reservation and dispatch
+size, rejected endpoint/API overrides and forged content, text-only output
+and no tools or retries. It exercises Stop, rejected provider tool calls,
+sanitized error formatting, History and later requests. Run with Linux
+Godot 4.7.2 and 4.8. Live model acceptance is separate.
+
+### Structured asset attachments (unreleased)
+
+```bash
+GODOT_BIN=/path/to/Godot python3 tests/run_editor_test.py asset_attachment_editor_test.gd
+```
+
+Run on Linux Godot 4.7.2 and 4.8. The fixture installs the binary-free addon ZIP.
+It generates a small GLB with a three-vertex mesh and a 1.75-second translation
+animation, a glTF with URI fields, sfnt tables, and classic ZIPs. When installed,
+it also inspects DejaVu Sans TTF and Nimbus Sans OTF from the distro font packages.
+The normal paperclip and FileSystem drop are exercised in a 300-pixel dock;
+the capture-only provider checks exact receipt-only initial requests, paired
+results on a text-only Agent, pagination, a selected stored text entry,
+compressed entry metadata, snapshot use after source deletion, and History.
+Adversarial fixtures exercise directory/filename conflicts, traversal, links,
+expansion limits, mismatched local headers, a corrupt entry CRC, out-of-bounds
+font tables and over-nested JSON. No renderer, decompressor, live provider or
+native import is used by inspection. Run `blender_asset_validator_test.gd` and
+`local_asset_import_editor_test.gd` separately for the reviewed import path.
+
+### Video and audio attachments (unreleased)
+
+On Linux x86_64 with a C toolchain, Python 3.12+, zlib development headers
+and `ffmpeg` with the fixture encoders (`libx264`, `libvpx`, `libtheora`,
+`libmp3lame`, `libvorbis`, `libopus`):
+
+```bash
+python3 scripts/build_media_worker.py
+python3 tests/media_worker_test.py --worker .ci/media-worker/media_worker_linux.x86_64
+GODOT_BIN=/path/to/Godot python3 tests/run_editor_test.py media_attachment_editor_test.gd
+GODOT_BIN=/path/to/Godot python3 tests/run_component_test.py attachment_manager_test.gd
+```
+
+`ffmpeg` generates the synthetic fixtures and independently reads test PNGs.
+The runtime uses the separate, locally built and checksum-verified decoder.
+The editor runner installs a binary-free addon ZIP, then provisions the worker
+outside the project in disposable XDG data. Repeat with Godot **4.7.2 and 4.8**.
+
+| Container | Exercised codecs |
+| --- | --- |
+| MP4 | H.264 with AAC (video metadata/VFR frames and AAC levels) |
+| MOV | MPEG-4 Part 2 |
+| WebM | VP8 and VP9 |
+| OGV | Theora |
+| WAV | 48 kHz stereo 16-bit PCM |
+| MP3 | 48 kHz stereo MP3 |
+| Ogg | 48 kHz stereo Vorbis and Opus |
+| FLAC | 48 kHz stereo FLAC |
+
+The three-second gameplay fixture changes from red to green at **1,475 ms**.
+Requested → actual timestamps (ms) were **250 → 200**, **1300 → 1200**,
+**2000 → 2000**, then **1474 → 1400**, **1475 → 1475** and **2999 → 2800**.
+The test checks those exact timestamps and pixels, the absence of media payload
+in the first request, and exactly six PNGs in the final continuation. It
+checks Chat, Responses (including no-tools finalization) and Anthropic request
+bodies, with images arriving only after the matching complete tool batch.
+Text-only Agent calls get metadata and level readings, with direct frame
+requests denied even if the selected model is changed during the turn.
+
+The stereo WAV fixture is silent at 125–375 ms and has per-channel peak
+**0.500000 / 0.125000** and RMS **0.353554 / 0.088384** at 750–1250 ms.
+The editor and native cases cover malformed inputs, invalid ranges, near-end
+times, incomplete short-track coverage, replaced/deleted sources, sandbox
+setup and the idle watchdog, Stop,
+dock unload, and retired evidence/handles in History and model continuation.
+The native suite also inserts an explicit Theora repeat packet and verifies
+that it does not abort sampling or replace the actual decoded timestamp.
+The component suite checks mixed PDF/frame batch projection and forged audio
+coverage; `context_budget_test.gd` covers the shared 32-image and 16 MiB wire
+limits. These are synthetic provider tests. Native picker gestures, real
+models, other codecs/platforms and distributable worker packaging remain open.
+
+To generate copies for a manual check:
+
+```bash
+python3 tests/media_worker_test.py --fixtures /tmp/opencode/orca-media-fixtures
+```
+
 ### PDF attachments (unreleased)
 
 ```bash
