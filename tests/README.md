@@ -103,6 +103,8 @@ The editor and native cases cover malformed inputs, invalid ranges, near-end
 times, incomplete short-track coverage, replaced/deleted sources, sandbox
 setup and the idle watchdog, Stop,
 dock unload, and retired evidence/handles in History and model continuation.
+The native suite also inserts an explicit Theora repeat packet and verifies
+that it does not abort sampling or replace the actual decoded timestamp.
 The component suite checks mixed PDF/frame batch projection and forged audio
 coverage; `context_budget_test.gd` covers the shared 32-image and 16 MiB wire
 limits. These are synthetic provider tests. Native picker gestures, real

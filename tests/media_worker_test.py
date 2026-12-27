@@ -91,6 +91,30 @@ def request(worker, path, op=1, stream=0, start=0, end=0, container=None):
     return json.loads(child.stdout[12:12 + report_size]), child.stdout[12 + report_size:]
 
 
+def insert_theora_repeat(source):
+    # Older FFmpeg encoders can omit duplicate packets. Insert an explicit
+    # zero-byte repeat at the start of the second video page and update its CRC.
+    offset = 0
+    for _ in range(3):
+        segment_count = source[offset + 26]
+        payload = offset + 27 + segment_count
+        offset = payload + sum(source[offset + 27:payload])
+    header = bytearray(source[offset:offset + 27])
+    assert header[:4] == b"OggS" and header[5] == 0 and header[26] < 255
+    payload = offset + 27 + header[26]
+    end = payload + sum(source[offset + 27:payload])
+    header[26] += 1
+    header[22:26] = bytes(4)
+    page = header + b"\0" + source[offset + 27:end]
+    crc = 0
+    for byte in page:
+        crc ^= byte << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ (0x04C11DB7 if crc & 0x80000000 else 0)) & 0xFFFFFFFF
+    page[22:26] = crc.to_bytes(4, "little")
+    return source[:offset] + page + source[end:]
+
+
 class MediaTest(unittest.TestCase):
     def test_gameplay_vfr_and_end(self):
         path = self.root / CLIP
@@ -117,8 +141,17 @@ class MediaTest(unittest.TestCase):
                 self.assertEqual(info["streams"][0]["codec"], codec)
                 self.assertFalse(png)
                 report, png = request(self.worker, path, op=2, start=1531)
-                self.assertEqual(report["actual_us"], 1_500_000)
+                self.assertEqual(report.get("actual_us"), 1_500_000, report)
                 self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n"))
+
+    def test_theora_empty_repeat_packet_preserves_decoded_timestamp(self):
+        source = self.root / "arena.ogv"
+        repeated = self.root / "arena-with-repeat.ogv"
+        repeated.write_bytes(insert_theora_repeat(source.read_bytes()))
+        actual, png = request(self.worker, repeated, op=2, start=1531)
+        expected, original_png = request(self.worker, source, op=2, start=1531)
+        self.assertEqual(actual.get("actual_us"), 1_500_000, actual)
+        self.assertEqual((actual, png), (expected, original_png))
 
     def test_malformed_and_wrong_stream(self):
         self.assertEqual(request(self.worker, self.root / "Broken.mp4"), ({"error": "invalid_media"}, b""))

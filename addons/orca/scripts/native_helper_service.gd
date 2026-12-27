@@ -11,6 +11,7 @@ const CATALOG := "res://addons/orca/native_helpers.json"
 const DOWNLOAD_ROOT := "https://github.com/cold-atom/Orca/releases/download/"
 const MAX_FILE := 8 * 1024 * 1024
 const MAX_PDF_FILE := 12 * 1024 * 1024
+const MAX_MEDIA_FILE := 12 * 1024 * 1024
 const PREPARATION_TIMEOUT_MS := 150000
 const MAX_DOWNLOAD_ATTEMPTS := 3
 const PLATFORMS := {"linux": ["x86_64"], "windows": ["x86_64"], "macos": ["arm64", "x86_64"]}
@@ -146,6 +147,7 @@ static func verify_file(path: String, item: Dictionary) -> bool:
 
 
 static func _asset_limit(name: String) -> int:
+	if name == MEDIA_PREFIX + "_linux.x86_64": return MAX_MEDIA_FILE
 	return MAX_PDF_FILE if name.begins_with(PDF_PREFIX + "_") else MAX_FILE
 
 

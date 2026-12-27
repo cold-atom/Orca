@@ -2279,7 +2279,9 @@ builds and runtime support.
   travel to the process, which has no children. Output JSON (3 KiB) and PNG
   (1 MiB) lengths and typed reply fields are checked before use.
 - Deployment is initially Linux x86_64, with a separate locally provisioned
-  worker verified by the existing catalog and per-user cache. FFmpeg is pinned
+  worker verified by the existing catalog and per-user cache. The media
+  executable has a 12 MiB limit to accommodate supported Linux toolchains;
+  the credential bridge retains its 8 MiB limit. FFmpeg is pinned
   and configured for a small decoder/demuxer set; there is no FFmpeg CLI
   dependency at runtime. Custom seekable memory AVIO and disabled protocols
   block external I/O inside FFmpeg. After loader startup, Linux seccomp blocks
@@ -2920,7 +2922,8 @@ Media operations:
 - `frame(id, stream_index, time_ms)` takes one integer offset on the container
   timeline, from zero up to but excluding its reported duration. It selects the
   last decoded presentation timestamp at or before the request, with no FPS
-  assumption. The result includes `requested_ms`, the actual normalized
+  assumption. Empty Theora repeat packets keep the preceding decoded picture
+  and timestamp. The result includes `requested_ms`, the actual normalized
   `actual_us`, and output dimensions. Time before the first frame, after the
   known final frame interval, or without usable timestamps can fail. Supports
   coded frames up to 2,073,600 pixels; PNG output is at most 800 px/side and

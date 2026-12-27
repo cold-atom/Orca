@@ -199,6 +199,13 @@ static int decode(AVFormatContext *format, AVCodecContext *codec, unsigned index
             av_packet_unref(packet);
             continue;
         }
+        // A zero-byte Theora packet repeats the preceding picture. libavcodec
+        // rejects an empty input packet, so keep the last decoded frame and PTS.
+        if (read_status >= 0 && codec->codec_id == AV_CODEC_ID_THEORA && !packet->size &&
+            !packet->side_data_elems && !(packet->flags & AV_PKT_FLAG_CORRUPT)) {
+            av_packet_unref(packet);
+            continue;
+        }
         int status = avcodec_send_packet(codec, read_status == AVERROR_EOF ? NULL : packet);
         av_packet_unref(packet);
         if (status < 0) break;

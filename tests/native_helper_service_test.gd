@@ -76,6 +76,14 @@ func _run() -> void:
 	var duplicate := catalog.duplicate(true)
 	duplicate["helpers"][1] = duplicate["helpers"][0].duplicate(true)
 	check(not Helper.normalize_catalog(duplicate, "1.4.0").get("success", false), "duplicate platform asset rejected")
+	var media := {"platform": "linux", "architecture": "x86_64", "asset": "media_worker_linux.x86_64",
+		"size": 8626136, "sha256": "a".repeat(64)}
+	var media_catalog := catalog.merged({"helpers": helpers + [media]}, true)
+	check(Helper.normalize_catalog(media_catalog, "1.4.0").get("success", false), "Ubuntu 26.04 media build fits the separate worker cap")
+	media["size"] = Helper.MAX_MEDIA_FILE
+	check(Helper.normalize_catalog(media_catalog, "1.4.0").get("success", false), "media worker fits at the exact catalog cap")
+	media["size"] += 1
+	check(not Helper.normalize_catalog(media_catalog, "1.4.0").get("success", false), "oversized media worker rejected")
 	var initial := Helper.DOWNLOAD_ROOT + "v1.4.0/credential_helper_linux.x86_64"
 	check(Helper.allowed_download_url(initial, initial), "official initial asset accepted")
 	check(Helper.allowed_download_url("https://release-assets.githubusercontent.com/example?token=public", initial), "official GitHub asset redirect accepted")

@@ -17,6 +17,7 @@ VERSION = "8.1.2"
 ARCHIVE = f"ffmpeg-{VERSION}.tar.xz"
 SHA256 = "464beb5e7bf0c311e68b45ae2f04e9cc2af88851abb4082231742a74d97b524c"
 ASSET = "media_worker_linux.x86_64"
+MAX_WORKER_BYTES = 12 * 1024 * 1024
 FORMATS = "mov,matroska,ogg,wav,mp3,flac"
 DECODERS = ("h264,mpeg4,vp8,vp9,theora,aac,opus,vorbis,mp3,flac,"
             "pcm_u8,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_f64le")
@@ -67,6 +68,8 @@ def compile_worker(source, output):
         "-lz", "-lm",
     ], check=True)
     subprocess.run(["strip", worker], check=True)
+    if worker.stat().st_size > MAX_WORKER_BYTES:
+        raise ValueError("Media worker exceeds its catalog bounds")
     (output / "MEDIA-WORKER-NOTICES.txt").write_text(
         f"Orca media worker uses FFmpeg {VERSION} (LGPL 2.1 or later), "
         f"https://ffmpeg.org/releases/{ARCHIVE}\n"
@@ -89,7 +92,7 @@ def provision(project, data_home, worker):
     if entries["version"] != version:
         raise ValueError("Existing catalog belongs to another plugin version")
     size = worker.stat().st_size
-    if not 64 <= size <= 8 * 1024 * 1024:
+    if not 64 <= size <= MAX_WORKER_BYTES:
         raise ValueError("Media worker exceeds its catalog bounds")
     digest = hashlib.sha256(worker.read_bytes()).hexdigest()
     dest = data_home / "Orca/native" / digest / ASSET
