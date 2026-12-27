@@ -10,8 +10,11 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
+import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -29,6 +32,8 @@ EMSCRIPTEN_NOTICES = {
     "system/lib/libcxxabi/LICENSE.TXT": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c",
     "system/lib/compiler-rt/LICENSE.TXT": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d",
 }
+RETRYABLE_HTTP_STATUS = {408, 429, 500, 502, 503, 504}
+DOWNLOAD_RETRY_DELAYS = (2, 4, 8)
 TARGETS = {
     "linux.x86_64": ("linux", "amd64"),
     "windows.x86_64": ("windows", "amd64"),
@@ -38,8 +43,18 @@ TARGETS = {
 
 
 def fetch(url: str, maximum: int) -> bytes:
-    with urllib.request.urlopen(url, timeout=30) as reply:
-        data = reply.read(maximum + 1)
+    for attempt in range(len(DOWNLOAD_RETRY_DELAYS) + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as reply:
+                data = reply.read(maximum + 1)
+            break
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRYABLE_HTTP_STATUS or attempt == len(DOWNLOAD_RETRY_DELAYS):
+                raise
+            error.close()
+            delay = DOWNLOAD_RETRY_DELAYS[attempt]
+            print(f"HTTP {error.code} fetching {url}; retrying in {delay}s", file=sys.stderr, flush=True)
+            time.sleep(delay)
     if len(data) > maximum:
         raise ValueError(f"Download exceeds its bound: {url}")
     return data

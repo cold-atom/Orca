@@ -157,9 +157,10 @@ companion project authoring contract tests.
 
 Use **4.7.2** for development, the host project and packaging. One addon also
 targets **4.8**. The Linux CI matrix imports, initializes and tests both in
-independent checkouts. Keep the host in 4.7 format. The expanded Blender viewer
-uses `show()` on a headless display with no valid screen rectangle; graphical
-editors retain their centered window.
+independent checkouts. Each Godot job has 30 minutes, including fixture builds;
+individual editor processes retain their own deadlines. Keep the host in 4.7
+format. The expanded Blender viewer uses `show()` on a headless display with no
+valid screen rectangle; graphical editors retain their centered window.
 
 `propose_file_operation(operation, path, destination?)` is a singleton Work
 tool. `create_folder` builds missing parents. `move` and same-parent `rename`
@@ -2233,8 +2234,10 @@ excludes V8 and XFA and is pinned by SHA-256. PDFium's BSD-3-Clause and bundled
 permissive notices (including Apache, JPEG and FreeType terms) and the
 [wazero](https://github.com/tetratelabs/wazero) Apache-2.0 runtime allow separate
 redistribution with attribution. The build preserves all upstream notices plus
-the Go, Emscripten and runtime notices. Poppler is GPL and requires coordinating
-CLI/library delivery (including non-Linux releases); MuPDF is AGPL or commercial.
+the Go, Emscripten and runtime notices. Dependency downloads retry transient
+HTTP errors up to three times and still require pinned hashes and bounded sizes.
+Poppler is GPL and requires coordinating CLI/library delivery (including
+non-Linux releases); MuPDF is AGPL or commercial.
 PDF.js is Apache-2.0 but would add a JS runtime and a canvas implementation to
 cover rendering outside a browser. Native PDFium could start faster, but needs
 OS-specific sandbox and dynamic-library rules; WebAssembly gives the same closed
@@ -3943,7 +3946,7 @@ Decision: use a compact unified diff in the narrow dock and an expanded side-by-
   to the staged file, match complete user paths, and settle the helper's terminal
   reply after Stop. Older Cloud contracts retain sanitized history receipts.
 - Completed the locale catalogs and kept the root `AGENTS.md` within the existing
-  instruction limit. The Godot CI job has a 20-minute cap; editor cases retain
+  instruction limit. The Godot CI cap was set to 20 minutes; editor cases kept
   their own deadlines. Artifact hygiene checks include staging directories.
 - Reproduced the Linux Godot CI matrix with all 36 editor checks per version on
   4.7.2 and 4.8, alongside unit/component, transport and initialization checks.
