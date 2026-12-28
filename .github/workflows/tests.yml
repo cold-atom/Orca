@@ -210,7 +210,7 @@ jobs:
           python3 tests/run_component_test.py provider_model_service_integration_test.gd
           wait "$server_pid"
           trap - EXIT
-          ORCA_TEST_REQUESTS=2 python3 tests/http_test_server.py &
+          ORCA_TEST_REQUESTS=4 python3 tests/http_test_server.py &
           server_pid=$!
           trap 'kill "$server_pid" 2>/dev/null || true' EXIT
           python3 tests/run_component_test.py agent_compatibility_probe_integration_test.gd

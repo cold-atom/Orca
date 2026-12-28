@@ -21,6 +21,7 @@ const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_servic
 const GameProcessService = preload("res://addons/orca/scripts/game_process_service.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const ModelCatalogService = preload("res://addons/orca/scripts/model_catalog_service.gd")
+const ProviderModelService = preload("res://addons/orca/scripts/provider_model_service.gd")
 const SettingsView = preload("res://addons/orca/scripts/settings_view.gd")
 const SessionStore = preload("res://addons/orca/scripts/session_store.gd")
 const HistoryView = preload("res://addons/orca/scripts/history_view.gd")
@@ -2688,9 +2689,14 @@ func _sync_model_ui() -> void:
 
 
 func _refresh_model_metadata() -> void:
-	if Config.get_provider() == "orca_cloud":
-		return
-	model_catalog_service.refresh(Config.get_model(), Config.get_api_url())
+	match Config.get_provider():
+		"orca_cloud":
+			return
+		"martllm":
+			ProviderModelService.restore_cached_endpoint_context(Config.get_active_provider_config())
+			_on_model_metadata_updated()
+		_:
+			model_catalog_service.refresh(Config.get_model(), Config.get_api_url())
 
 
 func _on_account_state_changed() -> void:

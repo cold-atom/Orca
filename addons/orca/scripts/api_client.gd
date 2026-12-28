@@ -533,7 +533,7 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 			body.erase("stream_options")
 			await _perform_request(request_id, endpoint, base_headers, body, false, MAX_CONNECT_RETRIES)
 			return
-		var error_message := "%s returned HTTP %d." % [_configured_provider.capitalize(), response_code] if _configured_provider in ["mistral", "zhipu"] else _format_http_error(response_code, error_body)
+		var error_message := "%s returned HTTP %d." % [_configured_provider.capitalize(), response_code] if _configured_provider in ["mistral", "zhipu", "martllm"] else _format_http_error(response_code, error_body)
 		_fail_request(request_id, error_message, "http", response_code in [408, 425, 429, 500, 502, 503, 504])
 		return
 
@@ -677,7 +677,7 @@ func _dispatch_sse_event() -> void:
 			_stream_usage = normalized_usage
 	if data.has("error"):
 		var api_error = data["error"]
-		if _private_attachment_request or _mistral_decoder != null or _configured_provider == "zhipu":
+		if _private_attachment_request or _mistral_decoder != null or _configured_provider in ["zhipu", "martllm"]:
 			_stream_error = "The provider returned a streaming error."
 		elif typeof(api_error) == TYPE_DICTIONARY:
 			_stream_error = str(api_error.get("message", "The API returned a streaming error."))

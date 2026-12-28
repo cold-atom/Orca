@@ -422,10 +422,10 @@ This is a dedicated BYOK integration; Orca Cloud accounts, catalogs and managed-
 
 ### MartLLM (unreleased)
 
-1. Select **MartLLM** in **Settings → Provider** and enter a [MartLLM API key](https://martllm.com/signup?ref=agent:orca&next=/dashboard/keys). Requests use `https://api.martllm.com/v1`; API access and billing belong to your MartLLM account, which is prepaid.
-2. The initial model is `deepseek/deepseek-v4-pro`. **Refresh** reads the public model list without your key and keeps text models that list tool support, up to Orca's limit of 200. Enter any other exact **Model ID** manually. A wrong key shows up on the first message, not when models load.
+1. Select **MartLLM** in **Settings → Provider** and enter a [MartLLM API key](https://martllm.com/signup). Requests use `https://api.martllm.com/v1`; MartLLM routes them to third-party providers. API access and billing belong to your prepaid MartLLM account.
+2. The initial model is `deepseek/deepseek-v4-pro`. **Refresh** reads the public model list without sending your key and keeps text models that list tool support, up to Orca's limit of 200. Orca uses discovered limits to budget context. Enter another exact **Model ID** manually. A wrong key shows up when you chat or test Agent tools.
 3. Rates stay unavailable: the listed price is the cheapest offer at that moment, not the charge for a given call. Each reply's charge is on the MartLLM dashboard. Reasoning effort keeps **Provider default**.
-4. Plan and Work tools need no compatibility test, as with OpenRouter. A Model ID you type yourself must support tool calls.
+4. MartLLM starts in **Chat**. Click **Test & Enable Agent tools** to verify a streamed tool call and its follow-up for the selected profile before using Plan or Work. The test sends only synthetic data and may incur normal API charges. Orca asks MartLLM to use the selected model without substituting a different one.
 
 ### Qwen
 

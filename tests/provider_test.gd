@@ -7,6 +7,8 @@ const ProviderRegistry = preload("res://addons/orca/scripts/provider_registry.gd
 const Config = preload("res://addons/orca/scripts/config.gd")
 const ContextBudget = preload("res://addons/orca/scripts/context_budget.gd")
 const AnalyticsSummary = preload("res://addons/orca/scripts/analytics_summary.gd")
+const ApiClient = preload("res://addons/orca/scripts/api_client.gd")
+const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 
 var _failures := PackedStringArray()
 
@@ -21,6 +23,7 @@ func _init() -> void:
 	_test_openrouter_provider()
 	_test_trustedrouter_provider()
 	_test_martllm_provider()
+	_test_martllm_continuation()
 	_test_metadata_mapping()
 	if _failures.is_empty():
 		print("provider_test: PASS")
@@ -282,14 +285,15 @@ func _test_martllm_provider() -> void:
 	var provider = ProviderRegistry.get_provider("martllm")
 	var config := {"base_url": provider.definition()["base_url"]}
 	_expect(provider.definition().get("id") == "martllm" and provider.definition().get("manual_model") == true, "MartLLM should resolve to its adapter with manual model entry")
+	_expect(provider.definition().get("key_url") == "https://martllm.com/signup", "MartLLM signup should use the plain URL")
 	_expect(provider.chat_url(config) == "https://api.martllm.com/v1/chat/completions", "MartLLM should use its Chat Completions endpoint")
 	var headers: PackedStringArray = provider.request_headers("secret")
 	_expect("Authorization: Bearer secret" in headers and "X-Title: Orca" in headers, "MartLLM chat should use bearer authentication and name the app")
 	_expect(provider.model_headers("secret") == PackedStringArray(["Accept: application/json", "X-Title: Orca"]), "MartLLM's public model list should not receive the key")
 	for effort in ["high", "off", "default"]:
-		var body := {}
+		var body := {"model": "vendor/agent"}
 		provider.apply_chat_options(body, effort)
-		_expect(body.is_empty(), "MartLLM should keep Provider default for effort %s" % effort)
+		_expect(body == {"model": "vendor/agent", "models": ["vendor/agent"]}, "MartLLM should pin the selected model and omit effort options")
 	var sanitized: Array = provider.sanitize_messages([{"role": "assistant", "content": "keep", "reasoning_content": "drop", "reasoning": "drop", "reasoning_details": [{"id": "drop"}]}])
 	_expect(sanitized == [{"role": "assistant", "content": "keep"}], "MartLLM should not receive private reasoning again")
 
@@ -299,8 +303,10 @@ func _test_martllm_provider() -> void:
 	source.append(_trustedrouter_model("vendor/no-tools", ["max_tokens"], ["text"]))
 	source.append_array([{"id": "vendor/untyped"}, "not a model"])
 	source.append(_trustedrouter_model("vendor/agent", ["tools"], ["text"], {
-		"display_name": "Agent", "context_length": 1000000, "pricing": {"prompt": "0.000002", "completion": "0.00001"}
+		"display_name": "Agent", "context_length": 1000000, "pricing": {"prompt": "0.000002", "completion": "0.00001"},
+		"effort": {"supported_levels": ["low", "high"]}
 	}))
+	source.append(_trustedrouter_model("vendor/agent", ["tools"], ["text"], {"context_length": 1}))
 	var models: Array[Dictionary] = provider.normalize_models({"data": source})
 	_expect(models.map(func(model): return model["id"]) == ["vendor/agent"], "MartLLM discovery should keep text models with tools, wherever they are in the list")
 	if models.size() == 1:
@@ -309,6 +315,32 @@ func _test_martllm_provider() -> void:
 		_expect(models[0].get("input_per_million") == -1.0 and models[0].get("output_per_million") == -1.0, "MartLLM's cheapest-offer prices should not look like the charge")
 		_expect(models[0].get("efforts").is_empty() and models[0].get("default_effort") == "", "MartLLM should keep Provider default")
 	_expect(provider.normalize_models({"data": {}}).is_empty(), "MartLLM should reject a malformed list")
+	for invalid in [{}, "1000000", 1.5, INF, 64000001]:
+		var malformed: Array[Dictionary] = provider.normalize_models({"data": [
+			_trustedrouter_model("vendor/bad-limit", ["tools"], ["text"], {"context_length": invalid, "context_window": {}})
+		]})
+		_expect(malformed.size() == 1 and malformed[0].get("context_window") == 0, "invalid discovery limits must be treated as unknown")
+
+
+func _test_martllm_continuation() -> void:
+	var config := {"provider": "martllm", "base_url": "https://api.martllm.com/v1",
+		"model": "deepseek/deepseek-v4-pro", "api_key": "fixture-key", ChatContinuation.TURN_FIELD: "fixture-turn"}
+	var call := {"id": "fixture", "type": "function", "function": {"name": "orca_agent_probe", "arguments": "{}"},
+		"extra_content": {"fixture": "signature"}}
+	var assistant := {"role": "assistant", "content": "", "tool_calls": [call],
+		"reasoning_content": "private text", "reasoning": "duplicate text", "reasoning_details": [{"type": "reasoning.text", "text": "private detail"}]}
+	ChatContinuation.bind_message(assistant, config)
+	var messages := [{"role": "user", "content": "Call the synthetic tool."}, assistant,
+		{"role": "tool", "tool_call_id": "fixture", "content": "Synthetic result"}]
+	var wire: Array = ApiClient.build_request_body(messages, [], config, true, 0)["body"]["messages"]
+	_expect(wire[1].get("reasoning_content") == "private text" and wire[1].get("reasoning_details") == assistant["reasoning_details"]
+		and wire[1].get("tool_calls") == [call] and wire[2] == messages[2], "active MartLLM continuation must retain private fields and the matching tool result")
+	_expect(not wire[1].has("reasoning") and not wire[1].has(ChatContinuation.BINDING_FIELD)
+		and assistant.has(ChatContinuation.BINDING_FIELD), "wire projection must remove duplicate and internal fields without mutating history")
+	for change in [{ChatContinuation.TURN_FIELD: "different"}, {"api_key": "different"}, {"model": "different"}]:
+		wire = ApiClient.build_request_body(messages, [], config.merged(change, true), true, 0)["body"]["messages"]
+		_expect(not wire[1].has("reasoning_content") and not wire[1].has("reasoning_details")
+			and not wire[1]["tool_calls"][0].has("extra_content"), "a changed profile or turn must not replay private state")
 
 
 func _test_metadata_mapping() -> void:

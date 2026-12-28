@@ -1035,14 +1035,26 @@ acceptance were not exercised.
 `https://api.martllm.com/v1`, like the TrustedRouter adapter. It differs in these ways:
 
 - Discovery reads the public `/models` list without the API key and keeps models that
-  output text and list `tools`, before the shared 200-model limit. MartLLM names models
-  in `display_name`, which is mapped to `name`. A manual Model ID reaches the rest.
+  output text and list `tools`. It examines at most 4,000 entries and returns up to
+  200 unique models. A manual Model ID reaches the rest. Validated context limits
+  are scoped to the discovery endpoint for request budgeting; the existing provider
+  cache restores them on startup and when saving Settings.
 - Rates stay unavailable: the listed `pricing` is the cheapest offer at that moment, so
   an estimate from it could understate a call. There is no models.dev namespace for it.
 - Effort choices are not offered, so every model keeps Provider default.
-- Reasoning fields are stripped from outgoing history by `ProviderBase`.
+- Plan and Work tools require an explicitly enabled, exact-profile compatibility pass.
+  Requests use the [single-model list](https://martllm.com/docs/models-and-routing#when-another-model-answers)
+  so fallback to another model cannot pass the probe. For a matching active tool turn,
+  the shared Chat Completions projection preserves the returned `reasoning_content`,
+  `reasoning_details` and tool metadata. Private continuation is stripped at turn end
+  and excluded from persisted history. HTTP and streaming errors omit provider error
+  text that could echo those fields.
 
-`provider_test.gd` covers these with synthetic data. No live request was made.
+Provider, controller and Settings component tests cover discovery, budget, and the
+agent gate. The normal-editor Settings case checks restoration from the saved
+provider cache. The localhost compatibility probe checks both streamed requests
+and requires the private fields and tool result in the continuation. Authenticated
+live model acceptance is separate.
 
 ## Dedicated Mistral BYOK provider (1.12.0)
 

@@ -2341,7 +2341,29 @@ func _test_discovered_context_budgets() -> void:
 	var selected := "qwen3-coder-plus"
 	var discovered: Array[Dictionary] = [{"id": selected, "context_window": 16384}]
 	service._merge_public_metadata("qwen", discovered, qwen_url)
+	var martllm_url := "https://api.martllm.com/v1"
+	# This ID also has an unrelated fallback rate in ModelMetadata.
+	var martllm_model := "openai/gpt-4o"
+	var martllm_models: Array[Dictionary] = [{"id": martllm_model, "context_window": 8192, "input_per_million": -1.0, "output_per_million": -1.0}]
+	service._merge_public_metadata("martllm", martllm_models, martllm_url)
+	var martllm_metadata := ModelMetadata.resolve(martllm_model, martllm_url)
+	_expect(not martllm_metadata.has("input_per_million") and not ModelMetadata.resolve(martllm_model, "https://other.example/v1").has("context_window"),
+		"MartLLM discovery must keep unrelated catalog rates out and scope the context to its endpoint")
 	service.free()
+	var profile := {"provider": "martllm", "model": martllm_model, "base_url": martllm_url, "api_key": "synthetic"}
+	var martllm_fixture := await _new_controller(profile)
+	var martllm = martllm_fixture["controller"]
+	_expect(not martllm._profile_allows_tools(profile), "MartLLM starts in Chat mode regardless of discovered tool support")
+	var binding: Dictionary = AgentCompatibilityProbe.create_binding(profile).get("binding", {})
+	profile["agent_compatibility"] = binding.merged({"enabled": false})
+	_expect(not martllm._profile_allows_tools(profile), "a disabled MartLLM pass must not grant tools")
+	profile["agent_compatibility"]["enabled"] = true
+	_expect(martllm._profile_allows_tools(profile) and not martllm._profile_allows_tools(profile.merged({"model": "another"}, true)),
+		"MartLLM tool access requires an enabled pass for the exact selected model")
+	martllm.send_user_message(oversized)
+	_expect(martllm_fixture["api"].requests.is_empty() and martllm._last_request_budget.get("context_limit") == 8192,
+		"the normal MartLLM request path must enforce the discovered context limit")
+	await _free_controller(martllm)
 	var fixture := await _new_controller({"provider": "qwen", "model": selected, "base_url": qwen_url, "api_key": "synthetic"})
 	var controller = fixture["controller"]
 	controller.message_history = [{"role": "system", "content": "System"}, {"role": "user", "content": "Inspect the project."}]
