@@ -20,6 +20,7 @@ func _init() -> void:
 	_test_xai_provider()
 	_test_openrouter_provider()
 	_test_trustedrouter_provider()
+	_test_martllm_provider()
 	_test_metadata_mapping()
 	if _failures.is_empty():
 		print("provider_test: PASS")
@@ -134,7 +135,7 @@ func _test_local_message_layout() -> void:
 		_expect(continued == original, provider_id + " normalization must deep-copy rather than change controller history")
 		var malformed := [{"role": "system", "content": {"unexpected": "object"}}, {"role": "user", "content": "hi"}]
 		_expect(provider.sanitize_messages(malformed) == malformed, provider_id + " should not silently stringify malformed system content")
-	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "trustedrouter", "custom"]:
+	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "trustedrouter", "martllm", "custom"]:
 		var hosted: Array = ProviderRegistry.get_provider(provider_id).sanitize_messages(initial)
 		_expect(hosted == initial, provider_id + " should retain its own message-layout contract")
 
@@ -272,6 +273,42 @@ func _test_trustedrouter_provider() -> void:
 
 func _trustedrouter_model(id: String, parameters: Array, output: Array, extra := {}) -> Dictionary:
 	return {"id": id, "supported_parameters": parameters, "architecture": {"input_modalities": ["text", "image"], "output_modalities": output}}.merged(extra)
+
+
+func _test_martllm_provider() -> void:
+	_expect(ProviderRegistry.PROVIDER_IDS.count("martllm") == 1, "MartLLM should be registered exactly once")
+	_expect(ProviderRegistry.infer_provider("https://api.martllm.com/v1/") == "martllm", "MartLLM's canonical URL should be inferred")
+	_expect(AnalyticsSummary.provider_category("martllm") == "byok", "MartLLM should count as a BYOK provider")
+	var provider = ProviderRegistry.get_provider("martllm")
+	var config := {"base_url": provider.definition()["base_url"]}
+	_expect(provider.definition().get("id") == "martllm" and provider.definition().get("manual_model") == true, "MartLLM should resolve to its adapter with manual model entry")
+	_expect(provider.chat_url(config) == "https://api.martllm.com/v1/chat/completions", "MartLLM should use its Chat Completions endpoint")
+	var headers: PackedStringArray = provider.request_headers("secret")
+	_expect("Authorization: Bearer secret" in headers and "X-Title: Orca" in headers, "MartLLM chat should use bearer authentication and name the app")
+	_expect(provider.model_headers("secret") == PackedStringArray(["Accept: application/json", "X-Title: Orca"]), "MartLLM's public model list should not receive the key")
+	for effort in ["high", "off", "default"]:
+		var body := {}
+		provider.apply_chat_options(body, effort)
+		_expect(body.is_empty(), "MartLLM should keep Provider default for effort %s" % effort)
+	var sanitized: Array = provider.sanitize_messages([{"role": "assistant", "content": "keep", "reasoning_content": "drop", "reasoning": "drop", "reasoning_details": [{"id": "drop"}]}])
+	_expect(sanitized == [{"role": "assistant", "content": "keep"}], "MartLLM should not receive private reasoning again")
+
+	var source := []
+	for index in range(1000):
+		source.append(_trustedrouter_model("vendor/video-%d" % index, [], ["video"]))
+	source.append(_trustedrouter_model("vendor/no-tools", ["max_tokens"], ["text"]))
+	source.append_array([{"id": "vendor/untyped"}, "not a model"])
+	source.append(_trustedrouter_model("vendor/agent", ["tools"], ["text"], {
+		"display_name": "Agent", "context_length": 1000000, "pricing": {"prompt": "0.000002", "completion": "0.00001"}
+	}))
+	var models: Array[Dictionary] = provider.normalize_models({"data": source})
+	_expect(models.map(func(model): return model["id"]) == ["vendor/agent"], "MartLLM discovery should keep text models with tools, wherever they are in the list")
+	if models.size() == 1:
+		_expect(models[0].get("name") == "Agent", "MartLLM discovery should show display_name")
+		_expect(models[0].get("context_window") == 1000000 and models[0].get("image_input") == true, "MartLLM discovery should map context and image input")
+		_expect(models[0].get("input_per_million") == -1.0 and models[0].get("output_per_million") == -1.0, "MartLLM's cheapest-offer prices should not look like the charge")
+		_expect(models[0].get("efforts").is_empty() and models[0].get("default_effort") == "", "MartLLM should keep Provider default")
+	_expect(provider.normalize_models({"data": {}}).is_empty(), "MartLLM should reject a malformed list")
 
 
 func _test_metadata_mapping() -> void:

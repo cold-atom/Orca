@@ -389,7 +389,7 @@ continuation is active-turn-only. Accepted failures/Stop never replay tool work;
 remaining/reserved allowance is visible in Account/Console. Backend sessions
 currently have an absolute lifetime, so expiry/revocation can require reauthentication.
 
-Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Zhipu AI (BigModel), Qwen, OpenRouter, TrustedRouter, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Zhipu AI (BigModel), Qwen, OpenRouter, TrustedRouter, MartLLM, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
 
 ### Zhipu AI (BigModel, unreleased)
 
@@ -418,6 +418,13 @@ This is a dedicated BYOK integration; Orca Cloud accounts, catalogs and managed-
 1. Select **TrustedRouter** in **Settings → Provider** and enter a [TrustedRouter API key](https://trustedrouter.com/console/api-keys?utm_source=orca). Requests use `https://api.trustedrouter.com/v1`; API access and billing belong to your TrustedRouter account.
 2. The initial model is `trustedrouter/auto`. **Refresh** reads the public model list without your key and keeps text models that list tool support, up to Orca's limit of 200. Enter any other exact **Model ID** manually. A wrong key shows up on the first message, not when models load.
 3. Reasoning effort appears only for models whose levels TrustedRouter has verified; **Off** sends `none`. Other models keep **Provider default**.
+4. Plan and Work tools need no compatibility test, as with OpenRouter. A Model ID you type yourself must support tool calls.
+
+### MartLLM (unreleased)
+
+1. Select **MartLLM** in **Settings → Provider** and enter a [MartLLM API key](https://martllm.com/signup?ref=agent:orca&next=/dashboard/keys). Requests use `https://api.martllm.com/v1`; API access and billing belong to your MartLLM account, which is prepaid.
+2. The initial model is `deepseek/deepseek-v4-pro`. **Refresh** reads the public model list without your key and keeps text models that list tool support, up to Orca's limit of 200. Enter any other exact **Model ID** manually. A wrong key shows up on the first message, not when models load.
+3. Rates stay unavailable: the listed price is the cheapest offer at that moment, not the charge for a given call. Each reply's charge is on the MartLLM dashboard. Reasoning effort keeps **Provider default**.
 4. Plan and Work tools need no compatibility test, as with OpenRouter. A Model ID you type yourself must support tool calls.
 
 ### Qwen
