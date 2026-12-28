@@ -901,6 +901,9 @@ Three new component cases and two normal-editor cases are registered in CI. Loca
 checks passed for actual runtime-error → reviewed fix → startup pass, saved-source
 and texture staleness, no-run/Plan/cap denial, skill confinement, native node packs,
 Apply/Reject/Revert, real Godot image loading and five-language narrow layouts.
+The saved texture fixture waits for Apply's filesystem scan before exercising
+Revert and compares the exact pre-assignment scene bytes. The linked-instance
+fixture separately exercises a blocked Revert while a scan is active.
 The new editor cases passed headlessly and on Linux X11/OpenGL; legacy script
 Auto apply, native transform/Undo/save and inspection cases passed. The native
 transform fixture explicitly opts out of startup testing to isolate save-provenance
