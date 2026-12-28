@@ -2370,6 +2370,9 @@ msgstr "Gemini API 키"
 msgid "OpenRouter API Key"
 msgstr "OpenRouter API 키"
 
+msgid "TrustedRouter API Key"
+msgstr "TrustedRouter API 키"
+
 msgid "DeepSeek API Key"
 msgstr "DeepSeek API 키"
 

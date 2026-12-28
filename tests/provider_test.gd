@@ -6,6 +6,7 @@ const ProviderModelService = preload("res://addons/orca/scripts/provider_model_s
 const ProviderRegistry = preload("res://addons/orca/scripts/provider_registry.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const ContextBudget = preload("res://addons/orca/scripts/context_budget.gd")
+const AnalyticsSummary = preload("res://addons/orca/scripts/analytics_summary.gd")
 
 var _failures := PackedStringArray()
 
@@ -18,6 +19,7 @@ func _init() -> void:
 	_test_gemini_provider()
 	_test_xai_provider()
 	_test_openrouter_provider()
+	_test_trustedrouter_provider()
 	_test_metadata_mapping()
 	if _failures.is_empty():
 		print("provider_test: PASS")
@@ -132,7 +134,7 @@ func _test_local_message_layout() -> void:
 		_expect(continued == original, provider_id + " normalization must deep-copy rather than change controller history")
 		var malformed := [{"role": "system", "content": {"unexpected": "object"}}, {"role": "user", "content": "hi"}]
 		_expect(provider.sanitize_messages(malformed) == malformed, provider_id + " should not silently stringify malformed system content")
-	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "custom"]:
+	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "trustedrouter", "custom"]:
 		var hosted: Array = ProviderRegistry.get_provider(provider_id).sanitize_messages(initial)
 		_expect(hosted == initial, provider_id + " should retain its own message-layout contract")
 
@@ -226,11 +228,59 @@ func _test_openrouter_provider() -> void:
 	_expect(source_messages[0].get("reasoning_details", [])[0].get("id") == "keep-details", "OpenRouter sanitation should deep-copy controller history")
 
 
+func _test_trustedrouter_provider() -> void:
+	_expect(ProviderRegistry.PROVIDER_IDS.count("trustedrouter") == 1, "TrustedRouter should be registered exactly once")
+	_expect(ProviderRegistry.infer_provider("https://api.trustedrouter.com/v1/") == "trustedrouter", "TrustedRouter's canonical URL should be inferred")
+	_expect(AnalyticsSummary.provider_category("trustedrouter") == "byok", "TrustedRouter should count as a BYOK provider")
+	var provider = ProviderRegistry.get_provider("trustedrouter")
+	var config := {"base_url": provider.definition()["base_url"]}
+	_expect(provider.definition().get("id") == "trustedrouter" and provider.definition().get("manual_model") == true, "TrustedRouter should resolve to its adapter with manual model entry")
+	_expect(provider.chat_url(config) == "https://api.trustedrouter.com/v1/chat/completions", "TrustedRouter should use its Chat Completions endpoint")
+	var headers: PackedStringArray = provider.request_headers("secret")
+	_expect("Authorization: Bearer secret" in headers and "X-Title: Orca" in headers, "TrustedRouter chat should use bearer authentication and name the app")
+	_expect(provider.model_headers("secret") == PackedStringArray(["Accept: application/json", "X-Title: Orca"]), "TrustedRouter's public model list should not receive the key")
+	for pair in [["high", {"reasoning_effort": "high"}], ["off", {"reasoning_effort": "none"}], ["default", {}]]:
+		var body := {}
+		provider.apply_chat_options(body, pair[0])
+		_expect(body == pair[1], "TrustedRouter effort %s should map to %s" % [pair[0], pair[1]])
+	var sanitized: Array = provider.sanitize_messages([{"role": "assistant", "content": "keep", "reasoning_content": "drop", "reasoning": "drop", "reasoning_details": [{"id": "drop"}]}])
+	_expect(sanitized == [{"role": "assistant", "content": "keep"}], "TrustedRouter should not receive private reasoning again")
+
+	var source := []
+	for index in range(1000):
+		source.append(_trustedrouter_model("vendor/image-%d" % index, [], ["image"]))
+	source.append(_trustedrouter_model("vendor/no-tools", ["max_tokens"], ["text"]))
+	source.append_array([{"id": "vendor/untyped"}, "not a model"])
+	source.append(_trustedrouter_model("vendor/agent", ["tools"], ["text"], {
+		"name": "Agent", "context_length": 128000, "pricing": {"prompt": "0.000002", "completion": "0.00001"},
+		"reasoning": {"default_effort": "high"}, "trustedrouter": {"capabilities": {"reasoning_effort": ["none", "low", "high"]}}
+	}))
+	source.append(_trustedrouter_model("vendor/router", ["tools"], ["text"], {
+		"name": "Router", "pricing": {"prompt": "0.000001", "completion": "0.000002", "prompt_max": "0.00001", "completion_max": "0.00002"},
+		"reasoning": {"default_effort": null}, "trustedrouter": {"capabilities": {"reasoning_effort": null}}
+	}))
+	var models: Array[Dictionary] = provider.normalize_models({"data": source})
+	_expect(models.map(func(model): return model["id"]) == ["vendor/agent", "vendor/router"], "TrustedRouter discovery should keep text models with tools, wherever they are in the list")
+	if models.size() == 2:
+		_expect(models[0].get("context_window") == 128000 and models[0].get("image_input") == true, "TrustedRouter discovery should map context and image input")
+		_expect(is_equal_approx(models[0].get("input_per_million"), 2.0) and is_equal_approx(models[0].get("output_per_million"), 10.0), "TrustedRouter pricing should convert to dollars per million tokens")
+		_expect(models[0].get("efforts") == PackedStringArray(["off", "low", "high"]) and models[0].get("default_effort") == "high", "TrustedRouter should offer its verified effort levels")
+		_expect(models[1].get("input_per_million") == -1.0 and models[1].get("output_per_million") == -1.0, "a TrustedRouter routing alias should not show the low end of its price range")
+		_expect(models[1].get("efforts").is_empty() and models[1].get("default_effort") == "", "unverified TrustedRouter efforts should keep Provider default")
+	_expect(provider.normalize_models({"data": {}}).is_empty(), "TrustedRouter should reject a malformed list")
+
+
+func _trustedrouter_model(id: String, parameters: Array, output: Array, extra := {}) -> Dictionary:
+	return {"id": id, "supported_parameters": parameters, "architecture": {"input_modalities": ["text", "image"], "output_modalities": output}}.merged(extra)
+
+
 func _test_metadata_mapping() -> void:
+	_expect(ModelMetadata.infer_provider("https://api.trustedrouter.com/v1") == "trustedrouter", "TrustedRouter should map to its models.dev namespace")
 	_expect(ModelMetadata.infer_provider("https://generativelanguage.googleapis.com/v1beta/openai") == "google", "Gemini should map to the models.dev google namespace")
 	_expect(ModelMetadata.infer_provider("https://api.x.ai/v1") == "xai", "xAI should map to the models.dev xai namespace")
 	var catalog_service = ModelCatalogService.new()
 	_expect(catalog_service._provider_url("xai") == "https://api.x.ai", "xAI should have a canonical metadata URL")
+	_expect(catalog_service._provider_url("trustedrouter") == "https://api.trustedrouter.com", "TrustedRouter should have a canonical metadata URL")
 	catalog_service.free()
 	var model_service = ProviderModelService.new()
 	var models: Array[Dictionary] = [{"id": "gemini-orca-test", "context_window": 123456, "input_per_million": -1.0, "output_per_million": -1.0}]

@@ -133,6 +133,8 @@ static func infer_provider(api_url: String, model: String = "") -> String:
 	var host := authority.get_slice("/", 0).get_slice(":", 0)
 	if host == "openrouter.ai" or host.ends_with(".openrouter.ai"):
 		return "openrouter"
+	if host == "api.trustedrouter.com":
+		return "trustedrouter"
 	if host == "api.openai.com":
 		return "openai"
 	if host.ends_with(".openai.azure.com") or host.ends_with(".services.ai.azure.com"):
