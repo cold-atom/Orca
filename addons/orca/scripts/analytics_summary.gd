@@ -91,7 +91,7 @@ static func provider_category(provider: String) -> String:
 	if provider == "orca_cloud": return "cloud"
 	if provider in ["ollama", "lmstudio", "local_openai"]: return "local"
 	if provider == "custom": return "custom"
-	if provider in ["openai", "gemini", "xai", "deepseek", "qwen", "anthropic", "openrouter", "azure"]: return "byok"
+	if provider in ["openai", "gemini", "xai", "deepseek", "qwen", "anthropic", "openrouter", "trustedrouter", "azure"]: return "byok"
 	return "unknown"
 
 

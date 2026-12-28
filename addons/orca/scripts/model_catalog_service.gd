@@ -116,6 +116,8 @@ func _provider_url(provider: String) -> String:
 			return "https://api.anthropic.com/v1"
 		"openrouter":
 			return "https://openrouter.ai"
+		"trustedrouter":
+			return "https://api.trustedrouter.com"
 		"groq":
 			return "https://api.groq.com"
 		"togetherai":

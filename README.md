@@ -94,6 +94,7 @@ For provider setup and detailed workflows, see the [add-on guide](addons/orca/RE
 - Qwen / Alibaba Cloud Model Studio
 - Anthropic / Claude native Messages API
 - OpenRouter
+- TrustedRouter
 - Microsoft Foundry / Azure
 - Ollama
 - LM Studio

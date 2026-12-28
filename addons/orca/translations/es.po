@@ -2451,6 +2451,9 @@ msgstr "Clave de API de Gemini"
 msgid "OpenRouter API Key"
 msgstr "Clave de API de OpenRouter"
 
+msgid "TrustedRouter API Key"
+msgstr "Clave de API de TrustedRouter"
+
 msgid "DeepSeek API Key"
 msgstr "Clave de API de DeepSeek"
 
