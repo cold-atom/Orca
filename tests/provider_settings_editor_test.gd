@@ -6,6 +6,8 @@ const EndpointPolicy = preload("res://addons/orca/scripts/endpoint_policy.gd")
 const Probe = preload("res://addons/orca/scripts/agent_compatibility_probe.gd")
 const SettingsView = preload("res://addons/orca/scripts/settings_view.gd")
 const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
+const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
+const ProviderModelService = preload("res://addons/orca/scripts/provider_model_service.gd")
 
 class FakeProbe extends Node:
 	signal probe_step_changed(step: int)
@@ -105,12 +107,29 @@ func _run() -> void:
 	settings.set_setting(Config.SETTING_PROVIDER_MODEL_CACHE, {cache_key: {"fetched_at": "invalid", "models": oversized_models, "oversized_extra": "x".repeat(10000)}})
 	var bounded_cache := Config.get_cached_provider_models("ollama", "http://127.0.0.1:11434/api/tags", "empty")
 	_expect(bounded_cache.keys().size() == 2 and bounded_cache.get("fetched_at") == 0.0 and bounded_cache.get("models", []).size() == Config.MAX_CACHED_PROVIDER_MODELS, "provider cache envelopes should retain only bounded models and a type-checked timestamp")
+	_test_martllm_cached_context()
 	await _test_one_click_enablement()
 	await _test_timeout_settings(settings)
 
 	for key in keys:
 		settings.set_setting(key, original[key])
 	_finish()
+
+
+func _test_martllm_cached_context() -> void:
+	var base_url := "https://api.martllm.com/v1"
+	var model := "fixture/restored-context"
+	var key := "fixture-martllm-key"
+	var profile := {"provider": "martllm", "model": model, "base_url": base_url, "api_key": key}
+	Config.set_cached_provider_models("martllm", base_url + "/models", [
+		{"id": model, "context_window": 16384}, {"id": "fixture/malformed", "context_window": 1.5}
+	], key.sha256_text().left(16))
+	ProviderModelService.restore_cached_endpoint_context(profile.merged({"api_key": "different-key"}, true))
+	_expect(not ModelMetadata.resolve(model, base_url).has("context_window"), "cache restoration must use the matching discovery fingerprint")
+	ProviderModelService.restore_cached_endpoint_context(profile)
+	_expect(ModelMetadata.resolve(model, base_url).get("context_window") == 16384
+		and not ModelMetadata.resolve("fixture/malformed", base_url).has("context_window"),
+		"the saved MartLLM cache must restore valid context without contacting the provider")
 
 
 func _test_one_click_enablement() -> void:

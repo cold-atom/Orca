@@ -109,6 +109,11 @@ func _run() -> void:
 		view._load_provider(provider_id)
 		await process_frame
 		_expect(view.get_combined_minimum_size().x <= 300.0, provider_id + " settings should fit the 300 px dock with editable-endpoint controls visible")
+	view._load_provider("martllm")
+	await process_frame
+	_expect(view.agent_probe_button.visible and view.agent_enable_toggle.disabled and not view.agent_enable_toggle.button_pressed
+		and not view.custom_url_input.visible and view.get_combined_minimum_size().x <= 300.0,
+		"MartLLM must expose explicit compatibility testing and fit the narrow dock")
 	view._load_provider("azure")
 	_expect(view.api_mode_selector.visible and view._selected_api_mode == "responses" and view.custom_model_input.placeholder_text.contains("deployment"), "Foundry should default to Responses and exact deployment names")
 	_expect(view.continuation_selector.visible and view.continuation_selector.tooltip_text.contains("Chat or Responses"), "DeepSeek compatibility must be explicitly available for both Azure protocols")

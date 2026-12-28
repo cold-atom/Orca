@@ -901,6 +901,9 @@ Three new component cases and two normal-editor cases are registered in CI. Loca
 checks passed for actual runtime-error → reviewed fix → startup pass, saved-source
 and texture staleness, no-run/Plan/cap denial, skill confinement, native node packs,
 Apply/Reject/Revert, real Godot image loading and five-language narrow layouts.
+The saved texture fixture waits for Apply's filesystem scan before exercising
+Revert and compares the exact pre-assignment scene bytes. The linked-instance
+fixture separately exercises a blocked Revert while a scan is active.
 The new editor cases passed headlessly and on Linux X11/OpenGL; legacy script
 Auto apply, native transform/Undo/save and inspection cases passed. The native
 transform fixture explicitly opts out of startup testing to isolate save-provenance
@@ -1028,6 +1031,33 @@ acceptance were not exercised.
 - Reasoning fields are stripped from outgoing history by `ProviderBase`.
 
 `provider_test.gd` covers these with synthetic data. No live request was made.
+
+## MartLLM BYOK provider (unreleased)
+
+`providers/martllm_provider.gd` uses the shared Chat Completions transport at
+`https://api.martllm.com/v1`, like the TrustedRouter adapter. It differs in these ways:
+
+- Discovery reads the public `/models` list without the API key and keeps models that
+  output text and list `tools`. It examines at most 4,000 entries and returns up to
+  200 unique models. A manual Model ID reaches the rest. Validated context limits
+  are scoped to the discovery endpoint for request budgeting; the existing provider
+  cache restores them on startup and when saving Settings.
+- Rates stay unavailable: the listed `pricing` is the cheapest offer at that moment, so
+  an estimate from it could understate a call. There is no models.dev namespace for it.
+- Effort choices are not offered, so every model keeps Provider default.
+- Plan and Work tools require an explicitly enabled, exact-profile compatibility pass.
+  Requests use the [single-model list](https://martllm.com/docs/models-and-routing#when-another-model-answers)
+  so fallback to another model cannot pass the probe. For a matching active tool turn,
+  the shared Chat Completions projection preserves the returned `reasoning_content`,
+  `reasoning_details` and tool metadata. Private continuation is stripped at turn end
+  and excluded from persisted history. HTTP and streaming errors omit provider error
+  text that could echo those fields.
+
+Provider, controller and Settings component tests cover discovery, budget, and the
+agent gate. The normal-editor Settings case checks restoration from the saved
+provider cache. The localhost compatibility probe checks both streamed requests
+and requires the private fields and tool result in the continuation. Authenticated
+live model acceptance is separate.
 
 ## Dedicated Mistral BYOK provider (1.12.0)
 
@@ -2107,7 +2137,7 @@ The plugin has public GitHub releases and remains a functional development-stage
 - In-dock settings page with icon-based Provider, System, and About navigation, neutral charcoal selected surfaces and bright active icons, keyboard focus, and section tooltips. System offers English, Simplified Chinese, Spanish, Japanese and Korean since 1.7.0, with editor-wide local persistence and live Orca-only refresh. Provider settings include API key configuration, searchable model discovery, provider-reported or conservative known-model reasoning effort, model metadata, release information sourced from `plugin.cfg`, and a Done action.
 - The About page can copy a memory-only strict-allowlist support report containing Orca/Godot versions and coarse provider/request lifecycle metadata without endpoint addresses, credentials, project or conversation content, model output, logs, process output, proposal data, or hashes.
 - About includes compact Resources and Community & Development link rows for documentation, `aiorca.dev`, the GitHub repository, issue reporting, and discussions/feature requests. PanelContainer-driven minimum sizes keep titles, wrapped descriptions, padding, and browser arrows inside each clickable row at actual editor font sizes. Neutral hover surfaces, keyboard focus, and accessible names follow the dock's visual style. URLs are static user-provided destinations opened in the default browser only on explicit click; Orca appends no project, conversation, or diagnostic data. Editor-layout regressions verify text containment, no row/heading overlap, and narrow width with normal, 1.5×, and 2× font sizes after deferred container layout.
-- First-class managed Orca Cloud, OpenAI, Google Gemini, xAI, DeepSeek, OpenRouter, TrustedRouter, Microsoft Foundry / Azure, Ollama, LM Studio, and Local OpenAI-compatible profiles plus an advanced custom OpenAI-compatible profile.
+- First-class managed Orca Cloud, OpenAI, Google Gemini, xAI, DeepSeek, OpenRouter, TrustedRouter, MartLLM, Microsoft Foundry / Azure, Ollama, LM Studio, and Local OpenAI-compatible profiles plus an advanced custom OpenAI-compatible profile.
 - Separate credentials, model, and reasoning-effort selection per provider, with migration from the former global URL/key/model settings.
 
 ### Conversation And Streaming
@@ -2633,7 +2663,7 @@ EditorPlugin (orca.gd)
                -> APIClient (HTTPClient + SSE) -> EndpointPolicy
                      -> ResponsesProtocol (stateless input/output and bounded opaque active-turn continuation)
              -> ProviderRegistry
-                    -> OpenAI / Gemini / xAI / DeepSeek / OpenRouter / TrustedRouter / Custom adapters
+                    -> OpenAI / Gemini / xAI / DeepSeek / OpenRouter / TrustedRouter / MartLLM / Custom adapters
               -> ContextBudget (request estimate, reserves, complete-turn compaction)
               -> ScriptReferences (bounded explicit source snapshots and user-context projection)
              -> ProjectInstructions (request-scoped root guidance)
@@ -3645,7 +3675,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 
 ### Providers And Distribution
 
-- First-class OpenAI, Google Gemini, xAI, DeepSeek, OpenRouter, TrustedRouter, Ollama, LM Studio, and Local OpenAI-compatible profiles use the shared Chat Completions transport. Local profiles support optional authentication, editable endpoints, explicit keyless model discovery, manual model fallback, and endpoint-aware discovery caches.
+- First-class OpenAI, Google Gemini, xAI, DeepSeek, OpenRouter, TrustedRouter, MartLLM, Ollama, LM Studio, and Local OpenAI-compatible profiles use the shared Chat Completions transport. Local profiles support optional authentication, editable endpoints, explicit keyless model discovery, manual model fallback, and endpoint-aware discovery caches.
 - Custom OpenAI-compatible endpoints remain available, but their model capabilities cannot always be discovered.
 - Native Anthropic Messages shipped in 1.10.0 with bounded protocol conversion and active-turn-only signed continuation. Native Gemini `generateContent` remains absent. Foundry supports stateless Responses; the other hosted providers use Chat Completions. Private native continuation is not restored from session history. Live Anthropic and Azure deployment acceptance remain outstanding.
 - Gemini's OpenAI-compatibility surface is beta, and Gemini/xAI have not been exercised against live credentials in the permanent automated suite.

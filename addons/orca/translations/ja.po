@@ -2373,6 +2373,9 @@ msgstr "OpenRouter API キー"
 msgid "TrustedRouter API Key"
 msgstr "TrustedRouter API キー"
 
+msgid "MartLLM API Key"
+msgstr "MartLLM API キー"
+
 msgid "DeepSeek API Key"
 msgstr "DeepSeek API キー"
 

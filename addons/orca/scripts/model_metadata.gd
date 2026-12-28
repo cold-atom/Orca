@@ -16,7 +16,8 @@ const MODELS := {
 
 static var _runtime_metadata: Dictionary = {}
 static var _endpoint_context: Dictionary = {}
-const ENDPOINT_CONTEXT_PROVIDERS := ["qwen", "anthropic", "zhipu", "lmstudio", "ollama", "local_openai"]
+const ENDPOINT_CONTEXT_PROVIDERS := ["qwen", "anthropic", "zhipu", "lmstudio", "ollama", "local_openai", "martllm"]
+const MAX_ENDPOINT_CONTEXT_WINDOW := 64000000
 const AZURE_MODEL_LIMITS := {
 	"gpt-6.1-sol": {"context_window": 1050000, "max_input_tokens": 922000},
 	"gpt-6.1-sol-2026-09-29": {"context_window": 1050000, "max_input_tokens": 922000},
@@ -61,8 +62,15 @@ static func resolve(model: String, api_url: String = "", fallback_model: String 
 	return _with_identity(metadata, model, provider)
 
 
-static func set_endpoint_context(provider: String, api_url: String, model: String, context_window: int) -> void:
-	if provider not in ENDPOINT_CONTEXT_PROVIDERS or api_url.is_empty() or api_url.length() > 4096 or model.is_empty() or model.length() > 256 or context_window <= 0 or context_window > 64000000: return
+static func bounded_endpoint_context(value: Variant) -> int:
+	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(value)) or value <= 0 or value > MAX_ENDPOINT_CONTEXT_WINDOW or value != floorf(float(value)):
+		return 0
+	return int(value)
+
+
+static func set_endpoint_context(provider: String, api_url: String, model: String, value: Variant) -> void:
+	var context_window := bounded_endpoint_context(value)
+	if provider not in ENDPOINT_CONTEXT_PROVIDERS or api_url.is_empty() or api_url.length() > 4096 or model.is_empty() or model.length() > 256 or context_window == 0: return
 	var key := _endpoint_context_key(api_url, model)
 	if _endpoint_context.size() >= 256 and not _endpoint_context.has(key): _endpoint_context.erase(_endpoint_context.keys()[0])
 	_endpoint_context[key] = {"provider": provider, "context_window": context_window}

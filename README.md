@@ -95,6 +95,7 @@ For provider setup and detailed workflows, see the [add-on guide](addons/orca/RE
 - Anthropic / Claude native Messages API
 - OpenRouter
 - TrustedRouter
+- MartLLM
 - Microsoft Foundry / Azure
 - Ollama
 - LM Studio

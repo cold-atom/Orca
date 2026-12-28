@@ -444,30 +444,8 @@ class Handler(BaseHTTPRequestHandler):
                         b'data: {"choices":[{"delta":{"content":"local ok"},"finish_reason":"stop"}]}\n\n',
                         b"data: [DONE]\n\n",
                     ])
-            elif self.path == "/probe/v1/chat/completions":
-                body = json.loads(request_body)
-                messages = body.get("messages", [])
-                tool_messages = [message for message in messages if message.get("role") == "tool"]
-                if not self._has_one_leading_system(messages):
-                    self._send_json_error(500, "Jinja Exception: System message must be at the beginning.")
-                elif not tool_messages:
-                    user_content = str(messages[-1].get("content", ""))
-                    challenge = user_content.split('"')[1] if '"' in user_content else ""
-                    arguments = json.dumps({"challenge": challenge}, separators=(",", ":"))
-                    event = {"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "probe-http-call", "type": "function", "function": {"name": "orca_agent_probe", "arguments": arguments}}]}, "finish_reason": "tool_calls"}]}
-                    self._send_sse([("data: " + json.dumps(event) + "\n\n").encode(), b"data: [DONE]\n\n"])
-                else:
-                    result = json.loads(tool_messages[-1].get("content", "{}"))
-                    if (
-                        tool_messages[-1].get("tool_call_id") != "probe-http-call"
-                        or messages[-1] != tool_messages[-1]
-                        or "ORCA SYNTHETIC CONTINUATION CHECK:" not in messages[0].get("content", "")
-                    ):
-                        self._send_json_error(400, "Invalid probe call/result or refreshed system context")
-                    else:
-                        marker = "ORCA_AGENT_PROBE_OK " + str(result.get("challenge", ""))
-                        event = {"choices": [{"delta": {"content": marker}, "finish_reason": "stop"}]}
-                        self._send_sse([("data: " + json.dumps(event) + "\n\n").encode(), b"data: [DONE]\n\n"])
+            elif self.path in ("/probe/v1/chat/completions", "/martllm-probe/chat/completions"):
+                self._handle_chat_probe(json.loads(request_body), self.path.startswith("/martllm-probe/"))
             elif self.path == "/embedding-error/v1/chat/completions":
                 self._send_json_error(400, "The selected model does not support chat")
             elif self.path == "/model-mismatch/v1/chat/completions":
@@ -769,6 +747,66 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(b'data: {"choices":[{"delta":{"content":"timing ok"},"finish_reason":"stop"}]}\n\n')
             self.wfile.write(b"data: [DONE]\n\n")
         self.wfile.flush()
+
+    def _handle_chat_probe(self, body, martllm):
+        messages = body.get("messages", [])
+        if martllm:
+            if (
+                self.headers.get("Authorization") != "Bearer martllm-fixture-key"
+                or self.headers.get("X-Title") != "Orca"
+                or body.get("model") != "deepseek/deepseek-v4-pro"
+                or body.get("models") != [body["model"]]
+                or body.get("stream") is not True
+            ):
+                self._send_json_error(400, "MartLLM must stream the exact selected model")
+                return
+        elif not self._has_one_leading_system(messages):
+            self._send_json_error(500, "Jinja Exception: System message must be at the beginning.")
+            return
+        tool_results = [message for message in messages if message.get("role") == "tool"]
+        details = [{"index": 0, "type": "reasoning.text", "text": "private fixture detail"}]
+        extra_content = {"fixture": {"signature": "keep"}}
+        events = []
+        if not tool_results:
+            user_content = str(messages[-1].get("content", ""))
+            challenge = user_content.split('"')[1] if '"' in user_content else ""
+            arguments = json.dumps({"challenge": challenge}, separators=(",", ":"))
+            call = {"index": 0, "id": "probe-http-call", "type": "function",
+                    "function": {"name": "orca_agent_probe", "arguments": arguments}}
+            delta = {"tool_calls": [call]}
+            if martllm:
+                events.append({"choices": [{"delta": {"reasoning_content": "private ", "reasoning": "private "}}]})
+                delta.update(reasoning_content="fixture", reasoning="fixture", reasoning_details=details)
+                call["extra_content"] = extra_content
+            events.append({"choices": [{"delta": delta, "finish_reason": "tool_calls"}]})
+        else:
+            tool_result = tool_results[-1]
+            context = messages[-1] if martllm else messages[0]
+            if (
+                tool_result.get("tool_call_id") != "probe-http-call"
+                or messages[-2 if martllm else -1] != tool_result
+                or "ORCA SYNTHETIC CONTINUATION CHECK:" not in context.get("content", "")
+            ):
+                self._send_json_error(400, "Invalid probe call/result or refreshed system context")
+                return
+            if martllm:
+                assistant = messages[-3]
+                calls = assistant.get("tool_calls", [])
+                if (
+                    assistant.get("reasoning_content") != "private fixture"
+                    or assistant.get("reasoning_details") != details
+                    or "reasoning" in assistant
+                    or "_orca_chat_binding" in assistant
+                    or len(calls) != 1
+                    or calls[0].get("id") != tool_result["tool_call_id"]
+                    or calls[0].get("extra_content") != extra_content
+                ):
+                    self._send_json_error(400, "MartLLM lost the active tool call's continuation fields")
+                    return
+            result = json.loads(tool_result.get("content", "{}"))
+            marker = "ORCA_AGENT_PROBE_OK " + str(result.get("challenge", ""))
+            events.append({"choices": [{"delta": {"content": marker}, "finish_reason": "stop"}]})
+        self._send_sse([("data: " + json.dumps(event) + "\n\n").encode() for event in events] + [b"data: [DONE]\n\n"])
 
     def _handle_deepseek_probe(self, body, case):
         responses = self.path.endswith("/responses")

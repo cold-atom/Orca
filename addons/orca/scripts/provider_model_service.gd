@@ -20,6 +20,24 @@ func _ready() -> void:
 	pass
 
 
+static func restore_cached_endpoint_context(config: Dictionary) -> void:
+	var provider_id := str(config.get("provider", ""))
+	var authorization := EndpointPolicy.authorize_profile(provider_id, config)
+	if not authorization.get("success", false):
+		return
+	var profile: Dictionary = authorization["config"]
+	var endpoint: String = ProviderRegistry.get_provider(provider_id).models_url(profile)
+	var fingerprint := str(profile.get("api_key", "")).strip_edges().sha256_text().left(16)
+	var cached := Config.get_cached_provider_models(provider_id, endpoint, fingerprint)
+	_store_endpoint_context(provider_id, profile["base_url"], cached.get("models", []))
+
+
+static func _store_endpoint_context(provider_id: String, api_url: String, models: Array) -> void:
+	for model in models:
+		if typeof(model) == TYPE_DICTIONARY and typeof(model.get("id")) == TYPE_STRING:
+			ModelMetadata.set_endpoint_context(provider_id, api_url, model["id"], model.get("context_window"))
+
+
 func fetch_models(provider_id: String, config: Dictionary) -> void:
 	_generation += 1
 	if _request != null:
@@ -112,8 +130,7 @@ func _merge_public_metadata(provider_id: String, models: Array[Dictionary], api_
 	# never populate canonical public capabilities for another endpoint.
 	if provider_id == "mistral" and api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return
 	if provider_id in ModelMetadata.ENDPOINT_CONTEXT_PROVIDERS:
-		for model in models:
-			ModelMetadata.set_endpoint_context(provider_id, api_url, str(model.get("id", "")), int(model.get("context_window", 0)))
+		_store_endpoint_context(provider_id, api_url, models)
 		# Editable/discovery evidence stays endpoint-scoped. It cannot become
 		# canonical public vision/pricing metadata for another origin or region.
 		if provider_id != "anthropic" or api_url.trim_suffix("/") != str(ProviderRegistry.get_provider(provider_id).definition()["base_url"]): return

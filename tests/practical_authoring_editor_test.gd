@@ -75,8 +75,9 @@ func _run() -> void:
 	_expect(not FileAccess.get_file_as_string(SCENE).contains("Sprite2D"), "Reject must preserve saved scene bytes")
 	_call(api, "sprite", "propose_scene_changes", add)
 	if cards.has("sprite"): cards["sprite"]._apply_button.pressed.emit()
-	_expect(FileAccess.get_file_as_string(SCENE).contains("Sprite2D"), "Apply must create the reviewed native child")
-	var texture := {"scene_path": SCENE, "base_hash": FileAccess.get_file_as_string(SCENE).sha256_text(), "node_path": "./Sprite", "texture_path": TEXTURE}
+	var untextured_scene := FileAccess.get_file_as_bytes(SCENE)
+	_expect(untextured_scene.get_string_from_utf8().contains("Sprite2D"), "Apply must create the reviewed native child")
+	var texture := {"scene_path": SCENE, "base_hash": untextured_scene.get_string_from_utf8().sha256_text(), "node_path": "./Sprite", "texture_path": TEXTURE}
 	_call(api, "stale", "propose_sprite_texture_change", texture)
 	image.fill(Color.BLUE)
 	image.save_png(TEXTURE)
@@ -96,13 +97,23 @@ func _run() -> void:
 				await process_frame
 				_expect(cards["texture"].get_combined_minimum_size().x <= width + 1, "localized texture review must fit narrow docks")
 		Localization.select_language("en")
+		await _wait_filesystem()
 		cards["texture"]._apply_button.pressed.emit()
 	_expect(FileAccess.get_file_as_string(SCENE).contains('type="Texture2D"'), "exact texture reference must be saved")
 	api.complete({"content": "Authored the sprite."})
 	await process_frame
 	_expect(not controller.is_busy() and controller._startup_check.status == "skipped", "explicit no-run authoring must visibly remain untested")
+	# Apply queues a Godot filesystem scan. Revert can replace the saved scene
+	# only after that work has settled.
+	await _wait_filesystem()
+	var reverted := {}
+	controller.edit_resolved.connect(func(id: String, status: String, message: String):
+		if id == "texture":
+			reverted["status"] = status
+			reverted["message"] = message, CONNECT_ONE_SHOT)
 	controller.revert_edit("texture")
-	_expect(not FileAccess.get_file_as_string(SCENE).contains("Texture2D"), "user-owned Revert must remove only the applied reference change")
+	_expect(reverted.get("status") == "reverted" and FileAccess.get_file_as_bytes(SCENE) == untextured_scene,
+		"user-owned Revert must restore the exact pre-assignment scene bytes; result: " + str(reverted))
 	controller.send_user_message("Assign the sprite texture again. Do not run the game.")
 	texture["base_hash"] = FileAccess.get_file_as_string(SCENE).sha256_text()
 	_call(api, "final_texture", "propose_sprite_texture_change", texture)
@@ -113,7 +124,8 @@ func _run() -> void:
 	_expect(cards.has("camera") and FileAccess.get_file_as_string(SCENE) == textured, "adding a camera after assigning a texture must wait for its own review")
 	if cards.has("camera"): cards["camera"]._apply_button.pressed.emit()
 	api.complete({"content": "Assigned texture and added camera."})
-	await process_frame
+	# A scan requested while the previous one is active can miss a new image.
+	await _wait_filesystem()
 	var alternate_texture := "res://alternate_texture.png"
 	_expect(image.save_png(alternate_texture) == OK, "alternate texture must be available for a distinct assignment")
 	EditorInterface.get_resource_filesystem().scan()
