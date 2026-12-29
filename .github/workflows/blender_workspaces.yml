@@ -3,6 +3,11 @@ name: Blender asset workspaces
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      skip_macos:
+        description: Test Linux and Windows only
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-22.04, windows-2022, macos-15]
+        exclude: ${{ fromJSON(inputs.skip_macos && '[{"runner":"macos-15"}]' || '[]') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:

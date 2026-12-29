@@ -332,14 +332,17 @@ records in place. Local deletion cannot recall data sent to a provider.
 
 ## Builds and downloads from GitHub Actions
 
-Tests calls **Native credential helpers** automatically; it can also be dispatched
-manually. Native jobs use Linux x86_64, Windows x86_64 and Apple Silicon/Intel Mac
-runners. Ubuntu 22.04 supplies the Linux baseline, Windows uses a static CRT and
+Branch pushes and pull requests run the Linux and Windows native tests. Push a
+tag or select **Actions → Tests → Run workflow** to run the full suite, including
+macOS. **Native credential helpers** can also be dispatched manually for a
+four-platform artifact build without the rest of Tests. Full native builds use
+Linux x86_64, Windows x86_64 and Apple Silicon/Intel Mac runners. Ubuntu 22.04
+supplies the Linux baseline, Windows uses a static CRT and
 LF-only binary pipes, and Mac targets macOS 11 with ad-hoc signing. Standard builds
 require no signing/account secret. The portable analysis workflow builds one
 WASI guest on Ubuntu 24.04, checks its transferred digests and runs native and
 packaged editor tests on each target. The Go workers require macOS 13+.
-All native jobs must pass before packaging.
+The aggregate package requires a passing full native build.
 
 The aggregate artifacts are:
 
@@ -380,7 +383,8 @@ When Publish is checked, Actions uses `release-notes.md` as the release descript
 The ZIP, checksum, credential helpers and tested PDF and analysis workers with notices
 are attached as GitHub release assets.
 Publication requires a successful tag-push **Tests** run for the exact packaged
-commit, with both Godot 4.7.2 and 4.8 jobs passing. A passing branch run is separate.
+commit, with both Godot jobs (4.7.2 and 4.8), the native bundle and macOS Blender
+passing.
 GitHub uses the `@mentions` in the description to display contributor avatars.
 With Publish off, the same Markdown is available for review or for a manual
 release draft using the tested assets. Finalize notes before tagging so the

@@ -3,6 +3,7 @@ name: Tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -10,8 +11,12 @@ permissions:
 jobs:
   native-helpers:
     uses: ./.github/workflows/native_helpers.yml
+    with:
+      skip_macos: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
   blender-workspaces:
     uses: ./.github/workflows/blender_workspaces.yml
+    with:
+      skip_macos: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref_type == 'branch') }}
 
   godot:
     name: Godot ${{ matrix.version }}

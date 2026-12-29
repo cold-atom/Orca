@@ -6,7 +6,12 @@ import re
 import subprocess
 
 
-ENGINE_JOBS = {"Godot 4.7.2", "Godot 4.8"}
+REQUIRED_JOBS = {
+    "Godot 4.7.2",
+    "Godot 4.8",
+    "native-helpers / bundle",
+    "blender-workspaces / native-workspace (macos-15)",
+}
 
 
 def github_get(path, **fields):
@@ -39,9 +44,12 @@ def require_tested_tag(repository, tag, commit, get=github_get):
             continue
         jobs = get(f"{prefix}/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", per_page=100)["jobs"]
         passed = {job["name"] for job in jobs if job.get("conclusion") == "success"}
-        if ENGINE_JOBS <= passed:
+        if REQUIRED_JOBS <= passed:
             return run["id"]
-    raise ValueError("The selected tag needs a passing Tests run with both Godot matrix jobs")
+    raise ValueError(
+        "The selected tag needs a passing full Tests run with both Godot jobs, the native bundle, "
+        "and the macOS Blender job"
+    )
 
 
 if __name__ == "__main__":
@@ -49,4 +57,4 @@ if __name__ == "__main__":
         run_id = require_tested_tag(os.environ["GH_REPO"], os.environ["RELEASE_TAG"], os.environ["PACKAGE_COMMIT"])
     except (ValueError, KeyError, subprocess.SubprocessError) as error:
         raise SystemExit(f"Release tests gate: {error}") from error
-    print(f"Verified Godot 4.7.2 and 4.8 in Tests run {run_id}.")
+    print(f"Verified the full tagged Tests run {run_id}.")

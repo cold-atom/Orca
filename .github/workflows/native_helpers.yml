@@ -14,6 +14,10 @@ on:
         required: false
         default: ""
         type: string
+      skip_macos:
+        description: Test Linux and Windows only, without assembling the full package
+        type: boolean
+        default: false
     outputs:
       source_commit:
         description: Exact checked-out commit used for the native artifacts
@@ -32,16 +36,18 @@ jobs:
     outputs:
       commit: ${{ steps.source.outputs.commit }}
       analysis_workers: ${{ steps.source.outputs.analysis_workers }}
+      targets: ${{ steps.source.outputs.targets }}
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref || github.sha }}
           persist-credentials: false
-      - name: Resolve the source commit and check for analysis workers
+      - name: Resolve the source commit, native targets and analysis support
         id: source
         env:
           ANALYSIS_WORKERS: ${{ hashFiles('scripts/build_analysis_guest.py', 'scripts/build_analysis_worker.py') != '' }}
           LIVE_RESOURCES: ${{ inputs.live_resources == true }}
+          SKIP_MACOS: ${{ inputs.skip_macos == true }}
         run: |
           if [[ "$LIVE_RESOURCES" == true && "$ANALYSIS_WORKERS" != true ]]; then
             echo "::error::The selected source has no analysis worker for the live resource tests"
@@ -51,21 +57,24 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
           echo "analysis_workers=$ANALYSIS_WORKERS" >> "$GITHUB_OUTPUT"
 
+          targets='{"runner":"ubuntu-22.04","target":"linux.x86_64"}'
+          if [[ "$LIVE_RESOURCES" != true ]]; then
+            targets+=',{"runner":"windows-2022","target":"windows.x86_64.exe"}'
+            if [[ "$SKIP_MACOS" != true ]]; then
+              targets+=',{"runner":"macos-15","target":"macos.arm64"}'
+              targets+=',{"runner":"macos-15-intel","target":"macos.x86_64"}'
+            fi
+          fi
+          echo "targets=[$targets]" >> "$GITHUB_OUTPUT"
+
   build:
+    name: build (${{ matrix.runner }}, credential_helper_${{ matrix.target }})
     needs: source
     if: ${{ !inputs.live_resources }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - runner: ubuntu-22.04
-            helper: credential_helper_linux.x86_64
-          - runner: windows-2022
-            helper: credential_helper_windows.x86_64.exe
-          - runner: macos-15
-            helper: credential_helper_macos.arm64
-          - runner: macos-15-intel
-            helper: credential_helper_macos.x86_64
+        include: ${{ fromJSON(needs.source.outputs.targets) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     env:
@@ -109,13 +118,11 @@ jobs:
         shell: bash
         run: |
           python scripts/build_pdf_worker.py
-          python tests/pdf_worker_test.py --worker ".ci/pdf-worker/${HELPER/credential_helper_/pdf_worker_}"
-        env:
-          HELPER: ${{ matrix.helper }}
+          python tests/pdf_worker_test.py --worker ".ci/pdf-worker/pdf_worker_${{ matrix.target }}"
       - uses: actions/upload-artifact@v4
         if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
         with:
-          name: orca-pdf-worker-${{ matrix.helper }}
+          name: orca-pdf-worker-credential_helper_${{ matrix.target }}
           path: .ci/pdf-worker/pdf_worker_*
           include-hidden-files: true
           if-no-files-found: error
@@ -130,8 +137,8 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
-          name: orca-helper-${{ matrix.helper }}
-          path: addons/orca/native/${{ matrix.helper }}
+          name: orca-helper-credential_helper_${{ matrix.target }}
+          path: addons/orca/native/credential_helper_${{ matrix.target }}
           if-no-files-found: error
           retention-days: 14
 
@@ -184,17 +191,14 @@ jobs:
           retention-days: 14
 
   analysis-worker:
+    name: analysis-worker (${{ matrix.target }})
     needs: [source, analysis-guest]
     if: needs.source.outputs.analysis_workers == 'true'
     strategy:
       fail-fast: false
       matrix:
-        target: >-
-          ${{ fromJSON(inputs.live_resources && '["linux.x86_64"]' ||
-          '["linux.x86_64","windows.x86_64.exe","macos.arm64","macos.x86_64"]') }}
-    runs-on: >-
-      ${{ fromJSON('{"linux.x86_64":"ubuntu-22.04","windows.x86_64.exe":"windows-2022",
-      "macos.arm64":"macos-15","macos.x86_64":"macos-15-intel"}')[matrix.target] }}
+        include: ${{ fromJSON(needs.source.outputs.targets) }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       ORCA_DISABLE_ACCOUNT_RESTORE: "1"
@@ -293,7 +297,7 @@ jobs:
     needs: [source, build, analysis-worker]
     # Package full native builds, including releases that predate the analysis worker.
     if: >-
-      ${{ !cancelled() && !inputs.live_resources &&
+      ${{ !cancelled() && !inputs.live_resources && !inputs.skip_macos &&
       needs.source.result == 'success' && needs.build.result == 'success' &&
       (needs.source.outputs.analysis_workers == 'false' || needs.analysis-worker.result == 'success') }}
     runs-on: ubuntu-22.04

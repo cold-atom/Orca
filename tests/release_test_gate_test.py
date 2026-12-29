@@ -33,6 +33,8 @@ class ReleaseTestGateTest(unittest.TestCase):
         self.jobs = [
             {"name": "Godot 4.7.2", "conclusion": "success"},
             {"name": "Godot 4.8", "conclusion": "success"},
+            {"name": "native-helpers / bundle", "conclusion": "success"},
+            {"name": "blender-workspaces / native-workspace (macos-15)", "conclusion": "success"},
         ]
         self.run = {"id": 100, "run_attempt": 3, "head_sha": self.commit, "head_branch": self.tag,
                     "event": "push", "conclusion": "success"}
@@ -51,7 +53,7 @@ class ReleaseTestGateTest(unittest.TestCase):
             return {"jobs": self.jobs}
         self.fail(f"Unexpected GitHub read: {path}")
 
-    def test_matching_tag_and_both_current_attempt_jobs(self):
+    def test_matching_tag_and_complete_current_attempt(self):
         self.assertEqual(require_tested_tag(self.repo, self.tag, self.commit, self.api), 100)
 
     def test_moved_tag_is_denied(self):
@@ -59,15 +61,19 @@ class ReleaseTestGateTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no longer identifies"):
             require_tested_tag(self.repo, self.tag, self.commit, self.api)
 
-    def test_one_missing_or_failed_engine_is_denied(self):
-        for jobs in ([self.jobs[0]], [self.jobs[0], {"name": "Godot 4.8", "conclusion": "failure"}]):
-            with self.subTest(jobs=jobs), self.assertRaisesRegex(ValueError, "both Godot"):
-                self.jobs = jobs
-                require_tested_tag(self.repo, self.tag, self.commit, self.api)
+    def test_missing_failed_or_skipped_required_job_is_denied(self):
+        complete_jobs = self.jobs
+        for index, job in enumerate(complete_jobs):
+            for replacement in ([], [{**job, "conclusion": "failure"}], [{**job, "conclusion": "skipped"}]):
+                with self.subTest(job=job["name"], replacement=replacement):
+                    self.jobs = complete_jobs[:index] + replacement + complete_jobs[index + 1:]
+                    with self.assertRaisesRegex(ValueError, "passing full Tests run"):
+                        require_tested_tag(self.repo, self.tag, self.commit, self.api)
 
-    def test_branch_run_or_wrong_commit_cannot_qualify(self):
-        for field, value in (("head_branch", "main"), ("head_sha", "3" * 40), ("event", "pull_request")):
-            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "both Godot"):
+    def test_branch_manual_or_wrong_commit_run_cannot_qualify(self):
+        for field, value in (("head_branch", "main"), ("head_sha", "3" * 40),
+                             ("event", "pull_request"), ("event", "workflow_dispatch")):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "passing full Tests run"):
                 original = self.run.copy()
                 self.run[field] = value
                 try:

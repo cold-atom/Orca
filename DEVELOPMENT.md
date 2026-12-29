@@ -3958,6 +3958,14 @@ A committed automated suite exists under `tests/`:
 
 Run instructions are in `tests/README.md`. `.github/workflows/tests.yml` runs the permanent suites, editor-scale and editor-state integration, localhost transport integration, replacement-artifact checks, and headless plugin initialization on Godot 4.7.2 and 4.8. Authenticated provider-setting interactions still require deeper permanent coverage. Visual dock placement, focus, and theme checks remain manual.
 
+Branch pushes and pull requests run the Linux and Windows native helper,
+analysis and Blender fixtures. Tag pushes and manual **Tests** runs exercise
+the full native matrices, adding Apple Silicon and Intel for the companions
+and Apple Silicon for Blender. Only the full native build assembles the
+aggregate test package. Release publication verifies the exact tag-push run
+passed both Godot jobs, the native bundle and macOS Blender, in addition to
+the release preparation workflow's artifact checks.
+
 ### Required Headless Check
 
 ```bash
