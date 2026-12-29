@@ -75,6 +75,15 @@ cannot be replayed. Managed large-text attachments retain their separate
 `text_attachments` gate; the file-analysis flags do not enable PDF, media
 or structured asset inspection.
 
+## Grouped project deletion
+
+The companion Cloud API must allow `related_paths` on `propose_file_operation`
+and advertise the strict boolean `orca.grouped_deletion` alongside
+`project_files`. Older catalogs keep single-file deletion; the client
+projects settled grouped calls to receipts and rejects unsupported grouped
+calls before admitting them to an active tool batch. The same Work review
+and reference checks apply on every route.
+
 ## Verification and delivery
 
 Synthetic replies exercise the plugin's capability and projection checks.

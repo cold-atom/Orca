@@ -248,6 +248,8 @@ func _test_partial_cloud_history_vocabulary() -> void:
 		["inspect_scene", {"scene_path": "res://main.tscn", "scope": "node", "node_path": "."}, "focus-id"],
 		["propose_scene_changes", {"operations": [{"operation": "instantiate_child_scene", "position": {"type": "Vector2", "x": 0, "y": 0}}]}, "position-id"],
 		["propose_scene_changes", {"operations": [{"operation": "remove_node", "node_paths": ["./Coin1"]}]}, "removal-id"],
+		["propose_file_operation", {"operation": "delete", "path": "res://image.png", "related_paths": ["res://image.tscn"]}, "group-id"],
+		["propose_file_operation", {"operation": "delete", "path": "res://unused.png"}, "single-id"],
 		["list_directory", {"path": "res://"}, "list-id"],
 	]
 	for entry in cases:
@@ -256,10 +258,12 @@ func _test_partial_cloud_history_vocabulary() -> void:
 		history.append({"role": "tool", "tool_call_id": entry[2], "content": "Fixture result: " + str(entry[2])})
 	history.append_array([{"role": "assistant", "content": "Done."}, {"role": "user", "content": "Continue."}])
 	var original := history.duplicate(true)
-	var partial := {"provider": "orca_cloud", "hosted_local_asset_import": true}
+	var partial := {"provider": "orca_cloud", "hosted_local_asset_import": true, "hosted_project_files": true}
 	var projected := CloudProvider.new().prepare_messages(history, partial)
 	var saved_ids := projected.filter(func(message): return message.get("role") == "tool").map(func(message): return message.get("tool_call_id"))
-	check(saved_ids == ["picker-id", "list-id"] and not JSON.stringify(projected).contains("reference://"), "old argument vocabularies receive only supported historical pairs")
+	check(saved_ids == ["picker-id", "single-id", "list-id"] and not JSON.stringify(projected).contains("reference://"), "old argument vocabularies receive only supported historical pairs")
+	partial["hosted_grouped_deletion"] = true
+	check(CloudProvider.new().prepare_messages(history, partial).any(func(msg): return msg.get("tool_call_id") == "group-id"), "advertised grouped deletion preserves its complete historical tool pair")
 	check(history == original, "partial projection never edits canonical calls")
 
 
@@ -274,9 +278,11 @@ func _run() -> void:
 		if flag != null:
 			catalog["orca"]["project_code_navigation"] = flag
 			catalog["orca"]["mcp_inspection"] = flag
+			catalog["orca"]["grouped_deletion"] = flag
 		var records := CloudProvider.normalize_catalog({"data": [catalog]})
 		check(records.size() == 1 and records[0]["project_code_navigation"] == (typeof(flag) == TYPE_BOOL and flag == true), "only explicit boolean catalog support may enable Cloud code navigation")
 		check(records.size() == 1 and records[0]["mcp_inspection"] == (typeof(flag) == TYPE_BOOL and flag == true), "MCP advertisement requires an authenticated strict boolean")
+		check(records.size() == 1 and records[0]["grouped_deletion"] == (typeof(flag) == TYPE_BOOL and flag == true), "grouped deletion needs a strict boolean")
 	var vault := MemoryVault.new()
 	vault.record = {"version": 1, "origin": CloudProvider.ORIGIN, "refresh_token": "saved-refresh", "session_id": "fixed-session"}
 	var service := FixtureService.new()
@@ -378,6 +384,17 @@ func _run() -> void:
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "find_reference_assets"), "strict authenticated reference vocabulary enables approved-folder search")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "run_configured_command" and not JSON.stringify(tool).contains("private fixture")), "strict Cloud command flag exposes the alias schema only")
 	check(controller._get_tool_definitions().any(func(tool): return tool.function.name == "propose_file_operation"), "authenticated project file capability enables Work proposals")
+	check(not controller._turn_allows_grouped_deletion() and not JSON.stringify(controller._get_tool_definitions()).contains("related_paths"), "old project file profiles retain the single-path schema")
+	var grouped_call := {"id": "group", "function": {"name": "propose_file_operation", "arguments": JSON.stringify({
+		"operation": "delete", "path": "res://logo.png", "related_paths": ["res://logo.tscn"]})}}
+	check(controller._validate_tool_batch([grouped_call]).get("reason") == "grouped_deletion_unavailable",
+		"legacy Cloud rejects the unsupported field before adding a tool pair to continuation")
+	service.models[0]["grouped_deletion"] = true
+	controller._turn_provider_config = service.profile_config("model-fixture")
+	service.models[0]["grouped_deletion"] = "true"
+	check(controller._turn_allows_grouped_deletion() and JSON.stringify(controller._get_tool_definitions()).contains("related_paths")
+		and controller._validate_tool_batch([grouped_call]).get("success", false)
+		and not service.profile_config("model-fixture")["hosted_grouped_deletion"], "grouped deletion requires authenticated turn-fixed support")
 	check(controller._turn_allows_live_texture() and controller._turn_provider_config["hosted_external_text_save"], "authenticated catalog opt-ins reach the turn snapshot")
 	service.models[0]["live_sprite_texture"] = "true"
 	service.models[0]["external_text_save"] = 1

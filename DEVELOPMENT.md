@@ -162,20 +162,25 @@ individual editor processes retain their own deadlines. Keep the host in 4.7
 format. The expanded Blender viewer uses `show()` on a headless display with no
 valid screen rectangle; graphical editors retain their centered window.
 
-`propose_file_operation(operation, path, destination?)` is a singleton Work
+`propose_file_operation(operation, path, destination?, related_paths?)` is a singleton Work
 tool. `create_folder` builds missing parents. `move` and same-parent `rename`
 accept files or trees; `duplicate` accepts one file; `delete` lists every
 affected entry and requires an explicit Delete decision. Use canonical `res://`
 paths and an existing destination parent. There is no merge or overwrite.
-Project Auto apply never covers these calls. Cloud requires the authenticated,
-turn-fixed boolean `project_files` plus managed tool readiness, including for
-direct calls. Deploy the companion API/catalog before expecting Cloud exposure.
+Project Auto apply never covers these calls. For Delete only, `related_paths`
+adds 1–3 distinct files across folders to the one exact review. Include neither
+folders nor `.uid`/`.import` paths in a grouped request; normal companions are
+listed and included automatically. No dependents are added implicitly. Current
+project image attachments bind original bytes for each selected member.
+Cloud requires authenticated, turn-fixed `project_files` and managed tool
+readiness. The optional argument also needs `grouped_deletion`; older catalogs
+keep single-path reviews and receive receipts for historical grouped calls.
 
 `project_file_operation.gd` owns exact before/after bytes, missing-path and
 folder assertions, companion `.uid`/`.import` data and approved reference
 changes. `project_file_card.gd` receives a display copy only. The controller
 retains live authority and checks turn/project and Work state during commit.
-Guard open/cached resources, dirty scenes/scripts, editor scan/import activity,
+Guard open/cached resources (including prefabs held by native Undo), dirty scenes/scripts, editor scan/import activity,
 links, protected paths and collisions. Check open scenes and scripts by path
 and filesystem identity at review, Apply and Revert. Only byte-identical closed GDScripts
 cached by the graphical editor may follow a move. No addon, hidden tree, case-only rename,
@@ -222,14 +227,17 @@ Before removal or replacement, verify project-relative originals under
 `OS.get_data_dir()/Orca/file-recovery/<project digest>/<random id>/`. These
 manual recovery copies remain until removed by the user. Regular files and
 serialized reference rewrites use the shared disk writer below; folder-only
-operations need no helper. Remove original files then empty directories, and
-roll back completed steps in reverse only while outputs match. Multi-path
-writes are not crash-atomic. Revert checks current bytes, recovery hashes,
+operations need no helper. Remove original files then empty directories. Within
+a grouped Delete, supported serialized dependents are removed before their
+dependencies; Revert restores companions and dependencies first. Cyclic sets
+and unverified dependencies block review. Rollback checks exact bytes and the
+dependency edges; preserve a competing save and report recovery if an inverse
+cannot complete. Multi-path writes are not crash-atomic. Revert checks current bytes, recovery hashes,
 folder contents and new dependents. History stores bounded display receipts,
 never bytes, callable authority or replay. Startup verification for runtime
 changes binds both new hashes and expected absences. Test both versions with
-`project_files_editor_test`, `editor_unsaved_state_test`, `startup_verification_test`
-and `account_service_test`.
+`project_files_editor_test`, `asset_cleanup_editor_test`, `editor_unsaved_state_test`,
+`startup_verification_test` and `account_service_test`.
 
 ## Reviewed configured commands (1.13.0)
 
@@ -535,12 +543,16 @@ coverage. Model output uses `reference://alias/relative-path`; absolute roots an
 grant identities stay local. History keeps counts, not external result paths.
 
 `import_local_asset` is a standalone Work tool for copying local PNG, JPEG, WebP,
-WAV, Ogg Vorbis, MP3, TTF, OTF or supported GLB to an existing project folder. It takes `destination`
-(canonical `res://` filename or a directory ending in `/`) and optional
-`source_path`. An exact absolute path or explicit directory-plus-filename in the
-current user message, or an approved `reference://` identity from the active turn,
-can prefill the review. Other model paths never trigger a filesystem probe and
-require a native picker. A folder destination allows selection of up to four files;
+WAV, Ogg Vorbis, MP3, TTF, OTF or supported GLB to an existing project folder. It
+takes `destination` (canonical `res://` filename or a directory ending in `/`)
+and optional `source_path`. A current `attachment://` image identity or its listed
+`res://` path, an exact path named in the current prompt, or an approved
+`reference://` identity prefills review. Omitting the source uses a single
+attached image; use `attachment://all` for up to four file-backed images.
+Use `"picker"` to select a separate local
+file. With no images attached, an unspecified source still opens the existing
+picker review. Unrecognized model paths never trigger a host filesystem probe.
+A folder destination allows selection of up to four files;
 the card lists their exact destinations before **Import**, including for a
 single selection. **Choose & Import…** applies only when the full destination
 filename is already visible. Batch destinations
@@ -551,8 +563,18 @@ Quoted source hints match the complete path, including next to CJK prose
 and punctuation. History preserves the individual
 batch outcomes and counts only confirmed project file changes.
 
-Only after approval, the verified packaged native helper opens a bounded regular
-file without link traversal and returns a byte snapshot over private pipes.
+For a project image already at the requested destination, Orca checks the attached
+revision and returns its `res://` path without a review, write or reimport. A
+project image copied elsewhere uses the existing reviewed duplicate transaction;
+explicit moves and renames use `propose_file_operation` with the attached project
+path. Multi-image requests skip images already there, review external copies
+together, and handle project-file transactions individually. A requested missing
+folder can be created with a separate `create_folder` review.
+
+After approval, the verified packaged native helper opens a bounded regular file
+without link traversal and returns a byte snapshot over private pipes. For an
+attachment, Orca compares that snapshot's SHA-256 with the original bytes read
+when making the preview. Changed or unavailable sources cannot be substituted.
 GDScript checks format and size (10 MiB and 16 megapixels for images, 32 MiB for
 audio, 8 MiB for fonts and 16 MiB for GLB). GLB uses the bounded Blender handoff
 validator and rejects embedded textures and customized scene import defaults:
@@ -577,8 +599,9 @@ text. No startup run is necessary for a standalone import.
 
 Managed models require strict turn-fixed `orca.local_asset_import` and/or
 `orca.asset_references` catalog flags in addition to existing Agent readiness,
-with the same checks at dispatch. Older catalogs omit unsupported tools. Matching
-Cloud API/catalog and helper distribution are release dependencies.
+with the same checks at dispatch. Project-file changes also need `project_files`.
+Attachment identities use the existing string argument; there is no change to
+the Cloud function schema or native helper protocol.
 
 Reference-folder headings and actions wrap in narrow System Settings. Saved
 reference paths and command IDs wrap without altering their exact text, and
@@ -934,9 +957,14 @@ sibling indices, live native snapshot, source hashes and Undo revision. It focus
 an existing scene from another tab, supports placements not yet on disk, and
 detaches the group in a single native action; Undo restores the same objects,
 order and prefab ownership. Neither the saved projection nor history grants
-authority. No host pack/load, prefab edits, automatic save or game launch occurs
-in this operation. Manual save evidence requires a matching editor receipt and
-absent target paths. Existing Work review/project grant and Plan denial apply.
+authority. No host pack/load or prefab edits. Clean, eligible Auto apply removals
+reuse the guarded public save and durable checkpoint. Post-removal serialization
+evidence walks only the surviving branches, keeping any resources shared with
+other nodes. Earlier dirty work and manual Apply remain user-saved. Public
+save evidence binds the exact action and absent paths; the signal can record
+it even if the user immediately closes the tab while the model is still working.
+Existing Work review/project grant and Plan denial apply. Removed prefabs are
+provenance for Undo, not scenes that must be loaded by startup verification.
 Inherited hosts, prefab internals, additional level-owned descendants and
 external persistent signal wiring are outside this operation. Closed-level
 leaf deletion retains its original contract. The tool does not analyze dynamic
@@ -947,6 +975,20 @@ returned by the backend's authenticated fixture `/v1/models`. It compares the
 actual scene-operation parameters against Foundry and returns the Cloud tool
 definitions to the backend validator. Model replies are scripted; this checks
 the editor and wire contract, not live model decisions.
+
+For a simple Sprite2D image wrapper whose last placement was saved out of the
+level, the live card offers **Continue cleanup** once the user closes the
+saved level tab. Godot can retain its PNG for Undo even when the prefab
+resource itself is uncached. Orca does not close a tab or clear Undo. The
+button preserves an existing draft and starts a new Work turn restricted
+to project inspection, checklist updates and one exact grouped Delete
+review. It binds the saved level, wrapper and image revisions, carries a
+prior no-run choice, and rechecks the level at Apply. The file transaction
+independently rechecks saved references and exact bytes. Startup also binds
+the affected level; a different main scene can pass only if it reaches it.
+History retains display receipts only. Restore grouped files before reverting
+the historical level save; historical recovery checks the bounded serialized
+dependency chain without instantiating it.
 
 `cloud_context_editor_test.gd` exercises the five-coin follow-up on both managed
 and direct provider fixtures with real Godot scenes, a renamed unsaved placement,
@@ -2374,7 +2416,7 @@ The plugin has public GitHub releases and remains a functional development-stage
 - Compact line-height-driven composer, animated transparent branded empty state, descriptive Plan/Work selector, and a current-model shortcut into model settings.
 - The welcome and About logos check the local month when shown. In December, `orca_logo.gd` draws the Orca website's Santa hat (`orca-op/public/assets/christmas/hat.svg`, sized to 96×68 for Godot import) inside the existing logo slot. `animated_logo.gd` tracks the larger fin and clips the hat and shadow at the waterline. Keep the frame coordinates in sync when replacing the sprite sheet. The toolbar and provider icons always use the original mark.
 - Transient five-square working states remain visible from submission until actual text or tool activity, distinguish initial thinking from post-tool response preparation, and reuse mode-aware animation for runtime observation and assessment.
-- Active turns use multi-frame feed following so newly inserted or late-resizing working, response, tool, and review cards remain at the visible bottom; sequential approvals automatically advance to the next pending card.
+- The chat follows newly inserted and late-resizing messages, tool activity and review cards while at the bottom. Scrolling up pauses following, including during streaming and sequential approvals. The localized **↓ View latest** button appears above the composer when more content is below; clicking it or scrolling back to the bottom resumes following. The button and attachment trays float without taking layout space. A new submission or restored chat opens at the latest activity.
 - A Plan turn can show one inline, turn-bound Work-mode request with explicit `Stay in Plan` and `Switch to Work` actions. Approval continues the same task automatically; rejection stays in Plan and suppresses another request for that turn.
 - Two-row compact header that keeps session context usage and cost visible at narrow dock widths.
 - During active or locally blocked requests, the header shows `Request ~… / …` from the conservative preflight estimate. Its tooltip separates the latest completed provider usage from the outgoing input budget and output/tool reserves. Idle completed requests retain `Context …`; estimates are memory-only and do not replace billing/session usage. Narrow labels keep their existing clipping and complete tooltips.
@@ -2766,7 +2808,8 @@ builds and runtime support.
 - The Godot fallback browser can receive `files_dropped` itself when it owns a separate native window. Defer handling until the OS transfer finishes and recheck window identity, visibility and exclusive ownership. Never register on the editor window, replace callbacks, disconnect listeners or delete imported files. [Godot 4.7.2](https://github.com/godotengine/godot/blob/4.7.2-stable/editor/editor_node.cpp#L7041-L7051) and [4.8](https://github.com/godotengine/godot/blob/4.8-stable/editor/editor_node.cpp#L7236-L7246) copy desktop drops into the project from a non-cancellable window signal. [4.8 also connects floating docks](https://github.com/godotengine/godot/blob/4.8-stable/editor/gui/window_wrapper.cpp#L348). Control drag forwarding cannot prevent this copy. The tooltip directs users to choose files or paste pixels and identifies Godot's FileSystem as the source for chat drops.
 - The X11 dock fixture reproduced an overwrite of a same-named project PNG on both versions. The tooltip warns about this risk. A disposable callback experiment misrouted drops in both directions when the pointer moved before selection delivery. It also displaced other callback owners. Keep the host callback untouched. See the [proposed Godot hook](docs/NATIVE_FILE_DROPS.md) for release-time routing and ownership requirements.
 - Removable 56 px thumbnails float above the composer inside a non-container overlay host, so the dock's MarginContainer cannot stretch them across the conversation. The transparent 64 px row is sized to its thumbnails rather than the dock, with individual neutral thumbnail frames, subtle shadows, and compact close controls. It reserves no layout row: conversation, composer, and empty-state geometry remain unchanged, and conversation content scrolls behind the thumbnails. A visible task checklist shifts the overlay above the checklist without covering it. The composer uses 20 px editor-scaled artwork for the attachment icon and 22 px for Send. The attachment button retains a 28 px editor-scaled minimum click target. The image action has an explicit muted disabled tint; unavailable actions cannot open the picker or display hover feedback. Submitted and restored user messages contain clickable previews. Drafts remain editable during active turns; preflight failures preserve them, and provider failures before tools restore the submitted image draft only when no newer draft exists.
-- `image_attachments.gd` reads at most 10 MiB per selected file, checks bounded format headers before decoding, rejects animation, and limits source images to 8192 pixels per side / 16 megapixels. Images are normalized to PNG, capped at 2048 pixels per side and 1 MiB each through bounded resizing. Up to four images are accepted atomically per selection/message. Absolute source paths and original metadata are not retained.
+- `image_attachments.gd` reads at most 10 MiB per selected file, checks bounded format headers before decoding, rejects animation, and limits source images to 8192 pixels per side / 16 megapixels. Images are normalized to PNG, capped at 2048 pixels per side and 1 MiB each through bounded resizing. Up to four images are accepted atomically per selection/message.
+- File-backed images keep a separate, memory-only source path and SHA-256 in the draft, matched by thumbnail position even when preview pixels are identical. The current turn advertises filenames, project-relative paths and fresh attachment identities as untrusted request context. External paths and original hashes stay local. The Work review binds the original bytes; completion, Stop and session changes retire live source identities. History restores preview pixels, not access to the original file. Clipboard images and generated previews have no backing file.
 - `image_capability.gd` resolves supported/unsupported/unknown input using exact endpoint/credential-aware provider discovery, canonical hosted model metadata, and known fallbacks. Unknown profiles expose an explicit Provider setting bound to provider/base endpoint/case-sensitive model; it asserts compatibility, does not probe vision, cannot override known unsupported metadata, and does not enable Agent tools.
 - DeepSeek capability is model-specific: its public [Vision guide](https://api-docs.deepseek.com/guides/vision) and [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing), checked 2026-10-12, document `deepseek-flash` and its retired Flash aliases as image-capable; `deepseek-v4-pro`, legacy `deepseek-chat`, and `deepseek-reasoner` have text-only fallbacks. Exact fallback names apply only to the canonical provider endpoint, never arbitrary aliases/servers. Available image-action tooltips name the selected model; unavailable controls retain a stronger muted tint and are tested through model-switch refresh and picker denial. This metadata check is not a live-provider vision test.
 - Internal user history keeps text plus immutable image records. Model switching in 1.4.0 adapts only outgoing copies: `image_attachments.gd` projects earlier user images into explicit text placeholders for text-only/unconfirmed profiles, retaining original text and prior assistant descriptions. Returning to a confirmed vision profile rematerializes original images still in retained model context. The current user turn's images are never projected away. `APIClient` validates canonical records before projection, rechecks capability for inclusive requests, creates standard Chat Completions text/image_url parts when permitted, and rejects requests above 16 MiB before transport.
@@ -3404,7 +3447,7 @@ Input:
 - `path`: Search root, default `res://`.
 - `file_glob`: Filename pattern, default `*`.
 - `case_sensitive`: Default `false`.
-- `max_results`: Clamped to 1-200.
+- `max_results`: Integer from 1 to 200, default 100.
 
 Limits:
 
@@ -3545,6 +3588,14 @@ Input:
 - `direction`: Required `forward` or `reverse`.
 - `max_depth`: Optional, clamped to 1-3; default `1`.
 - `max_results`: Optional, clamped to 1-100; default `100`.
+
+Validate finite whole JSON numbers in the safe integer range before converting
+and applying the caps. The same validation covers focused function hints and
+line reads; History retains normalized display arguments only. Activity groups
+distinguish completed work with issues or interruptions from total failure.
+An exact matching live removal can confirm absence; an unrelated missing path
+still reports an error. History keeps bounded display qualifications for
+confirmed absence, successful dependency retry and unsupported scene edits.
 
 Forward traversal follows serialized `ResourceLoader.get_dependencies()` relationships breadth-first. Reverse traversal builds a bounded project index, then reports direct and transitive dependents in deterministic breadth-first order while preserving real source-to-dependency edge direction. UID descriptors are resolved when registered, with canonical `res://` fallbacks where available.
 
@@ -3772,7 +3823,7 @@ Do not describe the current credential storage or execution model as fully secur
 - Derive read-only activity groups from consecutive flat tool events so persisted sessions remain compatible and independently bounded.
 - Close groups at every visible message, change, mutation, unknown-tool, request-completion, and session boundary.
 - Keep one transient mode-colored working indicator visible while a provider request has not produced text or tool activity. Transport headers alone are not visible progress and must not replace it with an empty assistant card.
-- Keep active-turn scrolling attached to the latest activity across delayed container and rich-text layout. A single deferred scrollbar assignment is insufficient for controls whose final height is calculated later.
+- Keep the feed attached to the latest activity across delayed container and rich-text layout while following. Scrollbar range changes from layout must not override the reader's choice to pause.
 - Use unified diffs in the narrow dock and side-by-side views when expanded.
 - Keep dangerous actions explicit and label their final state.
 - Mode, request, tool, and approval state must agree visually with controller state.
@@ -4305,6 +4356,24 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-29 — Saved linked-image removal and reviewed cleanup
+
+- Added guarded saving for removal from eligible clean levels, a scoped
+  same-session cleanup action and one reviewed deletion with recovery for
+  the image, wrapper and import sidecar. Fixed JSON dependency limits and
+  clarified mixed activity, confirmed absence and unsupported operations.
+- Added a normal-editor regression that runs against an isolated fixture or a
+  copy of Platformer. Grouped deletion uses the new client capability contract;
+  deployed Cloud support still depends on the companion API/catalog.
+
+### 2026-12-29 — Import attached images without a second picker
+
+- Composer selections retain a private source revision. External images go
+  straight to an exact copy review; existing assets are reused at the requested
+  path or handled by the reviewed project file tools. The asset import fixture
+  covers original JPEG bytes, mixed batches, saved scene references after a move,
+  and rejection of stale attachment identities or changed bytes.
 
 ### 2026-12-29 — Portable Python file analysis candidate
 

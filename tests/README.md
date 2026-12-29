@@ -643,6 +643,20 @@ unrestorable sibling-preload deletion; and retained native Undo and Redo
 textures across New Session. Legacy and project Auto apply pause before the
 next edit after conflict or uncertain recovery. The fixture exercises Revert
 after `.gdignore` skips import and refuses different failed-import metadata.
+It also checks exact grouped deletion/rollback and Revert across directories,
+including retained native Undo, conflicts, outside references and case aliases.
+
+`asset_cleanup_editor_test.gd` exercises the attached-image workflow through
+the dock with scripted provider replies. It checks integer dependency lookup,
+guarded save, narrow statuses, Save and Close, scoped continuation, exact
+Delete, startup and Revert. The optional Platformer case copies the relevant
+scenes/scripts/assets into the disposable runner project:
+
+```bash
+python3 tests/run_editor_test.py asset_cleanup_editor_test.gd
+python3 tests/run_editor_test.py asset_cleanup_editor_test.gd --platformer-source "/path/to/Platformer"
+```
+
 `tools_test.gd` injects competing saves at
 initial capture/publication, restoration and Revert. The native asset suite
 also checks that publication and restoration refuse occupied paths.
@@ -685,7 +699,10 @@ same-turn scene follow-up, Plan denial, explicit review with Auto apply on,
 conflict/reject/Stop, named reference search and revocation, mixed picker
 selection of real fonts and a GLB, long partial batch receipts and confirmed
 file counts, an imported PNG over 2 MiB through live Sprite2D Undo, save
-evidence, external text saves, history and narrow locale layouts. A graphical fixture
+evidence, external text saves, history and narrow locale layouts. Composer
+attachments cover a byte-exact JPEG import after preview resizing, no picker
+or duplicate for an image already at the destination, project copy and move,
+mixed batches, source changes and expired identities. A graphical fixture
 does not itself prove OS picker mouse interaction. Native protocol cases also run
 on the helper build matrix and cover concurrent creation, source snapshots,
 sidecars, cancellation and POSIX special-file/link checks.

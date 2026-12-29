@@ -12,16 +12,21 @@ const MAX_SESSION_IMAGE_BYTES := 8 * 1024 * 1024
 const MAX_REQUEST_BYTES := 16 * 1024 * 1024
 const EXTENSIONS := ["png", "jpg", "jpeg", "webp"]
 const PNG_PREFIX := "data:image/png;base64,"
+const SOURCE_URI := "attachment://"
 const HISTORY_IMAGE_PLACEHOLDER := "[Earlier attachment: %d image(s). Image pixels are unavailable to this model. Use any earlier text descriptions; do not claim direct image inspection.]"
+static var _source_id_pattern: RegEx
 
 
-static func prepare_file(path: String) -> Dictionary:
+static func prepare_file(path: String, remember_source: bool = false) -> Dictionary:
 	if path.get_extension().to_lower() not in EXTENSIONS:
 		return _failure("Choose a PNG, JPEG, or WebP still image.")
 	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null or file.get_length() <= 0 or file.get_length() > MAX_SOURCE_BYTES:
+	var size := file.get_length() if file != null else 0
+	if size <= 0 or size > MAX_SOURCE_BYTES:
 		return _failure("The image could not be read or exceeds the 10 MiB file limit.")
-	var bytes := file.get_buffer(file.get_length())
+	var bytes := file.get_buffer(size)
+	if bytes.size() != size or file.get_length() != size:
+		return _failure("The image changed while it was being attached. Select it again.")
 	var dimensions := _source_dimensions(bytes)
 	if not _valid_dimensions(dimensions):
 		return _failure("Invalid image header or image exceeds 8192 pixels per side / 16 megapixels. Animated images are not supported.")
@@ -35,7 +40,11 @@ static func prepare_file(path: String) -> Dictionary:
 		error = image.load_webp_from_buffer(bytes)
 	if error != OK or image.get_size() != dimensions:
 		return _failure("The selected image is damaged or unsupported.")
-	return prepare_image(image, path.get_file())
+	var result := prepare_image(image, path.get_file())
+	if remember_source and result["success"]:
+		# Bind the original bytes used to make this preview, not the normalized PNG.
+		result["source"] = {"source_path": path, "source_sha256": _sha256(bytes)}
+	return result
 
 
 static func prepare_image(source: Image, filename: String = "Image") -> Dictionary:
@@ -57,10 +66,7 @@ static func prepare_image(source: Image, filename: String = "Image") -> Dictiona
 		bytes = image.save_png_to_buffer()
 	if bytes.is_empty() or bytes.size() > MAX_IMAGE_BYTES:
 		return _failure("The image could not be prepared within the 1 MiB attachment limit.")
-	var context := HashingContext.new()
-	context.start(HashingContext.HASH_SHA256)
-	context.update(bytes)
-	var attachment := {"id": context.finish().hex_encode(), "name": filename.get_file().left(128), "width": image.get_width(), "height": image.get_height(), "data": Marshalls.raw_to_base64(bytes), "resized": resized}
+	var attachment := {"id": _sha256(bytes), "name": filename.get_file().left(128), "width": image.get_width(), "height": image.get_height(), "data": Marshalls.raw_to_base64(bytes), "resized": resized}
 	return {"success": true, "image": attachment}
 
 
@@ -79,10 +85,7 @@ static func valid_record(raw) -> bool:
 		return false
 	if typeof(raw.get("width")) not in [TYPE_INT, TYPE_FLOAT] or typeof(raw.get("height")) not in [TYPE_INT, TYPE_FLOAT] or float(raw["width"]) != dimensions.x or float(raw["height"]) != dimensions.y:
 		return false
-	var context := HashingContext.new()
-	context.start(HashingContext.HASH_SHA256)
-	context.update(bytes)
-	if context.finish().hex_encode() != id or bytes[0] != 137:
+	if _sha256(bytes) != id or bytes[0] != 137:
 		return false
 	var image := Image.new()
 	return image.load_png_from_buffer(bytes) == OK and image.get_size() == dimensions
@@ -124,6 +127,14 @@ static func has_images(messages: Array) -> bool:
 		if typeof(message) == TYPE_DICTIONARY and typeof(message.get("images")) == TYPE_ARRAY and not message["images"].is_empty():
 			return true
 	return false
+
+
+static func redact_source_ids(text: String) -> String:
+	if not text.containsn(SOURCE_URI):
+		return text
+	if _source_id_pattern == null:
+		_source_id_pattern = RegEx.create_from_string("(?i)attachment://[0-9a-f]{24}")
+	return _source_id_pattern.sub(text, "[expired image attachment]", true)
 
 
 static func project_messages(messages: Array, include_history_images: bool = true) -> Array:
@@ -220,6 +231,13 @@ static func _source_dimensions(bytes: PackedByteArray) -> Vector2i:
 
 static func _be32(bytes: PackedByteArray, offset: int) -> int:
 	return (bytes[offset] << 24) + (bytes[offset + 1] << 16) + (bytes[offset + 2] << 8) + bytes[offset + 3]
+
+
+static func _sha256(bytes: PackedByteArray) -> String:
+	var context := HashingContext.new()
+	context.start(HashingContext.HASH_SHA256)
+	context.update(bytes)
+	return context.finish().hex_encode()
 
 
 static func _failure(message: String) -> Dictionary:

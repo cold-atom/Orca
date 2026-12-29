@@ -5,6 +5,9 @@ const Chat = preload("res://addons/orca/scenes/chat_window.tscn")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Operation = preload("res://addons/orca/scripts/project_file_operation.gd")
+const FileCard = preload("res://addons/orca/scripts/project_file_card.gd")
+const InstanceRemoval = preload("res://addons/orca/scripts/editor_instance_removal.gd")
+const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
 const Tools = preload("res://addons/orca/scripts/tools.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
@@ -92,6 +95,7 @@ func _run() -> void:
 		await _new_dependency_cases(nested)
 		await _spaced_scene_identity(nested)
 		await _unrestorable_deletion(nested)
+		await _grouped_deletion(nested)
 		await _dependent_image_import(nested)
 		await _runtime_cleanup_warning(nested)
 		await _crlf_move_reimport(nested)
@@ -466,6 +470,222 @@ func _unrestorable_deletion(directory: String) -> void:
 	_write(script, "extends Node\n")
 	fs.scan()
 	await _settle()
+
+
+func _grouped_deletion(directory: String) -> void:
+	var art := directory.path_join("group_art")
+	var scenes := directory.path_join("group_scenes")
+	DirAccess.make_dir_absolute(art)
+	DirAccess.make_dir_absolute(scenes)
+	var image_path := art.path_join("art.png")
+	var scene_path := scenes.path_join("wrapper.tscn")
+	var sidecar := image_path + ".import"
+	var image := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	image.fill(Color.BLUE_VIOLET)
+	image.save_png(image_path)
+	fs.scan()
+	await _settle()
+	var image_uid := ResourceLoader.get_resource_uid(image_path)
+	var scene_uid := ResourceUID.create_id()
+	var scene := '[gd_scene format=3 uid="%s"]\n\n[ext_resource type="Texture2D" uid="%s" path="%s" id="1"]\n\n[node name="Art" type="Sprite2D"]\ntexture = ExtResource("1")\n' % [
+		ResourceUID.id_to_text(scene_uid), ResourceUID.id_to_text(image_uid), image_path]
+	_write(scene_path, scene)
+	var image_hash := FileAccess.get_sha256(image_path)
+	var import_text := FileAccess.get_file_as_string(sidecar)
+	var args := {"operation": "delete", "path": image_path, "related_paths": [scene_path]}
+	var swapped := {"operation": "delete", "path": scene_path, "related_paths": [image_path]}
+	var expected_paths := [image_path, sidecar, scene_path]
+	var intact := func(): return FileAccess.get_sha256(image_path) == image_hash and FileAccess.get_file_as_string(sidecar) == import_text \
+		and FileAccess.get_file_as_string(scene_path) == scene
+	var absent := func(): return expected_paths.all(func(path): return not FileAccess.file_exists(path))
+	var lone := Operation.new().prepare("single", {"operation": "delete", "path": image_path})
+	_expect(str(lone.get("error", "")).contains(scene_path), "single Delete still refuses a PNG referenced by its saved wrapper")
+	for related in [null, "not an array", [], [42], [image_path], [scene_path, scene_path], [sidecar], [scenes],
+			[scene_path, scene_path, scene_path, scene_path]]:
+		_expect(not Operation.new().prepare("bad_group", {"operation": "delete", "path": image_path, "related_paths": related}).get("success", false),
+			"reject malformed grouped Delete selection: " + str(related))
+	_expect(not Operation.new().prepare("bad_group", {"operation": "delete", "path": art, "related_paths": [scene_path]}).get("success", false),
+		"grouped Delete cannot include any folder, including the primary")
+	_expect(not Operation.new().prepare("bad_group", {"operation": "duplicate", "path": image_path, "destination": art.path_join("copy.png"),
+		"related_paths": [scene_path]}).get("success", false), "related_paths is Delete-only")
+	_expect(Operation.new().prepare("bad_primary", args, "stale").get("error") == LocalAssetImport.ATTACHED_IMAGE_CHANGED
+		and Operation.new().prepare("bad_related", swapped, "", {image_path: "stale"}).get("error") == LocalAssetImport.ATTACHED_IMAGE_CHANGED,
+		"the live attachment hash binds a PNG as primary or related")
+	_expect(Operation.new().prepare("matched_related", swapped, "", {image_path: image_hash}).get("success", false),
+		"an exact matching image binding permits the swapped selection")
+	var first_config := directory.path_join("cycle_a.cfg")
+	var second_config := directory.path_join("cycle_b.cfg")
+	_write(first_config, '[fixture]\nreference="%s"\n' % second_config)
+	_write(second_config, '[fixture]\nreference="%s"\n' % first_config)
+	var cycle := Operation.new().prepare("cycle", {"operation": "delete", "path": first_config, "related_paths": [second_config]})
+	_expect(str(cycle.get("error", "")).contains("cyclic"), "a group with no safe publication order is denied before review")
+	_write(first_config, "a")
+	_write(second_config, "b")
+	var independent := Operation.new()
+	var pair := {"operation": "delete", "path": first_config, "related_paths": [second_config]}
+	_expect(independent.prepare("independent", pair).get("success", false), "two unrelated files can share one review")
+	var edit_first := func():
+		if not FileAccess.file_exists(second_config) and FileAccess.get_file_as_string(first_config) == "a":
+			_write(first_config, "independent change")
+		return true
+	var raced := independent.apply(edit_first, _helper())
+	_expect(raced.begins_with("Conflict:") and FileAccess.get_file_as_string(first_config) == "independent change"
+		and FileAccess.get_file_as_string(second_config) == "b", "roll back the independent member after a competing save: " + raced)
+	await _settle()
+	var different_case := directory.path_join("Cycle_A.cfg")
+	if not FileAccess.file_exists(different_case):
+		_write(different_case, "distinct file on a case-sensitive volume")
+		_write(directory.path_join("case_owner.cfg"), '[fixture]\npath="%s"\n' % different_case)
+		_expect(Operation.new().prepare("case", pair).get("success", false), "do not treat a case-distinct reference as a group member")
+		DirAccess.remove_absolute(directory.path_join("case_owner.cfg"))
+		DirAccess.remove_absolute(different_case)
+	DirAccess.remove_absolute(first_config)
+	DirAccess.remove_absolute(second_config)
+
+	var outside := directory.path_join("outside_group.cfg")
+	for reference in [ResourceUID.id_to_text(scene_uid), scene_path, sidecar]:
+		_write(outside, '[fixture]\nreference="%s"\n' % reference)
+		_expect(str(Operation.new().prepare("outside", args).get("error", "")).contains(outside),
+			"an outside reference to a UID, selected file or automatic companion blocks grouped Delete")
+	DirAccess.remove_absolute(outside)
+	var late := Operation.new()
+	_expect(late.prepare("late_group_ref", args).get("success", false), "prepare the exact group before outside evidence changes")
+	_write(outside, '[fixture]\nreference="%s"\n' % scene_path)
+	_expect(late.apply(_allow, _helper()).begins_with("Conflict:") and intact.call(), "Apply rechecks outside references to every member")
+	DirAccess.remove_absolute(outside)
+	var stale := Operation.new()
+	_expect(stale.prepare("stale_group_member", args).get("success", false), "prepare before a sidecar revision")
+	_write(sidecar, import_text + "\n")
+	_expect(stale.apply(_allow, _helper()).begins_with("Conflict:") and FileAccess.get_file_as_string(scene_path) == scene \
+		and FileAccess.get_file_as_string(sidecar) == import_text + "\n", "a stale companion blocks all group writes")
+	_write(sidecar, import_text)
+
+	var interrupted := Operation.new()
+	var proposal := interrupted.prepare("interrupted_group", args, image_hash)
+	_expect(proposal.get("success", false), "prepare the reviewed cross-directory group: " + str(proposal.get("error", "")))
+	if proposal.get("success", false):
+		var card := FileCard.new()
+		root.add_child(card)
+		card.configure(proposal)
+		_expect(Array(card._paths.text.split("\n")) == expected_paths and card._apply.text == "Delete",
+			"one explicit Delete review lists exactly the PNG, its sidecar, and the wrapper")
+		card.free()
+	var delete_steps := []
+	var stop_delete := func():
+		if FileAccess.file_exists(scene_path): return true
+		delete_steps.append(FileAccess.file_exists(image_path) and FileAccess.file_exists(sidecar))
+		return false
+	var stopped := interrupted.apply(stop_delete, _helper())
+	_expect(stopped.contains("rolled back") and delete_steps == [true] and intact.call() and interrupted.evidence().is_empty(),
+		"the wrapper is removed before the image, and cancellation rolls it back without reporting committed files: " + stopped)
+	await _settle()
+
+	var operation := await _apply(args)
+	if operation != null:
+		_expect(absent.call() and operation.evidence() == {image_path: "", sidecar: "", scene_path: ""}
+			and not ResourceUID.has_id(image_uid) and not ResourceUID.has_id(scene_uid)
+			and DirAccess.dir_exists_absolute(art) and DirAccess.dir_exists_absolute(scenes),
+			"confirmed group Delete records all absences, keeps both folders and removes the reviewed UIDs")
+		_write(scene_path, '[gd_scene format=3]\n[node name="Independent" type="Node"]\n')
+		_expect(operation.revert(_allow, _helper()).begins_with("Error:") and operation.revert_conflict \
+			and not FileAccess.file_exists(image_path) and not FileAccess.file_exists(sidecar),
+			"an independently recreated wrapper blocks all of Revert")
+		DirAccess.remove_absolute(scene_path)
+		var restore_steps := []
+		var stop_restore := func():
+			if not FileAccess.file_exists(image_path): return true
+			restore_steps.append(FileAccess.get_file_as_string(sidecar) == import_text and not FileAccess.file_exists(scene_path))
+			return false
+		var stopped_restore := operation.revert(stop_restore, _helper())
+		_expect(stopped_restore.contains("rolled back") and restore_steps == [true] and absent.call(),
+			"Revert restores the image with its exact sidecar before the wrapper, and rolls back a partial inverse: " + stopped_restore)
+		await _settle()
+		var restored := operation.revert(_allow, _helper())
+		_expect(restored.begins_with("Reverted") and intact.call() and ResourceUID.get_id_path(image_uid) == image_path \
+			and ResourceUID.get_id_path(scene_uid) == scene_path, "Revert restores exact group bytes and UID mappings: " + restored)
+		await _settle()
+		if intact.call():
+			await _grouped_cache_history(scenes, image_path, scene_path, args)
+			await _grouped_revert_guards(args, image_path, sidecar, scene_path, scene)
+	for path in expected_paths:
+		if FileAccess.file_exists(path): DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(art)
+	DirAccess.remove_absolute(scenes)
+	fs.scan()
+	await _settle()
+
+
+func _grouped_cache_history(directory: String, image: String, wrapper: String, arguments: Dictionary) -> void:
+	var host := directory.path_join("host.tscn")
+	_write(host, '[gd_scene format=3]\n[ext_resource type="PackedScene" path="%s" id="1"]\n[node name="Host" type="Node2D"]\n[node name="Art" parent="." instance=ExtResource("1")]\n' % wrapper)
+	fs.scan()
+	await _settle()
+	EditorInterface.open_scene_from_path(host)
+	await _settle()
+	var level := EditorInterface.get_edited_scene_root()
+	var removed := level.get_node_or_null("Art") if level != null else null
+	_expect(is_instance_valid(removed), "open the level with the real linked wrapper")
+	if not is_instance_valid(removed):
+		if EditorInterface.get_open_scenes().has(host): EditorInterface.close_scene()
+		DirAccess.remove_absolute(host)
+		return
+	var removal := InstanceRemoval.new()
+	var review := removal.build("cache_fixture", host, FileAccess.get_sha256(host), {"operation": "remove_node", "node_path": "./Art"})
+	_expect(review.get("success", false), "prepare an exact native detachment: " + str(review.get("error", "")))
+	if review.get("success", false):
+		var result := removal.apply(review, _allow)
+		_expect(result.begins_with("Applied"), "commit the native detachment: " + result)
+	EditorInterface.save_scene_as(host, false)
+	await _settle()
+	var cached_image := ResourceLoader.has_cached(image)
+	var cached_wrapper := ResourceLoader.has_cached(wrapper)
+	_expect(not FileAccess.get_file_as_string(host).contains(wrapper) and is_instance_valid(removed) and removed.get_parent() == null,
+		"the saved level stopped referencing the prefab, but native Undo still owns the detached node")
+	print("Grouped Delete native Undo cache: image=", cached_image, " wrapper=", cached_wrapper)
+	var retained := Operation.new().prepare("retained_wrapper", {"operation": "delete", "path": wrapper})
+	_expect(str(retained.get("error", "")).contains("Undo"), "Undo blocks Delete of a detached wrapper regardless of PackedScene cache")
+	if cached_image or cached_wrapper:
+		var denied := Operation.new().prepare("cached_group", arguments)
+		_expect(str(denied.get("error", "")).contains("still loaded") or str(denied.get("error", "")).contains("Undo"),
+			"a cached or retained member blocks the complete group")
+	EditorInterface.close_scene()
+	await _settle()
+	var closed := Operation.new().prepare("closed_group", arguments)
+	_expect(not is_instance_valid(removed) and closed.get("success", false),
+		"closing the saved host releases its detached node and cached dependencies: " + str(closed.get("error", "")))
+	DirAccess.remove_absolute(host)
+
+
+func _grouped_revert_guards(arguments: Dictionary, image: String, sidecar: String, wrapper: String, scene: String) -> void:
+	var external := wrapper.get_base_dir().path_join("separate_curve.tres")
+	var resource := '[gd_resource type="Curve" format=3]\n[resource]\n'
+	var linked := scene.replace("\n\n[node", '\n[ext_resource type="Curve" path="%s" id="2"]\n\n[node' % external) \
+		+ 'metadata/curve = ExtResource("2")\n'
+	_write(external, resource)
+	_write(wrapper, linked)
+	var operation := await _apply(arguments)
+	if operation != null:
+		_expect(FileAccess.get_file_as_string(external) == resource, "an external dependency is never implicitly included in Delete")
+		DirAccess.remove_absolute(external)
+		_expect(operation.revert(_allow, _helper()).contains(external) and not FileAccess.file_exists(image)
+			and not FileAccess.file_exists(sidecar) and not FileAccess.file_exists(wrapper), "Revert cannot restore a wrapper with a now-missing serialized dependency")
+		_write(external, resource)
+		await _undo(operation)
+		_expect(FileAccess.get_file_as_string(wrapper) == linked, "Revert succeeds when its external dependency is available again")
+	_write(wrapper, scene)
+	DirAccess.remove_absolute(external)
+	var competing_scene := scene + "\n; independently restored wrapper\n"
+	var collision := await _apply(arguments)
+	if collision != null:
+		var compete := func():
+			if FileAccess.file_exists(image) and not FileAccess.file_exists(wrapper):
+				_write(wrapper, competing_scene)
+			return true
+		var partial := collision.revert(compete, _helper())
+		_expect(partial.begins_with("Recovery required:") and FileAccess.file_exists(image) and FileAccess.file_exists(sidecar)
+			and FileAccess.get_file_as_string(wrapper) == competing_scene and not collision.recovery_location().is_empty(),
+			"an independent wrapper wins a Revert collision and rollback keeps its prerequisites: " + partial)
+		await _settle()
 
 
 func _texture_history(directory: String) -> void:

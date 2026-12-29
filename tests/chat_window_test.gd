@@ -590,7 +590,47 @@ func _test_active_feed_follow(view) -> void:
 	view._on_edit_proposed(_scroll_test_proposal("scroll_change_2", "res://second.gd"))
 	await _wait_frames(6)
 	_expect(_scroll_is_at_bottom(view.chat_scroll), "the next sequential review should automatically replace the previous review as the visible latest activity")
+	var scroll: ScrollContainer = view.chat_scroll
+	var bar := scroll.get_v_scroll_bar()
+	var button: Button = view._view_latest_button
+	_expect(not button.visible, "View latest should be hidden at the bottom of an overflowing feed")
+
+	view._on_message_stream_started()
+	view._on_message_stream_delta("A streamed reply begins.\n\n")
+	# A scroll before the deferred follow must cancel those pending frames too.
+	scroll.scroll_vertical = 100
+	var reading_offset := scroll.scroll_vertical
+	var earlier_end := bar.max_value - bar.page
+	view._on_message_stream_delta("More streamed text.\n".repeat(30))
+	late_card.custom_minimum_size.y += 80
+	await _wait_frames(6)
+	_expect(bar.max_value - bar.page > earlier_end, "the reply and delayed card should grow the feed while browsing")
+	_expect(scroll.scroll_vertical == reading_offset and button.visible, "streaming and layout growth should keep the reader in place with View latest visible")
+
+	view._finish_stream_before_activity()
+	view._on_edit_proposed(_scroll_test_proposal("scroll_change_3", "res://third.gd"))
+	await _wait_frames(6)
+	_expect(scroll.scroll_vertical == reading_offset and button.visible, "an approval card should not pull a reader away from earlier messages")
+
+	button.pressed.emit()
+	await _wait_frames(6)
+	_expect(_scroll_is_at_bottom(scroll) and not button.visible, "View latest should go to the newest card and hide")
+	late_card.custom_minimum_size.y += 80
+	await _wait_frames(6)
+	_expect(_scroll_is_at_bottom(scroll), "View latest should resume following delayed layout")
+
+	scroll.scroll_vertical = 100
+	bar.value = bar.max_value - bar.page
+	view._add_message("Orca", "Another message.", Color.LIGHT_GREEN, "assistant")
+	await _wait_frames(6)
+	_expect(_scroll_is_at_bottom(scroll) and not button.visible, "returning to the bottom manually should also resume following")
+
 	view._request_active = false
+	scroll.scroll_vertical = 0
+	view._session = {"events": []}
+	view._clear_chat_feed()
+	await _wait_frames(6)
+	_expect(scroll.scroll_vertical == 0 and not button.visible, "a cleared conversation must have no visible View latest control")
 
 
 func _scroll_test_proposal(change_id: String, filepath: String) -> Dictionary:
@@ -709,7 +749,7 @@ func _test_restored_tool_grouping(view) -> void:
 	view._clear_chat_feed()
 	await process_frame
 	view._render_session_event({"type": "tool", "id": "r1", "name": "read_file", "arguments": {"filepath": "res://one.gd"}, "outcome": "completed", "summary": "Completed successfully.", "duration_ms": 10})
-	view._render_session_event({"type": "tool", "id": "s1", "name": "search_files", "arguments": {"query": "Node"}, "outcome": "completed", "summary": "Completed successfully.", "duration_ms": 20})
+	view._render_session_event({"type": "tool", "id": "s1", "name": "search_files", "arguments": {"query": "Node"}, "outcome": "failed", "summary": "Tool did not complete.", "duration_ms": 20})
 	view._render_session_event({"type": "tool", "id": "ps1", "name": "inspect_project_settings", "arguments": {"setting_path": "application/run/main_scene"}, "outcome": "completed", "summary": "Completed successfully.", "duration_ms": 15, "open_path": "res://project.godot"})
 	view._render_session_event({"type": "message", "sender": "Orca", "text": "Boundary", "kind": "assistant", "mode": 1, "completion": "complete"})
 	view._render_session_event({"type": "tool", "id": "d1", "name": "get_diagnostics", "arguments": {}, "outcome": "running", "summary": "Running", "duration_ms": 0})
@@ -719,12 +759,14 @@ func _test_restored_tool_grouping(view) -> void:
 	_expect(groups.size() == 2, "restoration should derive groups from flat consecutive events")
 	if groups.size() == 2:
 		_expect(groups[0].call_count() == 3, "the first restored group should contain all consecutive reads")
+		_expect(groups[0]._status_label.text == "Completed with issues" and groups[0].get_card("s1")._status_label.text == "Failed",
+			"restored mixed groups should show the aggregate issue and retain individual failures")
 		_expect(groups[1].call_count() == 1 and groups[1].aggregate_outcome() == "interrupted", "restored running activity should become interrupted")
 	var last: Node = view.chat_feed.get_child(view.chat_feed.get_child_count() - 1)
 	_expect(not last.has_meta("orca_tool_group"), "restored apply_patch activity must remain standalone")
 	view._on_tool_execution_started("r1", "apply_patch", {"filepath": "res://two.gd"})
 	view._on_tool_execution_completed("r1", "apply_patch", {"content": "new failure", "outcome": "failed"}, 110)
-	_expect(not groups.is_empty() and groups[0].aggregate_outcome() == "completed" and groups[0].total_duration_ms() == 45, "a live tool must never update a restored group with the same ID")
+	_expect(not groups.is_empty() and groups[0].aggregate_outcome() == "completed_with_issues" and groups[0].total_duration_ms() == 45, "a live tool must never update a restored group with the same ID")
 
 
 func _test_intelligence_tool_activity(view) -> void:

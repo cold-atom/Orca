@@ -85,6 +85,10 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 			return trust
 		if str(operation.get("operation", "")) == "instantiate_child_scene" and str(operation.get("child_scene_path", "")) == canonical_path:
 			return _failure("A scene cannot instantiate itself as a child.")
+		if operation["operation"] == "remove_node" and TexturedChild.has_image_declaration(old_content):
+			# The closed-scene leaf editor does not own external textures. Avoid
+			# loading a prefab just to discover that this route cannot edit it.
+			return _failure("Saved leaf removal does not support external texture dependencies. To remove a placement, inspect the open level and remove its linked instance there. The source scene and image are separate project files.").merged({"unsupported_operation": true})
 		if allow_textured_child and operation["operation"] == "add_node" and TexturedChild.has_image_declaration(old_content):
 			candidate_result = _build_textured_child(old_content, operation)
 		else:

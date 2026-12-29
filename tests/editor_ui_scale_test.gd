@@ -131,6 +131,7 @@ func _run() -> void:
 		await process_frame
 	_expect(view._script_reference_tray.get_global_rect().end.y <= view._attachment_tray.global_position.y and view._script_reference_tray.size.x <= view.composer.size.x, "script chips must fit above images without covering thumbnails or the checklist")
 	_expect(view.chat_scroll.get_global_rect().is_equal_approx(reference_conversation_rect) and view.composer.size.is_equal_approx(composer_size), "script chips must preserve conversation and composer geometry")
+	await _test_view_latest(view)
 	await _test_attachment_routes(view)
 	view._draft_script_paths.clear()
 	view._refresh_script_reference_tray()
@@ -226,6 +227,90 @@ func _run() -> void:
 	for failure in _failures:
 		printerr("editor_ui_scale_test: ", failure)
 	quit(1)
+
+
+func _test_view_latest(view) -> void:
+	# The native editor window has its own minimum width. Set the test surface
+	# directly so this case measures a genuinely narrow dock inside it.
+	view.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	view.size = UiMetrics.scaled_vector(Vector2(300, 800))
+	view.position = Vector2.ZERO
+	var scroll: ScrollContainer = view.chat_scroll
+	var bar := scroll.get_v_scroll_bar()
+	var button: Button = view._view_latest_button
+	_expect(not button.is_visible_in_tree() and button.icon != null, "View latest starts hidden and uses a native down arrow")
+	for index in 18:
+		view._add_message("Orca", "Earlier response %d\nMore conversation content." % index, Color.LIGHT_GREEN, "assistant")
+	for frame in 8:
+		await process_frame
+	_expect(is_equal_approx(view.size.x, UiMetrics.scaled(300)), "View latest is tested at an actual 300-unit dock width")
+	var feed_rect := scroll.get_global_rect()
+	var composer_rect: Rect2 = view.composer.get_global_rect()
+	var bottom := scroll.scroll_vertical
+	var wheel := InputEventMouseButton.new()
+	wheel.position = feed_rect.position + UiMetrics.scaled_vector(Vector2(24, 40))
+	wheel.global_position = wheel.position
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.factor = 1.0
+	root.push_input(wheel, true)
+	wheel.pressed = false
+	root.push_input(wheel, true)
+	await process_frame
+	_expect(scroll.scroll_vertical < bottom and button.is_visible_in_tree(), "an actual wheel scroll up should reveal View latest")
+	_expect(scroll.get_global_rect().is_equal_approx(feed_rect) and view.composer.get_global_rect().is_equal_approx(composer_rect), "showing View latest must not change feed or composer geometry")
+
+	var original_font := button.get_theme_font_size("font_size")
+	var original_locale := Localization.language()
+	button.add_theme_font_size_override("font_size", original_font * 2)
+	for locale in Localization.LOCALES:
+		Localization.select_language(locale)
+		for frame in 4:
+			await process_frame
+		var button_rect := button.get_global_rect()
+		var caption_width := button.get_theme_font("font").get_string_size(button.tr(button.text), HORIZONTAL_ALIGNMENT_LEFT, -1, original_font * 2).x
+		_expect(button.is_visible_in_tree() and button.size.x > caption_width and scroll.get_global_rect().encloses(button_rect),
+			"View latest fits the viewport with its full 2x caption (%s): button %s, caption %.1f, feed %s" % [locale, button_rect, caption_width, scroll.get_global_rect()])
+		_expect(not button_rect.intersects(bar.get_global_rect()) and button_rect.end.y <= view._script_reference_tray.global_position.y,
+			"View latest clears the scrollbar and both trays (%s): button %s, scrollbar %s, tray %s" % [locale, button_rect, bar.get_global_rect(), view._script_reference_tray.get_global_rect()])
+	Localization.select_language(original_locale)
+	button.add_theme_font_size_override("font_size", original_font)
+
+	view.main_content.hide()
+	_expect(not button.is_visible_in_tree(), "View latest is hidden when the chat view is closed")
+	view.main_content.show()
+	await process_frame
+	_expect(button.is_visible_in_tree(), "returning to the chat should preserve the reader's place")
+	await _hover_control(button)
+	var hovered := root.gui_get_hovered_control()
+	var point := button.get_global_rect().get_center()
+	var reading_offset := scroll.scroll_vertical
+	wheel.position = point
+	wheel.global_position = point
+	wheel.pressed = true
+	root.push_input(wheel, true)
+	wheel.pressed = false
+	root.push_input(wheel, true)
+	await process_frame
+	_expect(scroll.scroll_vertical < reading_offset, "the floating button must let wheel scrolling continue beneath it")
+
+	var click := InputEventMouseButton.new()
+	click.position = point
+	click.global_position = click.position
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.button_mask = MOUSE_BUTTON_MASK_LEFT
+	click.pressed = true
+	root.push_input(click, true)
+	click.button_mask = 0
+	click.pressed = false
+	root.push_input(click, true)
+	await process_frame
+	_expect(bar.value >= bar.max_value - bar.page - 1 and not button.is_visible_in_tree(),
+		"an actual click should return to the bottom and hide View latest: at %s in %s, hover %s, scroll %.1f / %.1f"
+		% [click.position, root.get_visible_rect(), hovered, bar.value, bar.max_value - bar.page])
+	view._clear_chat_feed()
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	await process_frame
 
 
 func _test_attachment_routes(view) -> void:

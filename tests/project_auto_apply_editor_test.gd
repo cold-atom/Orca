@@ -168,6 +168,22 @@ func _native_operations() -> void:
 	_expect(scene.get_node("Platforms/Moving").position == Vector2(90, 110), "explicit inverse Undo preserves the added asset")
 	EditorInterface.save_scene_as(GAME, false)
 	await _settle()
+	var coin := scene.get_node("Coins/Coin")
+	var added := scene.get_node("Platforms/Moving/AddedCoin")
+	controller.send_user_message("Remove the added coin, keep the original. Do not run the game.")
+	_scene("remove_shared", GAME, {"operation": "remove_node", "node_path": "./Platforms/Moving/AddedCoin"})
+	await _settle()
+	_expect(controller._proposals.get("remove_shared", {}).get("status") == "saved_editor"
+		and scene.get_node("Coins/Coin") == coin and not scene.has_node("Platforms/Moving/AddedCoin")
+		and FileAccess.get_file_as_string(GAME).contains(COIN) and not cards.remove_shared._cleanup_button.visible,
+		"removal saves shared resources still reachable through the other instance")
+	await _finish_turn()
+	controller.revert_edit("remove_shared")
+	await _settle()
+	_expect(scene.get_node_or_null("Platforms/Moving/AddedCoin") == added and GAME in EditorInterface.get_unsaved_scenes(),
+		"the inverse restores the native instance without auto-saving")
+	EditorInterface.save_scene_as(GAME, false)
+	await _settle()
 	var original := _hash(GAME)
 	var manager := EditorInterface.get_editor_undo_redo()
 	manager.create_action("Earlier user tint", UndoRedo.MERGE_DISABLE, scene)

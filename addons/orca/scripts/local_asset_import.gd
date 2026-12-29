@@ -4,6 +4,8 @@ extends RefCounted
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const Paths = preload("res://addons/orca/scripts/tools.gd")
 const NAME := "import_local_asset"
+const ALL_ATTACHED_IMAGES := Images.SOURCE_URI + "all"
+const ATTACHED_IMAGE_CHANGED := "The attached image changed or is unavailable. Attach the current file again."
 const FORMATS := {
 	"png": ["texture", "Texture2D"], "jpg": ["texture", "Texture2D"],
 	"jpeg": ["texture", "Texture2D"], "webp": ["texture", "Texture2D"],
@@ -27,7 +29,7 @@ const CJK_PUNCTUATION := "、。〈〉《》「」『』【】〔〕！？（）
 static func definition() -> Dictionary:
 	return {"type": "function", "function": {
 		"name": NAME,
-		"description": "Send alone for a reviewed local image, audio, TTF/OTF font or self-contained GLB copy. Use an exact user-named absolute source, an approved reference:// asset, or omit source_path for the picker. Never browse the host. Destination is an existing res:// folder ending in / (keeps filenames and permits multi-selection) or an exact new file. Wait for Godot import evidence.",
+		"description": "Send alone to review an image, audio, TTF/OTF or self-contained GLB copy. Use attachment:// ID, listed res:// image, user-named absolute path, approved reference:// asset or 'picker'. Omit source_path for one attached image. Never browse the host. Use an existing res:// folder ending in / to keep names or a new file. Verify Godot import.",
 		"parameters": {"type": "object", "properties": {
 			"destination": {"type": "string", "maxLength": 512},
 			"source_path": {"type": "string", "maxLength": MAX_PATH},
@@ -35,28 +37,41 @@ static func definition() -> Dictionary:
 	}}
 
 
-static func prepare(id: String, arguments: Dictionary, user_text: String, reference: Dictionary = {}) -> Dictionary:
-	if arguments.keys().any(func(key): return key not in ["source_path", "destination"]) or typeof(arguments.get("destination")) != TYPE_STRING or typeof(arguments.get("source_path", "")) != TYPE_STRING:
-		return {"error": "Provide a project destination and optionally the exact absolute file named by the user."}
-	var destination: String = arguments["destination"]
+static func prepare(id: String, destination: String, sources: Array = [], reference_identity: String = "") -> Dictionary:
 	var error := destination_error(destination)
 	if not error.is_empty():
 		return {"error": error}
-	var named: String = arguments.get("source_path", "")
-	if not reference.is_empty():
-		named = reference["path"]
-	elif not named.is_empty() and source_error(named).is_empty() and _user_named_source(user_text, named):
-		named = named.replace("\\", "/")
-	else:
-		named = ""
-	if not named.is_empty():
-		var target := target_for(destination, named)
-		error = target_error(target, named)
+	var proposal := {"success": true, "id": id, "kind": "local_asset", "tool_name": NAME, "filepath": destination,
+		"source_path": "", "reference_identity": reference_identity, "project_root": project_root(), "status": "pending", "existed": false}
+	if not sources.is_empty():
+		error = select_sources(proposal, sources)
+	return proposal if error.is_empty() else {"error": error}
+
+
+static func select_sources(proposal: Dictionary, sources: Array) -> String:
+	var destination: String = proposal["filepath"]
+	if sources.is_empty() or sources.size() > MAX_SELECTION or (sources.size() > 1 and not destination.ends_with("/")):
+		return "Choose up to four assets for an existing folder, or one for an exact destination."
+	var selection: Array[Dictionary] = []
+	var targets := {}
+	for source in sources:
+		var path: String = source["source_path"]
+		var target := target_for(destination, path)
+		var error := target_error(target, path)
 		if not error.is_empty():
-			return {"error": error}
-		destination = target
-	return {"success": true, "id": id, "kind": "local_asset", "tool_name": NAME, "filepath": destination,
-		"source_path": named, "reference_identity": reference.get("identity", ""), "project_root": project_root(), "status": "pending", "existed": false}
+			return error
+		if targets.has(target.to_lower()):
+			return "Two selected files have the same project destination."
+		targets[target.to_lower()] = true
+		var item := {"source_path": path, "filepath": target}
+		if source.has("source_sha256"):
+			item["source_sha256"] = source["source_sha256"]
+		selection.append(item)
+	if selection.size() == 1:
+		proposal.merge(selection[0], true)
+	else:
+		proposal["asset_selection"] = selection
+	return ""
 
 
 static func project_root() -> String:
@@ -82,7 +97,7 @@ static func source_error(path: String) -> String:
 	return ""
 
 
-static func destination_error(path: String) -> String:
+static func destination_error(path: String, allow_existing: bool = false) -> String:
 	if path.length() > 512 or _has_controls(path) or not path.begins_with("res://") or "\\" in path:
 		return "Choose an existing res:// folder or a new asset path inside the project."
 	var is_directory := path.ends_with("/")
@@ -103,6 +118,8 @@ static func destination_error(path: String) -> String:
 	if not is_directory:
 		if path.get_extension().to_lower() not in FORMATS:
 			return "Choose a supported asset filename or a project folder ending in /."
+		if allow_existing:
+			return ""
 		var parent := DirAccess.open(directory)
 		if parent == null or parent.is_link(path.get_file()) or parent.is_link(path.get_file() + ".import") \
 			or FileAccess.file_exists(path) or DirAccess.dir_exists_absolute(path) \
@@ -270,6 +287,7 @@ static func _tag(bytes: PackedByteArray, offset: int, tag: String) -> bool:
 static func apply(proposal: Dictionary, executable: String, tree: SceneTree, authorized: Callable) -> Dictionary:
 	var target: String = proposal["filepath"]
 	var source: String = proposal["source_path"]
+	var expected_hash: String = proposal.get("source_sha256", "")
 	if not Engine.is_editor_hint() or not _still_authorized(authorized) or project_root() != proposal["project_root"]:
 		return _result("cancelled", "The asset import was cancelled before copying.")
 	var error := target_error(target, source)
@@ -286,8 +304,12 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	if not header.begins_with("DATA ") or not header.substr(5).is_valid_int():
 		_close(process, true)
 		if not _still_authorized(authorized): return _result("cancelled", "The asset import was cancelled before copying.")
+		if header == "SOURCE" and not expected_hash.is_empty(): return _result("failed", ATTACHED_IMAGE_CHANGED)
 		return _result("failed", _helper_error(header))
 	var count := header.substr(5).to_int()
+	if not expected_hash.is_empty() and (count <= 0 or count > Images.MAX_SOURCE_BYTES):
+		_close(process, true)
+		return _result("failed", ATTACHED_IMAGE_CHANGED)
 	var bytes := PackedByteArray()
 	var deadline := Time.get_ticks_msec() + TRANSFER_MS
 	if count > 0 and count <= MAX_BYTES:
@@ -302,13 +324,16 @@ static func apply(proposal: Dictionary, executable: String, tree: SceneTree, aut
 	if not _still_authorized(authorized):
 		_close(process, true)
 		return _result("cancelled", "The asset import was cancelled before copying.")
-	if count <= 0 or bytes.size() != count or not _validate_bytes(bytes, target.get_extension().to_lower()):
+	if count <= 0 or bytes.size() != count:
 		_close(process, true)
 		return _result("failed", "The file did not pass the supported asset format and size checks.")
-	var digest := HashingContext.new()
-	digest.start(HashingContext.HASH_SHA256)
-	digest.update(bytes)
-	var hash := digest.finish().hex_encode()
+	var hash := Paths._disk_bytes_hash(bytes)
+	if not expected_hash.is_empty() and hash != expected_hash:
+		_close(process, true)
+		return _result("failed", ATTACHED_IMAGE_CHANGED)
+	if not _validate_bytes(bytes, target.get_extension().to_lower()):
+		_close(process, true)
+		return _result("failed", "The file did not pass the supported asset format and size checks.")
 	bytes.clear()
 	error = target_error(target, source)
 	if not error.is_empty() or not _still_authorized(authorized):

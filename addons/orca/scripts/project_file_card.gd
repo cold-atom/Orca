@@ -73,7 +73,13 @@ func configure(proposal: Dictionary) -> void:
 			[_path, image["width"], image["height"], proposal["artifact_bytes"], image["id"]])
 		Localization.bind(_note, &"text", "Apply copies these exact preview bytes. Godot import is verified separately.")
 	else:
-		Localization.bind(_note, &"text", "Check dynamic paths manually. Revert is available in this session.")
+		var existing: String = proposal.get("existing_assets_note", "")
+		var parts: Array = [["Check dynamic paths manually. Revert is available in this session.", []]]
+		if proposal.operation == "delete" and not proposal.get("related_paths", []).is_empty():
+			parts.push_front(["Delete removes every file listed above.\n", []])
+		if not existing.is_empty():
+			parts.push_front(["%s\n", [existing]])
+		Localization.bind_parts(_note, &"text", parts)
 	CardHeader.set_status(_badge, "review")
 
 

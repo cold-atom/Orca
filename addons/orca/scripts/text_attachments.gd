@@ -142,7 +142,7 @@ static func local_path_allowed(path: String) -> bool:
 	if path.length() > 4096 or not path.is_absolute_path() or path.contains("://") or path.begins_with("//") or path.simplify_path() != path:
 		return false
 	var root := path.left(3) if OS.get_name() == "Windows" else "/"
-	if not path.begins_with(root) or path.trim_prefix(root).contains(":"):
+	if not path.begins_with(root) or (OS.get_name() == "Windows" and path.trim_prefix(root).contains(":")):
 		return false
 	var parts := path.trim_prefix(root).split("/", false)
 	if parts.is_empty() or parts.size() > 64 or ".." in parts:

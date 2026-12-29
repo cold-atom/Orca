@@ -10,6 +10,8 @@ const FileReferences = preload("res://addons/orca/scripts/file_references.gd")
 const IsolatedJob = preload("res://addons/orca/scripts/isolated_job_proposal.gd")
 const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_journal.gd")
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
+const ToolNumbers = preload("res://addons/orca/scripts/tool_numbers.gd")
+const CardHeader = preload("res://addons/orca/scripts/card_header.gd")
 
 const SCHEMA_VERSION := 1
 const MAX_MESSAGE_TIMESTAMP := 253402300800.0 # 10000-01-01T00:00:00Z
@@ -422,6 +424,7 @@ func _sanitize_event(raw, context_validated: bool = false) -> Dictionary:
 					arguments.erase(key)
 			event["arguments"] = arguments
 			var outcome := str(raw.get("outcome", "completed"))
+			if outcome in CardHeader.ACTIVITY_BADGES: outcome = "failed"
 			event["outcome"] = _bounded_text(outcome, 32) if _redact_message_ids(outcome) == outcome else "failed"
 			if event["name"] in [TextAttachments.Manager.NAME, FileReferences.TOOL] or event["name"] in IsolatedJob.TOOL_NAMES:
 				if not TextAttachments.Manager.valid_activity_id(event["id"]):
@@ -436,6 +439,9 @@ func _sanitize_event(raw, context_validated: bool = false) -> Dictionary:
 					event["summary"] = FileReferences.EXPIRED_ACTIVITY if event["name"] == FileReferences.TOOL else TextAttachments.Manager.EXPIRED_ERROR
 				return event
 			event["summary"] = _bounded_text(_redact_message_ids(str(raw.get("summary", ""))), MAX_SUMMARY_CHARS)
+			var detail := activity_detail(name, event["outcome"])
+			if not detail.is_empty() and raw.get("activity_detail") == detail:
+				event["activity_detail"] = detail
 			if event["name"] in ["inspect_mcp", "blender_workspace", "blender_session"]:
 				event["summary"] = ("Live Blender operation completed." if event["outcome"] == "completed" else "Live Blender operation did not complete.") if event["name"] == "blender_session" else "MCP inspection completed." if event["outcome"] == "completed" else "MCP inspection did not complete."
 				return event
@@ -488,6 +494,35 @@ static func sanitize_message_time(message: Dictionary) -> Dictionary:
 func _valid_activity_name(name: Variant) -> bool:
 	return name is String and not name.is_empty() and name != "unknown" and name.length() <= 80 \
 		and ("_" + name.replace("-", "_")).is_valid_ascii_identifier() and _redact_message_ids(name) == name
+
+
+static func activity_detail(tool_name: String, outcome: String) -> String:
+	# Display metadata only. Never recover live evidence or a retry from History.
+	if tool_name == "inspect_editor_scene" and outcome == "completed": return "confirmed_absent"
+	if tool_name == "discover_dependencies" and outcome == "completed": return "successful_retry"
+	if tool_name == "propose_scene_changes" and outcome == "failed": return "unsupported_operation"
+	return ""
+
+
+static func lookup_arguments(raw: Dictionary, tool_name: String) -> Dictionary:
+	var result := {}
+	if raw.get("filepath") is String:
+		result["filepath"] = raw["filepath"].left(512)
+	if tool_name == "read_gdscript_function":
+		if raw.get("function_name") is String:
+			result["function_name"] = raw["function_name"].left(128)
+		if ToolNumbers.is_safe_integer(raw.get("start_line_hint")) and raw["start_line_hint"] > 0:
+			result["start_line_hint"] = int(raw["start_line_hint"])
+		if raw.get("include_documentation") is bool:
+			result["include_documentation"] = raw["include_documentation"]
+	elif tool_name == "discover_dependencies":
+		if raw.get("direction") in ["forward", "reverse"]:
+			result["direction"] = raw["direction"]
+		if ToolNumbers.is_safe_integer(raw.get("max_depth")):
+			result["max_depth"] = clampi(int(raw["max_depth"]), 1, 3)
+		if ToolNumbers.is_safe_integer(raw.get("max_results")):
+			result["max_results"] = clampi(int(raw["max_results"]), 1, 100)
+	return result
 
 
 func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
@@ -544,26 +579,8 @@ func _sanitize_tool_arguments(raw, tool_name: String = "") -> Dictionary:
 		if typeof(raw.get("include_inherited")) == TYPE_BOOL:
 			result["include_inherited"] = raw["include_inherited"]
 		return result
-	if tool_name == "read_gdscript_function":
-		if typeof(raw.get("filepath")) == TYPE_STRING:
-			result["filepath"] = _bounded_text(str(raw["filepath"]), 512)
-		if typeof(raw.get("function_name")) == TYPE_STRING:
-			result["function_name"] = _bounded_text(str(raw["function_name"]), 128)
-		if typeof(raw.get("start_line_hint")) in [TYPE_INT, TYPE_FLOAT]:
-			result["start_line_hint"] = maxi(1, int(raw["start_line_hint"]))
-		if typeof(raw.get("include_documentation")) == TYPE_BOOL:
-			result["include_documentation"] = raw["include_documentation"]
-		return result
-	if tool_name == "discover_dependencies":
-		if typeof(raw.get("filepath")) == TYPE_STRING:
-			result["filepath"] = _bounded_text(str(raw["filepath"]), 512)
-		if typeof(raw.get("direction")) == TYPE_STRING and str(raw["direction"]) in ["forward", "reverse"]:
-			result["direction"] = raw["direction"]
-		if typeof(raw.get("max_depth")) in [TYPE_INT, TYPE_FLOAT]:
-			result["max_depth"] = clampi(int(raw["max_depth"]), 1, 3)
-		if typeof(raw.get("max_results")) in [TYPE_INT, TYPE_FLOAT]:
-			result["max_results"] = clampi(int(raw["max_results"]), 1, 100)
-		return result
+	if tool_name in ["read_gdscript_function", "discover_dependencies"]:
+		return lookup_arguments(raw, tool_name)
 	if tool_name == "inspect_scene":
 		for field in ["node_path", "property_filter"]:
 			if typeof(raw.get(field)) == TYPE_STRING: result[field] = _bounded_text(str(raw[field]), 512 if field == "node_path" else 128)
@@ -624,11 +641,9 @@ func _sanitize_continuation(raw, context_validated: bool = false) -> Array:
 
 
 func _redact_message_ids(text: String) -> String:
-	# Both handle formats require an underscore. Avoid case-insensitive
-	# searches over old messages that cannot contain either handle.
-	if not text.contains("_"):
-		return text
-	return IsolatedJob.redact_ids(FileReferences.redact_ids(text))
+	var redacted := ImageAttachments.redact_source_ids(text)
+	# File reference and job IDs require an underscore.
+	return IsolatedJob.redact_ids(FileReferences.redact_ids(redacted)) if redacted.contains("_") else redacted
 
 
 func _sanitize_usage(raw) -> Dictionary:

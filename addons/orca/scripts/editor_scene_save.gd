@@ -6,6 +6,7 @@ extends RefCounted
 ## scene is never loaded or packed by this helper.
 const Boundary = preload("res://addons/orca/scripts/dependency_inspector.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
+const Source = preload("res://addons/orca/scripts/saved_scene_transform.gd")
 const MAX_FILES := 32
 const MAX_FILE_BYTES := 2 * 1024 * 1024
 const MAX_BYTES := 8 * 1024 * 1024
@@ -53,12 +54,13 @@ static func inspect(scene: Node, extra_paths: Array, authorization: Callable) ->
 	return {"success": true, "hashes": state["hashes"], "resources": live["snapshot"]}
 
 
-static func resource_state(scene: Node, hashes: Dictionary, authorization: Callable, compare_external: bool = false) -> Dictionary:
+static func resource_state(scene: Node, hashes: Dictionary, authorization: Callable, compare_external: bool = false, excluded_roots: Dictionary = {}) -> Dictionary:
 	var state := {"resources": {}, "nodes": {}, "visiting": {}, "work": 0, "bytes": 0, "deadline": Time.get_ticks_msec() + TIMEOUT_MS, "hashes": hashes, "authorization": authorization, "external": {}}
 	var pending: Array[Node] = [scene]
 	while not pending.is_empty():
 		if not _active(state): return _error("Native save inspection reached its permission/time bound.")
 		var node := pending.pop_back() as Node
+		if excluded_roots.has(node.get_instance_id()): continue
 		if state["nodes"].size() + pending.size() + node.get_child_count(false) >= MAX_NODES: return _error("Native saving exceeds its node bound.")
 		if ClassDB.class_get_api_type(node.get_class()) != ClassDB.API_CORE: return _error("Custom native nodes need user-owned saving.")
 		var script := node.get_script() as GDScript
@@ -124,6 +126,39 @@ static func check_hashes(hashes: Dictionary, except_path: String = "", dirty_pat
 		var read := _read(path, state, path == dirty_path)
 		if not read.get("success", false): return str(read["error"])
 		if state["hashes"][path] != hashes[path]: return "A save source changed: " + str(path)
+	return ""
+
+
+static func check_recovery_dependencies(path: String, old_content: String) -> String:
+	# The checkpoint restores old text, not the current file. Follow its saved
+	# dependency chain without loading/instantiating any scene or resource.
+	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	var source := Source.parse_source(old_content, deadline)
+	if not source.get("success", false): return source["error"]
+	var checked := {path: true}
+	var pending: Array = source.external.values().map(func(reference): return reference.path)
+	while not pending.is_empty():
+		if Time.get_ticks_msec() >= deadline or pending.size() + checked.size() > MAX_FILES * 4:
+			return "Recovery dependency inspection exceeded its bound."
+		var dependency: String = pending.pop_back()
+		if checked.has(dependency): continue
+		if checked.size() >= MAX_FILES:
+			return "Recovery dependency inspection exceeded its file limit."
+		var error := Boundary._validate_project_file(dependency)
+		if not error.is_empty(): return error
+		if EditorContext.has_unsaved_file(dependency): return "A recovery dependency has unsaved edits: " + dependency
+		var file := FileAccess.open(dependency, FileAccess.READ)
+		if file == null or file.get_length() > MAX_FILE_BYTES:
+			return "A recovery dependency is unavailable or exceeds 2 MiB: " + dependency
+		file.close()
+		checked[dependency] = true
+		var descriptors := ResourceLoader.get_dependencies(dependency)
+		if descriptors.size() + pending.size() + checked.size() > MAX_FILES * 4:
+			return "Recovery dependency inspection exceeded its bound."
+		for descriptor in descriptors:
+			var resolved := Boundary._normalize_dependency_descriptor(descriptor)
+			if resolved.is_empty(): return "An external dependency could not be resolved in " + dependency
+			pending.append(resolved)
 	return ""
 
 
@@ -259,6 +294,8 @@ static func _resource(resource: Resource, state: Dictionary, depth: int) -> Dict
 	if path.begins_with("res://") and not path.contains("::"):
 		if not state["hashes"].has(path): return _error("A live native resource has no saved source binding.")
 		if path.get_extension().to_lower() == "ttf" and (resource.get_class() != "FontFile" or not str(values.get("data", "")).ends_with(":" + str(state["hashes"][path]))): return _error("The live TrueType font does not match its reviewed source bytes.")
+		if state["external"].has(path) and state["external"][path] != signature:
+			return _error("Live resources disagree about the saved state of " + path)
 		state["external"][path] = signature
 	return {"success": true, "signature": signature}
 

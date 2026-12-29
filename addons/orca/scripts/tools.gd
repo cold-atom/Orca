@@ -16,9 +16,11 @@ const MainSceneProposal = preload("res://addons/orca/scripts/main_scene_proposal
 const ProjectSettingsProposal = preload("res://addons/orca/scripts/project_settings_proposal.gd")
 const SceneProposal = preload("res://addons/orca/scripts/scene_proposal.gd")
 const EditorSceneTransaction = preload("res://addons/orca/scripts/editor_scene_transaction.gd")
+const EditorSceneSave = preload("res://addons/orca/scripts/editor_scene_save.gd")
 const EditorTransformTransaction = preload("res://addons/orca/scripts/editor_transform_transaction.gd")
 const EditorSceneInstanceTransaction = preload("res://addons/orca/scripts/editor_scene_instance_transaction.gd")
 const EditorInstanceRemoval = preload("res://addons/orca/scripts/editor_instance_removal.gd")
+const ToolNumbers = preload("res://addons/orca/scripts/tool_numbers.gd")
 const SceneInstanceProposal = preload("res://addons/orca/scripts/scene_instance_proposal.gd")
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const ProjectSkills = preload("res://addons/orca/scripts/project_skills.gd")
@@ -590,20 +592,23 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 				return _tool_error("list_directory accepts string path and optional boolean include_sidecars.")
 			return _list_directory(arguments.get("path", "res://"), arguments.get("include_sidecars", false))
 		"read_file":
+			for field in ["start_line", "end_line"]:
+				if arguments.has(field) and not ToolNumbers.is_safe_integer(arguments[field]):
+					return _tool_error(field + " must be an integer within the safe JSON integer range.")
 			var filepath = arguments.get("filepath", "")
 			return _read_file(filepath, int(arguments.get("start_line", 1)), int(arguments.get("end_line", 0)))
 		"search_files":
 			if not _only_arguments(arguments, ["query", "path", "file_glob", "case_sensitive", "max_results"]) or typeof(arguments.get("query")) != TYPE_STRING or typeof(arguments.get("path", "res://")) != TYPE_STRING or typeof(arguments.get("file_glob", "*")) != TYPE_STRING or typeof(arguments.get("case_sensitive", false)) != TYPE_BOOL:
 				return _tool_error("search_files accepts literal query, path, filename filter, case_sensitive and max_results only.")
-			var limit = arguments.get("max_results", MAX_SEARCH_RESULTS)
-			if typeof(limit) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(limit)) or float(limit) != floorf(float(limit)) or int(limit) < 1 or int(limit) > MAX_SEARCH_RESULTS:
+			var limit = arguments.get("max_results", 100)
+			if not _is_integer_number(limit) or limit < 1 or limit > MAX_SEARCH_RESULTS:
 				return _tool_error("max_results must be an integer from 1 to 200.")
 			return _search_files(
 				str(arguments.get("query", "")),
 				str(arguments.get("path", "res://")),
 				str(arguments.get("file_glob", "*")),
 				bool(arguments.get("case_sensitive", false)),
-				int(arguments.get("max_results", 100))
+				int(limit)
 			)
 		"get_editor_context":
 			var context := EditorContext.capture()
@@ -738,8 +743,8 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 			if not _only_arguments(arguments, ["name", "relative_path", "start_line", "end_line", "expected_skill_hash"]) or typeof(arguments.get("name")) != TYPE_STRING or typeof(arguments.get("relative_path")) != TYPE_STRING or typeof(arguments.get("expected_skill_hash", "")) != TYPE_STRING:
 				return _tool_error("Supporting reads require an exact loaded skill and a relative text-file path.")
 			for field in ["start_line", "end_line"]:
-				if arguments.has(field) and (typeof(arguments[field]) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(arguments[field])) or float(arguments[field]) != floorf(float(arguments[field])) or int(arguments[field]) < 1):
-					return _tool_error("Supporting-file line ranges must be positive integers.")
+				if arguments.has(field) and (not ToolNumbers.is_safe_integer(arguments[field]) or arguments[field] < 1):
+					return _tool_error("Supporting-file line ranges must be positive integers within the safe JSON integer range.")
 			var loaded := ProjectSkills.load_supporting_file(arguments["name"], arguments["relative_path"], arguments.get("expected_skill_hash", ""), int(arguments.get("start_line", 1)), int(arguments.get("end_line", 0)))
 			if not loaded.get("success", false): return _tool_error(str(loaded.get("error", "Supporting read failed.")))
 			var data := loaded.duplicate(true)
@@ -1435,6 +1440,14 @@ static func revert_project_checkpoint(record: Dictionary, authorization: Callabl
 	proposal["new_content"] = current["content"]
 	proposal["new_hash"] = str(current["content"]).sha256_text()
 	proposal["_write_authorization"] = authorization
+	if record["kind"] == "editor_save" and record["old_content"].contains("[ext_resource"):
+		var dependency_error := EditorSceneSave.check_recovery_dependencies(record["filepath"], record["old_content"])
+		if not dependency_error.is_empty():
+			return "Conflict: Restore the original scene dependencies first. " + dependency_error
+		proposal["_write_authorization"] = func():
+			return authorization.call() and not EditorContext.is_scene_open(record["filepath"]) \
+				and not EditorContext.has_unsaved_file(record["filepath"]) \
+				and EditorSceneSave.check_recovery_dependencies(record["filepath"], record["old_content"]).is_empty()
 	if record["kind"] in ["input_map", "main_scene", "project_settings"]:
 		var rebuilt := _checkpoint_configuration(proposal)
 		if not rebuilt.get("success", false): return "Conflict: " + str(rebuilt["error"])

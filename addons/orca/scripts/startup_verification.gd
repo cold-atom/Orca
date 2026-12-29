@@ -32,7 +32,7 @@ var _image_import_limit_reached := false
 var editor_save_matches: Callable
 
 
-func reset(user_text: String = "", enabled: bool = true) -> void:
+func reset(user_text: String = "", enabled: bool = true, no_run: bool = false) -> void:
 	revision = 0
 	changed_paths.clear()
 	status = "pending"
@@ -43,7 +43,7 @@ func reset(user_text: String = "", enabled: bool = true) -> void:
 	_evidence.clear()
 	_expected_image_imports.clear()
 	_image_import_limit_reached = false
-	_explicit_no_run = explicitly_skips_run(user_text)
+	_explicit_no_run = no_run or explicitly_skips_run(user_text)
 	_enabled = enabled and not _explicit_no_run
 
 
@@ -59,6 +59,10 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 		scene_path = ""
 		set_disposition("pending" if _enabled else "skipped", "" if _enabled else "Execution was disabled for this turn.")
 		if outcome != "applied": _blocked_change = "Check file recovery before running a startup test."
+		if proposal.has("cleanup_level"):
+			# Absence of the deleted files alone does not prove we started the
+			# level from which the instance was removed in the previous turn.
+			changed_paths[proposal.cleanup_level] = {"text_hash": proposal.cleanup_level_hash}
 		for file in files:
 			if changed_paths.size() >= MAX_FILES and not changed_paths.has(file):
 				_blocked_change = "The changed-source binding exceeds its 32-file limit."
@@ -100,9 +104,9 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 			expected["text_hash"] = str(proposal.get("new_content", "")).sha256_text()
 		if not assignments.is_empty(): expected["sprite_assignments"] = assignments
 		changed_paths[path] = expected
-	# Sprite image references follow their specific live assignment, so a
-	# superseded texture is no longer part of the startup obligation.
-	if not sprite_assignment:
+	# Removed prefabs are Undo provenance, not changes that must be reached
+	# at startup. The editor transaction still verifies their reviewed hashes.
+	if not sprite_assignment and proposal.get("editor_validation") != "instance_removal":
 		for reference in proposal.get("reference_hashes", {}):
 			if changed_paths.size() >= MAX_FILES and not changed_paths.has(reference):
 				_blocked_change = "The changed-source binding exceeds its 32-file limit."

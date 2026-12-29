@@ -141,6 +141,10 @@ func _automatic_save_authorized(proposal: Dictionary, authorization: Callable) -
 	var live := _live_snapshot()
 	if not resources.get("success", false) or resources.get("snapshot") != _save_expected or not live.get("success", false) or live["snapshot"] != _after or not _history_matches() or _save_history_invalidated: return {"success": false, "saved": false, "message": "Native scene/resource state changed before saving; save pending."}
 	if not authorization.call(): return {"success": false, "saved": false, "message": "Automatic saving was revoked."}
+	# A linked scene transaction may still be observable from a background tab.
+	# save_scene_as always writes the current tab, including after a checkpoint callback.
+	if EditorInterface.get_edited_scene_root() != _root.get_ref():
+		return {"success": false, "saved": false, "message": "The active tab changed; save the edited level yourself."}
 	_native_saving = true
 	EditorInterface.save_scene_as(_proposal["filepath"], false)
 	_native_saving = false

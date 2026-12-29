@@ -33,6 +33,7 @@ CASES = {
     "configured_command_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/configured_command_fixture.py"],
     "disk_helper_editor_test.gd": ["startup_verification_editor_test.gd"],
     "project_files_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/project_file_uid_probe.gd"],
+    "asset_cleanup_editor_test.gd": ["startup_verification_editor_test.gd"],
     "local_asset_import_editor_test.gd": ["startup_verification_editor_test.gd"],
     "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -83,6 +84,7 @@ CASES = {
 }
 HELPER_CASES = {
     "analytics_editor_test.gd",
+    "asset_cleanup_editor_test.gd",
     "auto_apply_editor_test.gd",
     "blender_session_editor_test.gd",
     "blender_workspace_editor_test.gd",
@@ -474,7 +476,7 @@ def main() -> int:
                          help="Locally built PDF worker for the PDF attachment and isolated project-results tests")
     parser.add_argument("--media-worker", type=Path, default=ROOT / ".ci/media-worker/media_worker_linux.x86_64",
                         help="Locally built media worker for media_attachment_editor_test.gd")
-    parser.add_argument("--platformer-source", type=Path, help="Opt-in local Platformer copy with the saved paid-exit prefab and input binding")
+    parser.add_argument("--platformer-source", type=Path, help="Opt-in local Platformer copy for the paid exit or linked logo case")
     parser.add_argument("--blender-lab-executable", type=Path, help="Opt-in MCP acceptance against an installed official server and an already open default Blender scene")
     parser.add_argument("--blender-workspace-executable", type=Path, help="Opt-in owned Blender workspace acceptance; starts only a disposable workspace")
     parser.add_argument("--blender-session-executable", type=Path, help="Opt-in live-authoring acceptance in an owned disposable interactive Blender")
@@ -494,12 +496,18 @@ def main() -> int:
         parser.error("--post-update requires plugin_lifecycle_test.gd")
     if args.missing_runtime and args.case != "isolated_python_editor_test.gd":
         parser.error("--missing-runtime requires isolated_python_editor_test.gd")
-    if (args.case == "platformer_exit_editor_test.gd") != (args.platformer_source is not None):
-        parser.error("platformer_exit_editor_test.gd requires --platformer-source, and other cases do not use it")
-    if args.platformer_source is not None and not all((args.platformer_source / path).exists() for path in (
-        "project.godot", "assets", "scripts", "scenes/game.tscn", "scenes/level2.tscn", "scenes/level1_paid_exit.tscn",
-    )):
-        parser.error("Choose a Platformer source directory containing the two levels and saved paid-exit prefab")
+    if args.case == "platformer_exit_editor_test.gd" and args.platformer_source is None:
+        parser.error("platformer_exit_editor_test.gd requires --platformer-source")
+    if args.platformer_source is not None:
+        required = {
+            "platformer_exit_editor_test.gd": ("scenes/level2.tscn", "scenes/level1_paid_exit.tscn"),
+            "asset_cleanup_editor_test.gd": ("scenes/blender_logo.tscn", "assets/sprites/blender_logo.png"),
+        }
+        if args.case not in required:
+            parser.error("This case does not support --platformer-source")
+        for path in ("project.godot", "assets", "scripts", "scenes/game.tscn", *required[args.case]):
+            if not (args.platformer_source / path).exists():
+                parser.error(f"Platformer source is missing {path}")
     if args.blender_session_executable is not None:
         if args.case != "blender_session_editor_test.gd" or args.blender_lab_executable is None or not args.graphical:
             parser.error("Live authoring requires its editor case, --graphical and explicit Blender/MCP executables")
@@ -846,6 +854,7 @@ def main() -> int:
         marker = {
             "configured_command_editor_test.gd": "configured_command_editor_test: PASS",
             "project_files_editor_test.gd": "project_files_editor_test: PASS",
+            "asset_cleanup_editor_test.gd": "asset_cleanup_editor_test: PASS",
             "local_asset_import_editor_test.gd": "local_asset_import_editor_test: PASS",
             "platformer_exit_editor_test.gd": "platformer_exit_editor_test: PASS",
             "cloud_context_editor_test.gd": "cloud_context_editor_test: 0 failures",

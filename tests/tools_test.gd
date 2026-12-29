@@ -152,8 +152,14 @@ func _test_context_safe_saved_reads() -> void:
 	_expect(str(result["content"]).contains(packed) and model.contains("packed serialized array omitted") and not model.contains(packed), "readable source evidence must remain exact while model-facing packed data omission is explicit")
 	_expect(model.contains("Coins") and result["data"]["model_omitted_lines"] == [3], "packed lines must not hide subsequent node declarations or their original line numbers")
 	_expect(model.to_utf8_buffer().size() <= Tools.MAX_MODEL_READ_OUTPUT_BYTES and FileAccess.get_file_as_string(path) == source, "model output must remain bounded without changing source bytes")
-	var exact_line := Tools.execute_tool("read_file", {"filepath": path, "start_line": 3, "end_line": 3})
-	_expect(str(exact_line["model_content"]).contains(packed) and exact_line["data"]["model_omitted_lines"].is_empty() and exact_line["data"]["sha256"] == source.sha256_text(), "explicit single-line reads must retain exact packed data and a fresh hash instead of removing the capability to inspect terrain")
+	var exact_arguments: Dictionary = JSON.parse_string('{"filepath":"%s","start_line":3,"end_line":3}' % path)
+	var exact_line := Tools.execute_tool("read_file", exact_arguments)
+	_expect(str(exact_line["model_content"]).contains(packed) and exact_line["data"]["model_omitted_lines"].is_empty() and exact_line["data"]["sha256"] == source.sha256_text(), "explicit JSON single-line reads must retain exact packed data and a fresh hash instead of removing the capability to inspect terrain")
+	for field in ["start_line", "end_line"]:
+		for value in [true, "3", null, [], {}, 3.5, NAN, INF, -INF, 1e30, 9007199254740992]:
+			var rejected := Tools.execute_tool("read_file", {"filepath": path, field: value})
+			_expect(rejected.get("outcome") == "failed" and rejected.get("content", "").begins_with("Error: " + field),
+				"read_file should return a range error for invalid %s: %s" % [field, str(value)])
 	var short_read := Tools.execute_tool("read_file", {"filepath": path, "start_line": 1, "end_line": 1})
 	_expect(short_read["data"]["sha256"] == result["data"]["sha256"] and short_read["data"]["model_omitted_lines"].is_empty(), "a focused hash read must not require serializing the whole level")
 	var text_path := _fixture_path.path_join("large.txt")
@@ -171,12 +177,19 @@ func _test_read_only_intelligence_tools() -> void:
 	var created_skills_root := not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(skills_root))
 	_expect(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(skill_directory)) == OK, "tool skill fixture directory should be created")
 	_write(skill_directory.path_join("SKILL.md"), "---\nname: Tools Fixture\ndescription: Tool integration fixture\n---\nUse bounded reads.\n")
+	_write(skill_directory.path_join("reference.md"), "First line.\nSecond line.\n")
 	var skill := Tools.execute_tool("read_project_skill", {"name": "Tools Fixture"})
 	_expect(skill.get("success", false) and skill.get("outcome") == "completed", "read_project_skill should execute as a read-only tool")
 	_expect(str(skill.get("content", "")).contains("BEGIN PROJECT SKILL BODY"), "project skill content should retain its safety wrapper")
 	_expect(skill.get("data", {}).get("open_path") == skill_directory.path_join("SKILL.md"), "project skill results should include bounded navigation")
 	_expect(not Tools.execute_tool("read_project_skill", {"name": "tools fixture"}).get("success", true), "project skill names should match exactly")
 	_expect(not Tools.execute_tool("read_project_skill", {"name": "Tools Fixture", "extra": true}).get("success", true), "project skill execution should reject unknown fields")
+	var support_arguments: Dictionary = JSON.parse_string('{"name":"Tools Fixture","relative_path":"reference.md","start_line":2,"end_line":2}')
+	support_arguments["expected_skill_hash"] = skill.get("data", {}).get("sha256", "")
+	var support := Tools.execute_tool("read_project_skill_file", support_arguments)
+	_expect(support.get("success", false) and support.get("data", {}).get("start_line") == 2 and support.get("data", {}).get("end_line") == 2, "supporting-file reads should accept JSON-decoded line ranges")
+	support_arguments["end_line"] = JSON.parse_string("9007199254740992")
+	_expect(not Tools.execute_tool("read_project_skill_file", support_arguments).get("success", true), "supporting-file reads should reject unsafe integer line numbers")
 	_remove_tree(ProjectSettings.globalize_path(skill_directory))
 	if created_skills_root:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(skills_root))
@@ -195,6 +208,11 @@ func _test_read_only_intelligence_tools() -> void:
 	var dependencies := Tools.execute_tool("discover_dependencies", {"filepath": DEPENDENCY_FIXTURE, "direction": "forward"})
 	_expect(dependencies.get("success", false) and dependencies.get("data", {}).get("max_depth") == 1 and dependencies.get("data", {}).get("max_results") == 100, "dependency execution should apply optional defaults")
 	_expect(dependencies.get("data", {}).get("open_path") == DEPENDENCY_FIXTURE, "dependency results should include bounded target navigation")
+	var dependency_arguments: Dictionary = JSON.parse_string(
+		'{"filepath":"%s","direction":"forward","max_depth":2,"max_results":2}' % DEPENDENCY_FIXTURE
+	)
+	var limited_dependencies := Tools.execute_tool("discover_dependencies", dependency_arguments)
+	_expect(limited_dependencies.get("success", false) and limited_dependencies.get("data", {}).get("returned_node_count") == 2, "dependency dispatch should respect JSON-decoded limits")
 	_expect(not Tools.execute_tool("discover_dependencies", {"filepath": DEPENDENCY_FIXTURE, "direction": "forward", "extra": true}).get("success", true), "dependency execution should reject unknown fields")
 	var symbols := Tools.execute_tool("find_project_symbols", {"path": FUNCTION_FIXTURE, "query": "documented", "kind": "function"})
 	_expect(symbols.get("success", false) and symbols.get("outcome") == "completed" and symbols.get("data", {}).get("open_path") == FUNCTION_FIXTURE, "symbol lookup should dispatch as a read-only navigable tool")

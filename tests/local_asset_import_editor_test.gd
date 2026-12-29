@@ -5,6 +5,7 @@ const Chat = preload("res://addons/orca/scenes/chat_window.tscn")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Import = preload("res://addons/orca/scripts/local_asset_import.gd")
+const ProjectFiles = preload("res://addons/orca/scripts/project_file_operation.gd")
 const TextSave = preload("res://addons/orca/scripts/external_text_save.gd")
 const References = preload("res://addons/orca/scripts/asset_reference_folders.gd")
 const ReferencePanel = preload("res://addons/orca/scripts/asset_reference_panel.gd")
@@ -56,9 +57,10 @@ func _run() -> void:
 	var jpeg := source_folder.path_join("test.jpg")
 
 	controller.set_mode(Controller.AgentMode.PLAN)
-	_send("Please plan to import " + jpeg)
+	_pick_attachments([jpeg])
+	_send("Please plan to import the attached image.")
 	_expect(not _offered(), "Plan omits the import schema")
-	_call("plan", {"destination": FOLDER, "source_path": jpeg})
+	_call("plan", {"destination": FOLDER})
 	_expect(not view._change_cards.has("plan") and not FileAccess.file_exists(FOLDER + "test.jpg"), "a direct Plan call cannot open a review or write")
 	_expect(_tool_result("plan").contains("Plan mode"), "Plan denial returns the matching tool result")
 	await _finish_turn()
@@ -101,6 +103,8 @@ func _run() -> void:
 	pixels.clear()
 	await _test_live_sprite(large)
 	await _test_external_save()
+	view._start_new_session()
+	await _test_attached_image_import()
 
 	for fixture in [
 		["png", "test.png", "Texture2D"], ["webp", "test.webp", "Texture2D"],
@@ -212,6 +216,189 @@ func _run() -> void:
 	for failure in failures: print("FAIL: ", failure)
 	print("local_asset_import_editor_test: " + ("PASS" if failures.is_empty() else "FAIL"))
 	quit(0 if failures.is_empty() else 1)
+
+
+func _test_attached_image_import() -> void:
+	var project_folder := FOLDER.path_join("attached")
+	var source := source_folder.path_join("attached panorama.jpg")
+	var destination := project_folder.path_join(source.get_file())
+	var image := Image.create(2560, 32, false, Image.FORMAT_RGB8)
+	image.fill(Color.CORNFLOWER_BLUE)
+	_expect(image.save_jpg(source) == OK, "write a JPEG large enough to resize in chat")
+	var original_hash := FileAccess.get_sha256(source)
+	_pick_attachments([source])
+	_expect(view._draft_images.size() == 1 and view._draft_images[0]["resized"], "the paperclip attaches a resized preview")
+	_send("Can you import this image to our assets folder, in the attached subfolder?")
+	var ids: Array = controller._turn_image_sources.keys()
+	var request := JSON.stringify(api.requests[-1]["messages"])
+	_expect(ids.size() == 1 and request.contains(str(ids[0])) and request.contains(source.get_file())
+		and not request.contains(source_folder) and not request.contains(original_hash),
+		"the model gets the attachment identity and filename without the external path or hash")
+	_call("attachment_folder", {"operation": "create_folder", "path": project_folder}, ProjectFiles.NAME)
+	var folder_card = view._change_cards.get("attachment_folder")
+	_expect(is_instance_valid(folder_card) and not DirAccess.dir_exists_absolute(project_folder), "creating the requested subfolder has its own review")
+	if is_instance_valid(folder_card):
+		folder_card._apply.pressed.emit()
+	await _await_result("attachment_folder")
+	_call("attachment_import", {"destination": project_folder + "/"})
+	var card = view._change_cards.get("attachment_import")
+	_expect(is_instance_valid(card) and card._source.text.contains(source) and card._destination.text.contains(destination)
+		and card._approve.text == "Import" and view._asset_import_picker == null and not FileAccess.file_exists(destination),
+		"an attachment goes straight to an exact From/To review before copying")
+	if is_instance_valid(card):
+		card._approve.pressed.emit()
+	await _await_result("attachment_import")
+	_check_import("attachment_import", source, destination, "Texture2D")
+	_expect(FileAccess.get_sha256(source) == original_hash and FileAccess.get_sha256(destination) == original_hash,
+		"the original full-quality JPEG is copied byte for byte and left in Downloads")
+	_expect(not JSON.stringify(api.requests[-1]["messages"]).contains(source_folder)
+		and not JSON.stringify(view.session_store.load_session(view._session["id"])).contains(source_folder),
+		"the original attachment path stays out of follow-up requests and persisted History")
+	await _finish_turn()
+	_expect(controller._turn_image_sources.is_empty(), "a finished turn releases attachment sources")
+
+	# Select the project copy with its absolute filename (the project root has a colon).
+	_pick_attachments([ProjectSettings.globalize_path(destination)])
+	_send("Import this image into the folder that already contains it.")
+	var digest := FileAccess.get_sha256(destination + ".import")
+	var before_count: int = view._session.get("changed_file_count", 0)
+	_expect(JSON.stringify(api.requests[-1]["messages"]).contains(destination), "a project attachment exposes its exact res:// path")
+	_call("attachment_already_there", {"destination": destination, "source_path": destination})
+	await _await_result("attachment_already_there")
+	_expect(not view._change_cards.has("attachment_already_there") and _tool_result("attachment_already_there").contains("Already at the requested destination: " + destination)
+		and FileAccess.get_sha256(destination + ".import") == digest and view._session.get("changed_file_count", 0) == before_count,
+		"same-file import needs no review, copy or Godot metadata change")
+	var activity = view._tool_cards.get("attachment_already_there")
+	_expect(is_instance_valid(activity) and activity._validation_note.visible and activity._validation_note.text.contains(destination),
+		"the no-copy outcome shows the existing asset path in the chat")
+	_check_import_history("attachment_already_there", "no_changes", "Already at the requested destination")
+	await _finish_turn()
+	await _test_attached_project_image(destination, project_folder)
+	await _test_attached_image_batch(destination, project_folder)
+	await _test_stale_attachment(source, project_folder, image, original_hash)
+
+
+func _test_stale_attachment(source: String, folder: String, image: Image, original_hash: String) -> void:
+	_pick_attachments([source])
+	_send("Import the attached file as stale.jpg.")
+	var stale_id: String = controller._turn_image_sources.keys()[0]
+	var stale_target := folder.path_join("stale.jpg")
+	_call("attachment_stale", {"destination": stale_target, "source_path": stale_id})
+	var card = view._change_cards.get("attachment_stale")
+	image.fill(Color.FIREBRICK)
+	image.save_jpg(source)
+	_expect(is_instance_valid(card) and FileAccess.get_sha256(source) != original_hash, "the attached file changed after review")
+	if is_instance_valid(card):
+		card._approve.pressed.emit()
+	await _await_result("attachment_stale")
+	_expect(_tool_result("attachment_stale").contains(Import.ATTACHED_IMAGE_CHANGED) and not FileAccess.file_exists(stale_target),
+		"changed original bytes cannot be imported through an earlier attachment")
+	api.complete({"content": "Import skipped for " + stale_id + "."})
+	await process_frame
+	_expect(not JSON.stringify(view.session_store.load_session(view._session["id"])).contains(stale_id),
+		"an identity echoed by the model does not persist in History")
+	_send("Try that old attachment again.")
+	_expect(not JSON.stringify(api.requests[-1]["messages"]).contains(stale_id),
+		"settled tool pairs no longer expose the old identity on later requests")
+	_call("attachment_expired", {"destination": stale_target, "source_path": stale_id})
+	await _await_result("attachment_expired")
+	_expect(_tool_result("attachment_expired").contains("No matching file-backed image") and not view._change_cards.has("attachment_expired"),
+		"a historical image identity cannot open a review or fall back to the picker")
+	await _finish_turn()
+	_pick_attachments([source])
+	_send("Import the attached image pending my approval.")
+	_call("attachment_stop", {"destination": stale_target})
+	_expect(view._change_cards.has("attachment_stop"), "a fresh attachment opens a reviewed import")
+	controller.cancel_current_request()
+	_expect(controller._turn_image_sources.is_empty() and not FileAccess.file_exists(stale_target),
+		"Stop retires the attachment without publishing it")
+
+
+func _test_attached_project_image(source: String, folder: String) -> void:
+	var copy_path := folder.path_join("project image.jpg")
+	_expect(view._attach_files([source]), "a Godot FileSystem image drop retains project identity")
+	_send("Copy the attached project image with a different name.")
+	_call("attachment_duplicate", {"destination": copy_path})
+	var card = view._change_cards.get("attachment_duplicate")
+	_expect(is_instance_valid(card) and card._paths.text.contains(source) and card._paths.text.contains(copy_path),
+		"an attached project image is copied through the reviewed project file operation")
+	if is_instance_valid(card):
+		card._apply.pressed.emit()
+	await _await_result("attachment_duplicate")
+	await _finish_turn()
+	var hash := FileAccess.get_sha256(source)
+	await _wait_for_texture(copy_path, hash)
+	var uid := ResourceLoader.get_resource_uid(copy_path)
+	_expect(FileAccess.get_sha256(copy_path) == hash and uid != -1 and uid != ResourceLoader.get_resource_uid(source),
+		"the project copy retains the source bytes and has its own Godot UID")
+
+	var consumer := folder.path_join("consumer.tscn")
+	var saved := '[gd_scene format=3]\n\n[ext_resource type="Texture2D" path="%s" id="1"]\n\n[node name="Art" type="Sprite2D"]\ntexture = ExtResource("1")\n' % copy_path
+	FileAccess.open(consumer, FileAccess.WRITE).store_string(saved)
+	_expect(view._attach_files([copy_path]), "attach the project copy to move it")
+	_send("Move the attached project image into the main assets images folder.")
+	var move_target := FOLDER.path_join(copy_path.get_file())
+	_call("attachment_move", {"operation": "move", "path": copy_path, "destination": move_target}, ProjectFiles.NAME)
+	card = view._change_cards.get("attachment_move")
+	_expect(is_instance_valid(card) and FileAccess.get_file_as_string(consumer) == saved, "moving the project image waits for review before changing saved references")
+	if is_instance_valid(card):
+		card._apply.pressed.emit()
+	await _await_result("attachment_move")
+	await _finish_turn()
+	await _wait_for_texture(move_target, hash)
+	_expect(not FileAccess.file_exists(copy_path) and FileAccess.get_sha256(move_target) == hash
+		and ResourceLoader.get_resource_uid(move_target) == uid and FileAccess.get_file_as_string(consumer) == saved.replace(copy_path, move_target),
+		"the move preserves exact bytes, UID and the dependent scene reference")
+
+
+func _test_attached_image_batch(project_image: String, folder: String) -> void:
+	var first := source_folder.path_join("attachment A.png")
+	var second := source_folder.path_join("attachment B.png")
+	var removed := source_folder.path_join("attachment removed.png")
+	for path in [first, second, removed]:
+		_expect(DirAccess.copy_absolute(source_folder.path_join("test.png"), path) == OK, "write a batch source with identical preview pixels")
+	_pick_attachments([first, removed, ProjectSettings.globalize_path(project_image), second])
+	view._remove_draft_image(1)
+	_send("Import all three attached images into the same folder.")
+	_call("attachment_ambiguous", {"destination": folder + "/"})
+	await _await_result("attachment_ambiguous")
+	_expect(not view._change_cards.has("attachment_ambiguous") and _tool_result("attachment_ambiguous").contains("Use a listed attachment:// image ID"),
+		"an unspecified source cannot guess among multiple images or open a redundant picker")
+	_call("attachment_batch", {"destination": folder + "/", "source_path": Import.ALL_ATTACHED_IMAGES})
+	var card = view._change_cards.get("attachment_batch")
+	_expect(is_instance_valid(card) and card._proposal.get("asset_selection", []).size() == 2 \
+		and card._source.text.contains(first) and card._source.text.contains(second)
+		and not card._source.text.contains(removed) and card._detail.text.contains(project_image),
+		"the batch lists only the retained originals to copy and shows the project image already there")
+	if is_instance_valid(card):
+		card._approve.pressed.emit()
+	await _await_result("attachment_batch")
+	for path in [first, second]:
+		_check_import("attachment_batch", path, folder.path_join(path.get_file()), "Texture2D")
+	_expect(_tool_result("attachment_batch").contains("Already at the requested destination: " + project_image)
+		and not FileAccess.file_exists(folder.path_join(removed.get_file())), "the receipt distinguishes existing assets and copies; removed drafts stay excluded")
+	await _finish_turn()
+
+
+func _pick_attachments(paths: PackedStringArray) -> void:
+	view.image_button.pressed.emit()
+	var picker: FileDialog = view._image_picker
+	_expect(is_instance_valid(picker), "open the composer attachment picker")
+	if is_instance_valid(picker):
+		picker.hide()
+		picker.files_selected.emit(paths)
+	_expect(view._draft_images.size() == paths.size(), "the composer accepted all selected images")
+
+
+func _wait_for_texture(path: String, hash: String) -> void:
+	var filesystem := EditorInterface.get_resource_filesystem()
+	var deadline := Time.get_ticks_msec() + 5000
+	while Time.get_ticks_msec() < deadline:
+		if not filesystem.is_scanning() and not filesystem.is_importing() \
+				and Import._verified_import(path, hash, FileAccess.get_size(path)):
+			return
+		await process_frame
+	_expect(false, "Godot imported " + path)
 
 
 func _test_asset_cleanup(source: String) -> void:

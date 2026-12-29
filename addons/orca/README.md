@@ -163,6 +163,13 @@ duplicate a single file, or delete a file or folder. Save your work and close
 affected tabs first. Each operation has its own review, even with Auto apply.
 Check the paths and reference changes before choosing **Apply** or **Delete**.
 
+For a linked image such as a logo, Orca can remove its placement and save an
+eligible clean level with **Auto apply**. In review mode, or if you already had
+unsaved edits, save the level yourself. To also delete the unused project
+files, close the saved level tab to release its Undo history, then choose
+**Continue cleanup** on the removal card. Verify the scene, image and `.import`
+sidecar on the **Delete** review. Use **Revert** to restore the files together.
+
 Moves keep Godot UIDs and update supported `ext_resource` paths in saved
 `.tscn` and `.tres` files. Copies get separate identities. Orca blocks known
 unsupported links and referenced deletions. Check paths built at runtime
@@ -424,6 +431,7 @@ extract, render, or import assets. Reattach for a new turn.
 - Choose a vision-capable model and click the paperclip. Select up to four PNG, JPEG or WebP still images per message in addition to text files.
 - Paste a screenshot into the prompt with Ctrl/Cmd+V or the context menu. Drag existing images from Godot's **FileSystem** dock anywhere over the conversation or prompt. The highlighted area shows where to drop them.
 - Thumbnails float above the input with Remove and larger-preview actions; submitted images restore with conversation history.
+- In Work, ask Orca to import an attached file into a project folder. The review shows the original file and exact destination; click **Import** without picking the file again. If the image is already there, Orca can use it directly. For a project image in another folder, ask Orca to move it or make a copy.
 - Image capability is model/endpoint-specific. Unconfirmed profiles offer an explicit setting under Provider; vision support does not enable Agent tools.
 - Sessions can switch between vision and text-only models. Earlier images become placeholders only in text-only request copies; original previews/history remain intact and images return to vision requests when retained in context. New drafts still require confirmed image input, and active tool turns retain one model/image policy.
 - Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Animated images, Office document parsing and automatic screenshots are unavailable. See [Video and audio](#video-and-audio-unreleased) for the separate, bounded media workflows.

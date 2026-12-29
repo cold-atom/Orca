@@ -23,9 +23,14 @@ func _run() -> void:
 
 
 func _test_forward_bfs() -> void:
-	var result: Dictionary = DependencyInspector.inspect(_args(ROOT, "forward", 3, 100))
-	_expect(result.get("success", false), "forward dependency inspection should succeed")
+	var arguments: Dictionary = JSON.parse_string(
+		'{"filepath":"%s","direction":"forward","max_depth":2,"max_results":10}' % ROOT
+	)
+	var result := DependencyInspector.inspect(arguments)
+	_expect(result.get("success", false), "forward dependency inspection should accept JSON-decoded integer limits")
 	var report: Dictionary = result.get("report", {})
+	_expect(typeof(report.get("max_depth")) == TYPE_INT and report.get("max_depth") == 2, "the JSON depth limit should normalize to a native integer")
+	_expect(typeof(report.get("max_results")) == TYPE_INT and report.get("max_results") == 10, "the JSON result limit should normalize to a native integer")
 	_expect(_paths(report.get("nodes", [])) == [BRANCH_A, BRANCH_B, LEAF], "forward traversal should be deterministic breadth-first order")
 	_expect(_depths(report.get("nodes", [])) == [1, 1, 2], "forward traversal should report shortest BFS depths")
 	_expect(report.get("source") == "resource_loader_serialized_dependencies", "the report should identify serialized ResourceLoader semantics")
@@ -53,12 +58,19 @@ func _test_bounds_and_serialization() -> void:
 	var defaults: Dictionary = DependencyInspector.inspect({"filepath": ROOT, "direction": "forward"})
 	_expect(defaults.get("success", false), "dependency limits should be optional")
 	_expect(defaults.get("report", {}).get("max_depth") == 1 and defaults.get("report", {}).get("max_results") == 100, "optional dependency limits should default to 1 and 100")
-	var shallow: Dictionary = DependencyInspector.inspect(_args(ROOT, "forward", 0, 999))
+	var shallow_arguments: Dictionary = JSON.parse_string(
+		'{"filepath":"%s","direction":"forward","max_depth":-9007199254740991,"max_results":9007199254740991}' % ROOT
+	)
+	var shallow := DependencyInspector.inspect(shallow_arguments)
 	var report: Dictionary = shallow.get("report", {})
-	_expect(report.get("max_depth") == 1 and report.get("max_results") == 100, "requested limits should clamp to documented bounds")
+	_expect(report.get("max_depth") == 1 and report.get("max_results") == 100, "safe integer limits should clamp to documented bounds")
 	_expect(_paths(report.get("nodes", [])) == [BRANCH_A, BRANCH_B], "the clamped depth should prevent transitive traversal")
-	var limited: Dictionary = DependencyInspector.inspect(_args(ROOT, "forward", 3, 1))
+	var limited_arguments: Dictionary = JSON.parse_string(
+		'{"filepath":"%s","direction":"forward","max_depth":1e3,"max_results":0}' % ROOT
+	)
+	var limited := DependencyInspector.inspect(limited_arguments)
 	var limited_report: Dictionary = limited.get("report", {})
+	_expect(limited_report.get("max_depth") == 3 and limited_report.get("max_results") == 1, "depth and results should clamp at either end of their ranges")
 	_expect(limited_report.get("returned_node_count") == 1, "max_results should bound returned dependency nodes")
 	_expect(limited_report.get("truncation", {}).get("reasons", []).has("result_limit"), "result truncation should expose its reason")
 	var content := str(limited.get("content", ""))
@@ -81,7 +93,6 @@ func _test_rejections() -> void:
 		{"filepath": ROOT, "max_depth": 1},
 		{"filepath": ROOT, "direction": "sideways", "max_depth": 1, "max_results": 10},
 		{"filepath": 42, "direction": "forward", "max_depth": 1, "max_results": 10},
-		{"filepath": ROOT, "direction": "forward", "max_depth": 1.0, "max_results": 10},
 		{"filepath": ROOT, "direction": "forward", "max_depth": 1, "max_results": 10, "extra": true},
 		{"filepath": "/tmp/outside.tres", "direction": "forward", "max_depth": 1, "max_results": 10},
 		{"filepath": "res://addons/orca/plugin.cfg", "direction": "forward", "max_depth": 1, "max_results": 10},
@@ -89,6 +100,12 @@ func _test_rejections() -> void:
 		{"filepath": "res://tests/fixtures/missing.tres", "direction": "forward", "max_depth": 1, "max_results": 10}
 	]:
 		_expect(not DependencyInspector.inspect(arguments).get("success", true), "invalid dependency inspector arguments or paths should fail")
+	for field in ["max_depth", "max_results"]:
+		for value in [true, "2", null, [], {}, 2.5, NAN, INF, -INF, 1e30, -1e30,
+				9007199254740992, -9007199254740992, JSON.parse_string("9007199254740993")]:
+			var result := DependencyInspector.inspect({"filepath": ROOT, "direction": "forward", field: value})
+			_expect(not result.get("success", true) and result.get("error", "").begins_with(field),
+				"%s should reject an invalid integer limit: %s" % [field, str(value)])
 
 
 func _args(filepath: String, direction: String, max_depth: int, max_results: int) -> Dictionary:

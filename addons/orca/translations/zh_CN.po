@@ -1110,6 +1110,9 @@ msgstr "当前模型：%s\n点击配置"
 msgid "Send message"
 msgstr "发送消息"
 
+msgid "View latest"
+msgstr "查看最新内容"
+
 msgid "Stop response (draft text is kept)"
 msgstr "停止回复（保留草稿）"
 
@@ -1211,6 +1214,54 @@ msgstr "进行中"
 
 msgid "Completed"
 msgstr "已完成"
+
+msgid "Completed with issues"
+msgstr "已完成（部分失败）"
+
+msgid "Partially completed"
+msgstr "部分完成"
+
+msgid "Node absent"
+msgstr "节点不存在"
+
+msgid "A node was confirmed absent."
+msgstr "已确认一个节点不存在。"
+
+msgid "Retry succeeded"
+msgstr "重试成功"
+
+msgid "Dependency lookup succeeded on retry."
+msgstr "重试后成功查找依赖关系。"
+
+msgid "Not supported"
+msgstr "不支持"
+
+msgid "Level closed; Undo is unavailable."
+msgstr "关卡已关闭，无法撤销。"
+
+msgid "Continue cleanup"
+msgstr "继续清理"
+
+msgid "To delete the project files, close the saved %s tab first. Closing ends its Undo history."
+msgstr "要删除项目文件，请先关闭已保存的 %s 标签页。关闭后将失去该标签页的撤销历史。"
+
+msgid "Continue to check whether %s and %s can be deleted. Deletion requires review."
+msgstr "继续检查是否可以删除 %s 和 %s。删除前需要审核。"
+
+msgid "Finish or clear the current draft before continuing cleanup."
+msgstr "请先完成或清空当前草稿，再继续清理。"
+
+msgid "Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."
+msgstr "清理要求已保存的文件未变，关卡已关闭，且没有未保存的修改。请重新检查项目后再继续。"
+
+msgid "Continue cleanup after removing the instance from %s. Recheck references and propose deletion of %s and %s only if both are unused. Leave other files alone."
+msgstr "从 %s 移除实例后继续清理。重新检查引用，仅在 %s 和 %s 均未使用时提议删除这两个文件。不要修改其他文件。"
+
+msgid "Do not run the game."
+msgstr "不要运行游戏。"
+
+msgid "Delete removes every file listed above.\n"
+msgstr "点击“删除”将移除上面列出的所有文件。\n"
 
 msgid "Blocked"
 msgstr "受阻"
@@ -3656,6 +3707,9 @@ msgstr "允许 Orca 通过 %s 自动检查、创建、编辑、预览和导出�
 
 msgid "Validated the saved native transform and instance provenance without loading scenes or scripts."
 msgstr "已验证保存的原生变换及实例来源，未加载场景或脚本。"
+
+msgid "Already there"
+msgstr "已在目标位置"
 
 msgid "Import local asset"
 msgstr "导入本地资产"

@@ -9,6 +9,7 @@ const MAX_SCAN_NODES := 100
 const MAX_SCAN_EDGES := 200
 const SCAN_TIMEOUT_MS := 2500
 const MAX_OUTPUT_BYTES := 96 * 1024
+const ToolNumbers = preload("res://addons/orca/scripts/tool_numbers.gd")
 
 const DIRECTIONS := ["forward", "reverse"]
 const ARGUMENTS := ["filepath", "direction", "max_depth", "max_results"]
@@ -44,10 +45,11 @@ static func _validate_arguments(arguments: Dictionary) -> String:
 		return "filepath must be a non-empty String."
 	if typeof(arguments.get("direction")) != TYPE_STRING or str(arguments.get("direction", "")) not in DIRECTIONS:
 		return "direction must be either forward or reverse."
-	if arguments.has("max_depth") and typeof(arguments["max_depth"]) != TYPE_INT:
-		return "max_depth must be an integer."
-	if arguments.has("max_results") and typeof(arguments["max_results"]) != TYPE_INT:
-		return "max_results must be an integer."
+	for field in ["max_depth", "max_results"]:
+		if not arguments.has(field):
+			continue
+		if not ToolNumbers.is_safe_integer(arguments[field]):
+			return field + " must be an integer within the safe JSON integer range."
 	return ""
 
 

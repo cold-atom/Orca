@@ -9,6 +9,7 @@ const Localization = preload("res://addons/orca/scripts/localization.gd")
 const STATUS_NOTE := &"orca_status_note"
 const STATUS_CAPTION := &"orca_status_caption"
 const COMPACT_CAPTION := &"orca_status_compact_caption"
+const ACTIVITY_BADGES := ["confirmed_absent", "unsupported_operation", "successful_retry", "completed_with_issues", "partially_completed"]
 var _height := 0.0
 var _note: Label
 
@@ -32,16 +33,20 @@ func create_status_badge() -> Label:
 	return status
 
 
-static func set_status(label: Label, outcome: String, message := "") -> void:
+static func set_status(label: Label, outcome: String, message := "", qualification := "") -> void:
 	# Presentation only: callers retain canonical runtime status/permissions.
 	var captions := {
 		"running": ["Running", ""], "completed": ["Completed", ""],
+		"completed_with_issues": ["Completed with issues", ""],
+		"partially_completed": ["Partially completed", ""],
+		"confirmed_absent": ["Node absent", ""], "successful_retry": ["Retry succeeded", ""],
+		"unsupported_operation": ["Not supported", ""],
 		"failed": ["Failed", ""], "applying": ["Applying", ""],
 		"applied": ["Applied", ""], "rejected": ["Rejected", ""],
 		"reverted": ["Reverted", ""], "interrupted": ["Interrupted", ""],
 		"cancelled": ["Cancelled", ""], "review": ["Review", ""],
 		"asset_imported": ["Imported", ""], "asset_copied": ["Copied", ""],
-		"asset_partial": ["Partial import", ""],
+		"asset_partial": ["Partial import", ""], "no_changes": ["Already there", ""],
 		"external_text_saved": ["Saved", ""],
 		"external_text_cleanup": ["Saved", "Saved; check cleanup"],
 		"external_text_unconfirmed": ["Save not confirmed", ""],
@@ -54,6 +59,7 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		"revert_recovery_required": ["Recovery", "Check recovery after reverting."],
 		"applied_editor": ["Save pending", "Applied in editor; save the scene before running."],
 		"saved_editor": ["Saved", "Not verified."],
+		"saved_closed": ["Saved", "Level closed; Undo is unavailable."],
 		"save_observed_editor": ["Save observed", "Save observed; not verified."],
 		"undone_editor": ["Undone", "Undone in editor."],
 		"reverted_editor": ["Save pending", "Reverted in editor; save the scene before running."],
@@ -65,27 +71,28 @@ static func set_status(label: Label, outcome: String, message := "") -> void:
 		"startup_waiting_for_save": ["Waiting for save", ""],
 	}
 	var caption: Array = captions.get(outcome, [outcome.replace("_", " ").capitalize(), ""])
+	var note := qualification if not qualification.is_empty() else str(caption[1])
 	Localization.bind(label, &"text", str(caption[0]))
 	label.set_meta(STATUS_CAPTION, str(caption[0]))
 	var compact_captions := {"applied_editor": "Unsaved", "reverted_editor": "Unsaved", "save_observed_editor": "Saved", "interrupted": "Stopped"}
 	label.set_meta(COMPACT_CAPTION, str(compact_captions.get(outcome, "")))
-	label.set_meta(STATUS_NOTE, str(caption[1]))
+	label.set_meta(STATUS_NOTE, note)
 	var tooltip: Array = [["%s", [Localization.source(str(caption[0]))]]]
-	if not str(caption[1]).is_empty():
-		tooltip.append(["\n%s", [Localization.source(str(caption[1]))]])
+	if not note.is_empty():
+		tooltip.append(["\n%s", [Localization.source(note)]])
 	if not message.is_empty():
 		tooltip.append(["\n%s", [message]]) # Original receipt/evidence stays untranslated.
 	Localization.bind_parts(label, &"tooltip_text", tooltip)
 	var color := Color(0.67, 0.7, 0.76)
 	if outcome in ["running", "applying", "review", "startup_running"]:
 		color = Color(0.55, 0.72, 0.95)
-	elif outcome in ["completed", "applied", "saved_editor", "startup_passed", "asset_imported", "external_text_saved"]:
+	elif outcome in ["completed", "confirmed_absent", "successful_retry", "no_changes", "applied", "saved_editor", "saved_closed", "startup_passed", "asset_imported", "external_text_saved"]:
 		color = Color(0.45, 0.82, 0.55)
 	elif outcome in ["failed", "revert_failed", "recovery_conflict", "editor_changed", "startup_failed"]:
 		color = Color(0.95, 0.4, 0.4)
 	elif outcome in ["trust_review", "applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required", "external_text_cleanup", "external_text_unconfirmed", "applied_editor", "save_observed_editor", "reverted_editor", "interrupted", "startup_blocked", "startup_inconclusive", "startup_pending", "startup_skipped"]:
 		color = Color(0.87, 0.7, 0.4)
-	if outcome in ["asset_copied", "asset_partial"]:
+	elif outcome in ["asset_copied", "asset_partial", "completed_with_issues", "partially_completed", "unsupported_operation"]:
 		color = Color(0.87, 0.7, 0.4)
 	_style_badge(label, color)
 	label.get_parent().queue_sort()

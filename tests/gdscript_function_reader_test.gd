@@ -39,10 +39,11 @@ func _test_ambiguity_and_hint() -> void:
 	var ambiguous := FunctionReader.read_function({"filepath": FIXTURE, "function_name": "duplicate"})
 	_expect(not ambiguous.get("success", true), "duplicate names in nested classes should fail without a hint")
 	_expect(ambiguous.get("candidate_count") == 2 and ambiguous.get("candidates", []).size() == 2, "ambiguity should return bounded candidate locations")
-	var selected := FunctionReader.read_function({"filepath": FIXTURE, "function_name": "duplicate", "start_line_hint": 27})
-	_expect(selected.get("success", false), "a unique line hint should resolve duplicate names")
-	_expect(selected.get("class_path") == "Second.Nested", "candidate scope should identify nested classes")
-	_expect(str(selected.get("content", "")).contains("second"), "the hinted candidate should be returned")
+	for hint in [27, JSON.parse_string("27")]:
+		var selected := FunctionReader.read_function({"filepath": FIXTURE, "function_name": "duplicate", "start_line_hint": hint})
+		_expect(selected.get("success", false), "a native or JSON-decoded integer hint should resolve duplicate names")
+		_expect(selected.get("class_path") == "Second.Nested", "candidate scope should identify nested classes")
+		_expect(str(selected.get("content", "")).contains("second"), "the hinted candidate should be returned")
 
 
 func _test_editor_source_and_crlf() -> void:
@@ -84,7 +85,6 @@ func _test_rejections() -> void:
 		{},
 		{"filepath": 42, "function_name": "documented"},
 		{"filepath": FIXTURE, "function_name": "not valid"},
-		{"filepath": FIXTURE, "function_name": "documented", "start_line_hint": 0},
 		{"filepath": FIXTURE, "function_name": "documented", "include_documentation": "yes"},
 		{"filepath": FIXTURE, "function_name": "documented", "unknown": true},
 		{"filepath": "tests/fixtures/gdscript_function_reader_fixture.gd", "function_name": "documented"},
@@ -94,6 +94,10 @@ func _test_rejections() -> void:
 		{"filepath": "res://tests/fixtures/missing.gd", "function_name": "missing"}
 	]:
 		_expect(not FunctionReader.read_function(arguments).get("success", true), "invalid arguments or targets should fail: " + str(arguments))
+	for hint in [0, -1, true, "27", null, 27.5, NAN, INF, -INF, 1e30, 9007199254740992]:
+		var result := FunctionReader.read_function({"filepath": FIXTURE, "function_name": "documented", "start_line_hint": hint})
+		_expect(not result.get("success", true) and result.get("error", "").begins_with("start_line_hint"),
+			"start_line_hint should reject an invalid line number: " + str(hint))
 	var mismatch := FunctionReader.read_function({"filepath": FIXTURE, "function_name": "documented"}, {"filepath": "res://other.gd", "source": "func documented():\n\tpass"})
 	_expect(not mismatch.get("success", true), "an editor source for another path should fail")
 	var fake_only := FunctionReader.read_function({"filepath": FIXTURE, "function_name": "fake_in_comment"})

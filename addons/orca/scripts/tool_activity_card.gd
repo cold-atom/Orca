@@ -14,6 +14,7 @@ const HELP_TOPIC_PREFIXES := ["class_name", "class_method", "class_property", "c
 
 var _header_button: Button
 var _status_label: Label
+var _display_outcome := "running"
 var _duration_label: Label
 var _duration_ms := -1
 var _details: TextEdit
@@ -75,7 +76,7 @@ func _ready() -> void:
 	header.add_child(_header_button)
 
 	_status_label = header.create_status_badge()
-	CardHeader.set_status(_status_label, "running")
+	CardHeader.set_status(_status_label, _display_outcome)
 	_duration_label = Label.new()
 	_duration_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_duration_label.add_theme_font_size_override("font_size", meta_font_size)
@@ -185,12 +186,24 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 		_help_topic = help_topic
 		_help_button.visible = true
 	_duration_ms = maxi(0, duration_ms)
-	var display_outcome := outcome
-	if _tool_name == "verify_game_run" and outcome == "completed" and str(data.get("status", "")) in ["passed", "failed", "pending", "inconclusive"]:
-		display_outcome = "startup_" + str(data["status"])
-	elif _tool_name == "verify_game_run" and outcome == "completed": display_outcome = "startup_pending"
-	elif _tool_name == "import_local_asset" and outcome == "applied": display_outcome = "asset_imported"
-	CardHeader.set_status(_status_label, display_outcome)
+	_display_outcome = "failed" if outcome in CardHeader.ACTIVITY_BADGES else outcome
+	if _tool_name == "inspect_editor_scene" and outcome == "completed" \
+			and data.get("confirmed_absent") is bool and data["confirmed_absent"]:
+		_display_outcome = "confirmed_absent"
+	elif _tool_name == "discover_dependencies" and outcome == "completed" \
+			and data.get("successful_retry") is bool and data["successful_retry"]:
+		_display_outcome = "successful_retry"
+	elif _tool_name == "propose_scene_changes" and outcome == "failed" \
+			and data.get("unsupported_operation") is bool and data["unsupported_operation"]:
+		_display_outcome = "unsupported_operation"
+	elif _tool_name == "verify_game_run" and outcome == "completed" and str(data.get("status", "")) in ["passed", "failed", "pending", "inconclusive"]:
+		_display_outcome = "startup_" + str(data["status"])
+	elif _tool_name == "verify_game_run" and outcome == "completed": _display_outcome = "startup_pending"
+	elif _tool_name == "import_local_asset" and outcome == "applied": _display_outcome = "asset_imported"
+	elif _tool_name == "import_local_asset" and outcome == "no_changes":
+		_validation_note.text = str(execution.get("content", ""))
+		_validation_note.show()
+	CardHeader.set_status(_status_label, _display_outcome)
 	Localization.bind(_duration_label, &"text", "Duration: %s", [_format_duration(_duration_ms)])
 	var tooltip_parts: Array = _status_label.get_meta(Localization.BINDINGS)[&"tooltip_text"]["parts"].duplicate(true)
 	tooltip_parts.append(["\n", []])

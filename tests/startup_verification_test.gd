@@ -181,6 +181,12 @@ func _test_binding() -> void:
 	_write(wrong_scene, '[gd_scene format=3]\n[node name="Other" type="Node"]\n')
 	state.record_change({"filepath": scene_path, "new_content": FileAccess.get_file_as_string(scene_path)}, "applied")
 	_expect(not state.capture(wrong_scene, Tools._validate_path).get("success", false), "an unrelated launch scene must not cover a changed scene")
+	state.reset()
+	state.record_change({"kind": "project_files", "file_evidence": {removed: ""},
+		"cleanup_level": scene_path, "cleanup_level_hash": FileAccess.get_file_as_string(scene_path).sha256_text()}, "applied")
+	_expect(state.capture(wrong_scene, Tools._validate_path).get("uncovered", false)
+		and state.capture(scene_path, Tools._validate_path).get("success", false),
+		"a later grouped Delete must verify the affected level, not simply any scene with those files absent")
 	DirAccess.remove_absolute(wrong_scene)
 	_expect(Verification.explicitly_skips_run("Implement this. Do not run the game."), "explicit user opt-out must be respected")
 	_expect(Verification.explicitly_skips_run("Fix movement without running the game."), "natural no-run wording must block execution")

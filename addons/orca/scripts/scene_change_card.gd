@@ -21,6 +21,8 @@ var _details_button: Button
 var _automatic_button: Button
 var _texture_stale_note: Label
 var _texture_refresh_button: Button
+var _cleanup_note: Label
+var _cleanup_button: Button
 var _automatic := false
 var _expanded := false
 
@@ -67,6 +69,10 @@ func _ready() -> void:
 	_texture_stale_note.add_theme_color_override("font_color", Color(0.87, 0.7, 0.4))
 	_texture_stale_note.hide()
 	content.add_child(_texture_stale_note)
+	_cleanup_note = Label.new()
+	_cleanup_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_cleanup_note.hide()
+	content.add_child(_cleanup_note)
 	var footer := CardFooter.new()
 	content.add_child(footer)
 	_open_button = Button.new()
@@ -105,6 +111,11 @@ func _ready() -> void:
 	_texture_refresh_button.hide()
 	_texture_refresh_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "review_texture_refresh"))
 	actions.add_child(_texture_refresh_button)
+	_cleanup_button = Button.new()
+	_cleanup_button.text = "Continue cleanup"
+	_cleanup_button.hide()
+	_cleanup_button.pressed.connect(func(): action_requested.emit(str(_proposal.get("id", "")), "continue_cleanup"))
+	actions.add_child(_cleanup_button)
 
 
 func configure(proposal: Dictionary) -> void:
@@ -205,13 +216,11 @@ func configure(proposal: Dictionary) -> void:
 			# Add a translated disclosure without replacing the existing bound review.
 			var bindings: Dictionary = details.get_meta(Localization.BINDINGS, {})
 			var parts: Array = bindings.get(&"text", {}).get("parts", []).duplicate(true)
-			if summary.get("operation") == "remove_scene_instances":
-				parts.append(["\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control.", []])
-			elif _automatic:
+			if _automatic:
 				parts.append(["\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved.", []])
 			elif str(summary.get("operation")) == "set_property":
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies the reviewed native property in the editor only; save the scene before running it.", []])
-			elif str(summary.get("operation")) == "instantiate_child_scene":
+			elif summary.get("operation") in ["instantiate_child_scene", "remove_scene_instances"]:
 				parts.append(["\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control.", []])
 			else:
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies in the editor only; save the scene before running it. Script trust also covers live attachment, property restoration and revalidation.", []])
@@ -230,7 +239,7 @@ func _sync_details() -> void:
 func set_status(status: String, message: String) -> void:
 	_proposal["status"] = status
 	CardHeader.set_status(_status_label, status, message)
-	var editor_statuses := ["applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
+	var editor_statuses := ["applied_editor", "saved_editor", "saved_closed", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
 	_apply_button.visible = false
 	_reject_button.visible = false
 	_automatic_button.hide()
@@ -242,7 +251,7 @@ func set_status(status: String, message: String) -> void:
 		_revert_button.hide()
 		_validation_label.text = message
 	if status == "reverted_editor": set_texture_import_stale(false)
-	_open_button.disabled = status not in ["applied", "applied_recovery", "revert_failed", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
+	_open_button.disabled = status not in ["applied", "applied_recovery", "revert_failed"] and status not in editor_statuses
 	if editor_statuses.has(status):
 		_validation_label.text = message
 	if status in ["applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required"]:
@@ -265,6 +274,18 @@ func set_texture_import_stale(stale: bool) -> void:
 
 func set_texture_refresh_available(available: bool) -> void:
 	_texture_refresh_button.disabled = not available
+
+
+func set_cleanup_available(target: Dictionary, idle_work: bool) -> void:
+	_cleanup_button.visible = not target.is_empty()
+	_cleanup_note.visible = not target.is_empty()
+	if target.is_empty(): return
+	var closed: bool = _proposal.get("status") == "saved_closed"
+	_cleanup_button.disabled = not idle_work or not closed
+	if closed:
+		Localization.bind(_cleanup_note, &"text", "Continue to check whether %s and %s can be deleted. Deletion requires review.", [target.scene, target.image])
+	else:
+		Localization.bind(_cleanup_note, &"text", "To delete the project files, close the saved %s tab first. Closing ends its Undo history.", [target.level.get_file()])
 
 
 func _request_decision(action: String) -> void:

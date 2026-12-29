@@ -31,7 +31,7 @@ func _run() -> void:
 	controller._turn_provider_config = {
 		"provider": "orca_cloud", "hosted_code_navigation": true, "hosted_focused_inspection": true,
 		"hosted_project_exploration": true, "hosted_scene_authoring": true, "hosted_scene_instances": true,
-		"hosted_instance_removal": true, "hosted_local_asset_import": true, "hosted_project_files": true,
+		"hosted_instance_removal": true, "hosted_local_asset_import": true, "hosted_project_files": true, "hosted_grouped_deletion": true,
 		"hosted_live_sprite_texture": true, "hosted_external_text_save": true,
 	}
 	var profile := controller._turn_provider_config.duplicate()

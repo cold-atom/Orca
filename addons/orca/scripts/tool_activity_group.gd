@@ -121,12 +121,15 @@ func call_count() -> int:
 
 
 func aggregate_outcome() -> String:
-	if _outcomes.values().any(func(outcome): return outcome == "running"):
+	var outcomes := _outcomes.values()
+	if outcomes.has("running"):
 		return "running"
-	if _outcomes.values().any(func(outcome): return outcome == "failed"):
-		return "failed"
-	if _outcomes.values().any(func(outcome): return outcome in ["interrupted", "cancelled", "rejected"]):
-		return "interrupted"
+	var has_completed := outcomes.has("completed")
+	if outcomes.has("failed"):
+		return "completed_with_issues" if has_completed else "failed"
+	for outcome in ["interrupted", "cancelled", "rejected"]:
+		if outcomes.has(outcome):
+			return "partially_completed" if has_completed else outcome
 	return "completed"
 
 
@@ -168,8 +171,18 @@ func _update_header() -> void:
 	CardHeader.set_disclosure(_header_button, _expanded)
 	Localization.bind_parts(_header_button, &"text", parts)
 	var outcome := aggregate_outcome()
+	var display_outcome := outcome
+	var qualification := ""
+	var cards := _cards.values()
+	if count == 1 and outcome != "running" and is_instance_valid(cards[0]):
+		display_outcome = cards[0]._display_outcome
+	elif count > 1 and outcome != "running":
+		if cards.any(func(card): return is_instance_valid(card) and card._display_outcome == "successful_retry"):
+			qualification = "Dependency lookup succeeded on retry."
+		elif cards.any(func(card): return is_instance_valid(card) and card._display_outcome == "confirmed_absent"):
+			qualification = "A node was confirmed absent."
 	var duration := total_duration_ms()
-	CardHeader.set_status(_status_label, outcome)
+	CardHeader.set_status(_status_label, display_outcome, "", qualification)
 	var status_parts: Array = _status_label.get_meta(Localization.BINDINGS)[&"tooltip_text"]["parts"].duplicate(true)
 	Localization.bind(_duration_label, &"text", "Total tool time: %s", [_format_duration(duration)])
 	_duration_label.visible = _expanded and outcome != "running"

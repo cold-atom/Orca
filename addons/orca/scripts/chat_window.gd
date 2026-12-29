@@ -3,6 +3,7 @@ extends Control
 
 const ToolActivityCard = preload("res://addons/orca/scripts/tool_activity_card.gd")
 const ToolActivityGroup = preload("res://addons/orca/scripts/tool_activity_group.gd")
+const CardHeader = preload("res://addons/orca/scripts/card_header.gd")
 const TaskListPanel = preload("res://addons/orca/scripts/task_list_panel.gd")
 const ModeSwitchCard = preload("res://addons/orca/scripts/mode_switch_card.gd")
 const ChangeCard = preload("res://addons/orca/scripts/change_card.gd")
@@ -62,6 +63,7 @@ const WORKING_SQUARE_COUNT := 5
 const WORKING_ANIMATION_INTERVAL := 0.095
 const WORKING_ANIMATION_PHASES := 11
 const SCROLL_FOLLOW_FRAMES := 4
+const SCROLL_BOTTOM_EPSILON := 1.0
 const GROUPABLE_TOOL_NAMES := {
 	AttachmentManager.NAME: true,
 	FileReferences.TOOL: true,
@@ -124,6 +126,8 @@ class MessageTimestamp extends Label:
 
 
 @onready var chat_scroll: ScrollContainer = $MarginContainer/VBoxContainer/ChatScroll
+@onready var _chat_scroll_bar: VScrollBar = chat_scroll.get_v_scroll_bar()
+@onready var _view_latest_button: Button = $MarginContainer/VBoxContainer/ChatScroll/ChatNavigationOverlay/ViewLatestButton
 @onready var main_content: Control = $MarginContainer
 @onready var main_margin: MarginContainer = $MarginContainer
 @onready var header: VBoxContainer = $MarginContainer/VBoxContainer/Header
@@ -228,8 +232,11 @@ var _turn_had_mode_request := false
 var _session_resume_tainted := false
 var _request_active := false
 var _active_turn_id := 0
+var _following_latest := true
+var _chat_scroll_end := 0.0
 var _scroll_follow_frames := 0
 var _draft_images: Array = []
+var _draft_image_sources: Array = []
 var _draft_script_paths: Array = []
 var _draft_files: Array = []
 # Canonical selection paths serve only as draft-local deduplication keys.
@@ -300,7 +307,7 @@ func _enter_tree() -> void:
 
 func _ready() -> void:
 	set_process(false)
-	chat_feed.resized.connect(_on_chat_feed_resized)
+	_setup_chat_scroll()
 	if not Engine.is_editor_hint():
 		return
 	_send_icon = send_icon_view.texture
@@ -522,6 +529,7 @@ func _notification(what: int) -> void:
 				_queue_message_label_fit(label)
 		call_deferred("_on_dock_resized")
 		_queue_prompt_height_sync()
+		_update_view_latest_button.call_deferred()
 
 
 func _setup_visual_theme(editor_theme: Theme) -> void:
@@ -539,6 +547,22 @@ func _setup_visual_theme(editor_theme: Theme) -> void:
 	mode_menu.add_theme_stylebox_override("panel", menu_style)
 	header_title.add_theme_font_size_override("font_size", _meta_font_size + 1)
 	empty_title.add_theme_font_size_override("font_size", _body_font_size + 10)
+	_view_latest_button.icon = editor_theme.get_icon("ArrowDown", "EditorIcons")
+	_view_latest_button.add_theme_constant_override("icon_max_width", UiMetrics.scaled_int(14))
+	_view_latest_button.add_theme_font_size_override("font_size", _meta_font_size)
+	_view_latest_button.custom_minimum_size.y = UiMetrics.scaled(26)
+	var navigation_padding := UiMetrics.scaled_vector(Vector2(6, 4))
+	# Button measures the largest margins across its available states.
+	for state in ["normal", "hover", "pressed", "hover_pressed", "disabled",
+			"normal_mirrored", "hover_mirrored", "pressed_mirrored", "hover_pressed_mirrored", "disabled_mirrored"]:
+		if not _view_latest_button.has_theme_stylebox(state):
+			continue
+		var style := _view_latest_button.get_theme_stylebox(state).duplicate() as StyleBox
+		style.set_content_margin(SIDE_LEFT, navigation_padding.x)
+		style.set_content_margin(SIDE_RIGHT, navigation_padding.x)
+		style.set_content_margin(SIDE_TOP, navigation_padding.y)
+		style.set_content_margin(SIDE_BOTTOM, navigation_padding.y)
+		_view_latest_button.add_theme_stylebox_override(state, style)
 
 
 func _editor_color(editor_theme: Theme, color_name: String, fallback: Color) -> Color:
@@ -932,7 +956,7 @@ func _attach_files(paths, from_picker: bool = false) -> bool:
 		if not result.get("success", false):
 			_show_image_intake_error(str(result.get("error", "Could not prepare image.")))
 			return false
-		images.append(result["image"])
+		images.append(result)
 	if not observations.is_empty():
 		_observe_reference_batch(observations, profile, files, batch["scripts"], file_references, images)
 		return true
@@ -940,8 +964,11 @@ func _attach_files(paths, from_picker: bool = false) -> bool:
 
 
 func _commit_attachment_batch(files: Array, scripts: Array, file_references: Dictionary, images: Array) -> bool:
-	if not images.is_empty() and not _accept_prepared_images(images):
-		return false
+	if not images.is_empty():
+		var previews := images.map(func(result): return result["image"])
+		var sources := images.map(func(result): return result.get("source", {}))
+		if not _accept_prepared_images(previews, sources):
+			return false
 	# Broker observation can finish after a reference in the copied draft expired.
 	var expired := _take_expired_reference_records(file_references, Time.get_ticks_msec())
 	_release_reference_records(expired.values())
@@ -996,16 +1023,19 @@ func _prepare_pdf_worker(retry: bool = false) -> void:
 
 
 func _prepare_image_file(path: String) -> Dictionary:
-	return ImageAttachments.prepare_file(path)
+	return ImageAttachments.prepare_file(path, true)
 
 
-func _accept_prepared_images(prepared: Array) -> bool:
+func _accept_prepared_images(prepared: Array, sources: Array = []) -> bool:
 	var error := _image_intake_error(prepared.size())
 	if error.is_empty() and session_store != null:
 		error = session_store.image_storage_error(_session, _draft_images + prepared)
 	if not error.is_empty():
 		_show_image_intake_error(error)
 		return false
+	# Match by attachment position: distinct originals can have identical pixels.
+	_draft_image_sources.resize(_draft_images.size())
+	_draft_image_sources.append_array(sources)
 	_draft_images.append_array(prepared)
 	_refresh_attachment_tray()
 	return true
@@ -1620,6 +1650,8 @@ func _expire_file_references() -> void:
 func _remove_draft_image(index: int) -> void:
 	if index >= 0 and index < _draft_images.size():
 		_draft_images.remove_at(index)
+		if index < _draft_image_sources.size():
+			_draft_image_sources.remove_at(index)
 	_refresh_attachment_tray()
 
 
@@ -1645,6 +1677,7 @@ func _position_attachment_tray() -> void:
 			anchor.y -= UiMetrics.scaled(68)
 		_script_reference_tray.size = Vector2(composer.size.x, _script_reference_tray.height_for_width(composer.size.x))
 		_script_reference_tray.global_position = anchor - Vector2(0, _script_reference_tray.size.y + UiMetrics.scaled(4))
+	_update_view_latest_button()
 
 
 func _show_image_preview(record: Dictionary) -> void:
@@ -1842,7 +1875,7 @@ func _on_resume_remaining_work() -> void:
 	_on_send_button_pressed()
 
 
-func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
+func _on_send_button_pressed(audio_confirmation: Dictionary = {}, cleanup_id: String = "") -> void:
 	if audio_confirmation.is_empty() and is_instance_valid(_native_audio_dialog) and _native_audio_dialog.visible:
 		return
 	if _request_active:
@@ -1860,6 +1893,12 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 		if _draft_file_references.size() != reference_count:
 			return
 	var text := prompt_input.text.strip_edges()
+	if not cleanup_id.is_empty():
+		var target: Dictionary = agent_controller.removal_cleanup(cleanup_id)
+		if target.is_empty(): return
+		text = Localization.message("Continue cleanup after removing the instance from %s. Recheck references and propose deletion of %s and %s only if both are unused. Leave other files alone.") % [
+			JSON.stringify(target.level), JSON.stringify(target.scene), JSON.stringify(target.image)]
+		if target.no_run: text += " " + Localization.message("Do not run the game.")
 	if text.is_empty() and not _has_draft_attachments():
 		return
 	if not _draft_file_references.is_empty() and _current_reference_profile().is_empty():
@@ -1870,7 +1909,7 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 		_show_connection_setup(setup)
 		return
 	_dismiss_connection_setup(false)
-	var choice: Dictionary = agent_controller.workspace_choice()
+	var choice: Dictionary = agent_controller.workspace_choice() if cleanup_id.is_empty() else {}
 	if not choice.is_empty():
 		_workspace_binding = choice
 		Localization.bind(_workspace_hint, &"text", "Blender Asset Studio · Revision %d\nPreview and export include the whole workspace. Which asset do you want to work on?", [int(choice["revision"])])
@@ -1918,6 +1957,7 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 	if text.is_empty() and not file_receipts.is_empty():
 		text = FileReferences.DEFAULT_PROMPT
 	var images := _draft_images.duplicate(true)
+	var image_sources := _draft_image_sources.duplicate(true)
 	var files := _draft_files.duplicate(true)
 	var script_paths := _draft_script_paths.duplicate()
 	var event := _message_event("User", text, "user", "complete")
@@ -1931,25 +1971,30 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 		event[FileReferences.FIELD] = file_receipts
 	# Keep the draft and its event private until the controller admits the send.
 	_submitted_draft = {"text": prompt_input.text, "images": images, "script_paths": script_paths,
-		"files": files, "references": file_reference_draft, "event": event}
+		"files": files, "references": file_reference_draft, "image_sources": image_sources, "event": event}
 	_clear_prompt_input()
 	prompt_input.placeholder_text = "Describe what you want to build or fix..."
 	_turn_had_tools = false
 	_turn_had_mode_request = false
+	_following_latest = true
 	_set_request_active(true)
 	_show_working_indicator("Thinking")
 	_draft_images.clear()
+	_draft_image_sources.clear()
 	_draft_script_paths.clear()
 	_draft_files.clear()
 	_draft_file_references = {}
 	_refresh_attachment_tray()
 	_refresh_script_reference_tray()
-	if not agent_controller.send_user_message(text, images, references, files, audio_confirmation, inventory, frozen_revisions):
+	if not agent_controller.send_user_message(text, images, references, files, audio_confirmation, inventory, frozen_revisions, image_sources, cleanup_id):
 		_restore_submitted_draft()
 		_submitted_draft.clear()
 		_set_request_active(false)
 		_remove_transient_card()
-		_add_message("Attachments", "Submission was not accepted. Your draft has been kept.", Color.INDIAN_RED, "error")
+		if not cleanup_id.is_empty():
+			_add_message("Scene Change", Localization.message("Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."), Color(0.78, 0.64, 0.36), "status")
+		else:
+			_add_message("Attachments", "Submission was not accepted. Your draft has been kept.", Color.INDIAN_RED, "error")
 
 
 func _on_turn_submission_admitted(turn_id: int) -> void:
@@ -2523,7 +2568,7 @@ func _on_edit_resolved(change_id: String, status: String, message: String) -> vo
 	_recount_changed_files()
 	_save_current_session()
 	_sync_edit_permission_ui()
-	if status not in ["applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "editor_changed"]:
+	if status not in ["applied_editor", "saved_editor", "saved_closed", "save_observed_editor", "undone_editor", "editor_changed"]:
 		_scroll_to_bottom()
 
 
@@ -2539,6 +2584,8 @@ func _on_change_action_requested(change_id: String, action: String, origin_turn_
 			if not error.is_empty():
 				_add_message("Scene Change", error, Color(0.78, 0.64, 0.36), "status")
 				_scroll_to_bottom()
+		"continue_cleanup":
+			_continue_cleanup(change_id)
 		"revert":
 			agent_controller.revert_edit(change_id)
 		"choose_asset":
@@ -2562,7 +2609,22 @@ func _sync_change_card_actions(card) -> void:
 	if not is_instance_valid(card) or not card.has_method("set_revert_available"): return
 	var idle_work: bool = not _request_active and agent_controller != null and agent_controller.get_mode() == AgentController.AgentMode.BUILD
 	card.set_revert_available(idle_work)
-	if card is SceneChangeCard: card.set_texture_refresh_available(idle_work and _session_resumable)
+	if card is SceneChangeCard:
+		card.set_texture_refresh_available(idle_work and _session_resumable)
+		if card._proposal.get("editor_validation") == "instance_removal" and agent_controller is AgentController:
+			card.set_cleanup_available(agent_controller.removal_cleanup(card._proposal.id), idle_work and _session_resumable)
+
+
+func _continue_cleanup(change_id: String) -> void:
+	if _request_active or not _session_resumable or not agent_controller is AgentController \
+			or agent_controller.get_mode() != AgentController.AgentMode.BUILD or agent_controller.is_busy():
+		return
+	if not prompt_input.text.is_empty() or _has_draft_attachments():
+		_add_message("Scene Change", Localization.message("Finish or clear the current draft before continuing cleanup."), Color(0.78, 0.64, 0.36), "status")
+		return
+	# Keep the generated message out of the draft: retries must come through
+	# this exact card again so they retain the restricted scope.
+	_on_send_button_pressed({}, change_id)
 
 
 func _choose_asset_source(change_id: String, turn_id: int) -> void:
@@ -2699,6 +2761,7 @@ func _restore_submitted_draft() -> void:
 		return
 	prompt_input.text = str(_submitted_draft.get("text", ""))
 	_draft_images = _submitted_draft.get("images", []).duplicate(true)
+	_draft_image_sources = _submitted_draft.get("image_sources", []).duplicate(true)
 	_draft_script_paths = _submitted_draft.get("script_paths", []).duplicate()
 	_draft_files = _submitted_draft.get("files", []).duplicate(true)
 	_draft_file_references = _submitted_draft.get("references", {})
@@ -3416,6 +3479,7 @@ func _start_new_session() -> void:
 		task_list_panel.clear()
 	_clear_prompt_input()
 	_draft_images.clear()
+	_draft_image_sources.clear()
 	_draft_script_paths.clear()
 	_draft_files.clear()
 	_draft_file_references.clear()
@@ -3430,7 +3494,6 @@ func _start_new_session() -> void:
 	if history_view != null:
 		history_view.hide()
 	main_content.show()
-	chat_scroll.scroll_vertical = 0
 	_sync_composer_availability()
 	prompt_input.grab_focus()
 	_sync_edit_permission_ui()
@@ -3471,6 +3534,7 @@ func _restore_session(session: Dictionary) -> bool:
 	agent_controller.restore_project_changes(_session.get("project_changes", []))
 	_response_attribution.clear()
 	_draft_images.clear()
+	_draft_image_sources.clear()
 	_draft_script_paths.clear()
 	_draft_files.clear()
 	_draft_file_references.clear()
@@ -3713,26 +3777,8 @@ func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dict
 		if typeof(arguments.get("include_inherited")) == TYPE_BOOL:
 			result["include_inherited"] = arguments["include_inherited"]
 		return result
-	if tool_name == "read_gdscript_function":
-		if typeof(arguments.get("filepath")) == TYPE_STRING:
-			result["filepath"] = str(arguments["filepath"]).left(512)
-		if typeof(arguments.get("function_name")) == TYPE_STRING:
-			result["function_name"] = str(arguments["function_name"]).left(128)
-		if typeof(arguments.get("start_line_hint")) == TYPE_INT:
-			result["start_line_hint"] = maxi(1, int(arguments["start_line_hint"]))
-		if typeof(arguments.get("include_documentation")) == TYPE_BOOL:
-			result["include_documentation"] = arguments["include_documentation"]
-		return result
-	if tool_name == "discover_dependencies":
-		if typeof(arguments.get("filepath")) == TYPE_STRING:
-			result["filepath"] = str(arguments["filepath"]).left(512)
-		if typeof(arguments.get("direction")) == TYPE_STRING and str(arguments["direction"]) in ["forward", "reverse"]:
-			result["direction"] = arguments["direction"]
-		if typeof(arguments.get("max_depth")) == TYPE_INT:
-			result["max_depth"] = clampi(int(arguments["max_depth"]), 1, 3)
-		if typeof(arguments.get("max_results")) == TYPE_INT:
-			result["max_results"] = clampi(int(arguments["max_results"]), 1, 100)
-		return result
+	if tool_name in ["read_gdscript_function", "discover_dependencies"]:
+		return SessionStore.lookup_arguments(arguments, tool_name)
 	if tool_name == "inspect_scene":
 		for field in ["node_path", "property_filter"]:
 			if typeof(arguments.get(field)) == TYPE_STRING: result[field] = str(arguments[field]).left(512 if field == "node_path" else 128)
@@ -3758,7 +3804,15 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 	event["outcome"] = outcome
 	event["duration_ms"] = duration_ms
 	var data: Dictionary = execution.get("data", {})
-	if event.get("name") == AttachmentManager.NAME:
+	var detail := SessionStore.activity_detail(event["name"], outcome)
+	if not detail.is_empty() and data.get(detail) is bool and data[detail]:
+		event["activity_detail"] = detail
+		event["summary"] = {
+			"confirmed_absent": "Historical inspection confirmed the removed node was absent from the editor. Recheck saved files separately.",
+			"successful_retry": "The dependency lookup succeeded on retry. Inspect again for current references.",
+			"unsupported_operation": "The saved scene operation was unsupported. No change was applied.",
+		}[detail]
+	elif event.get("name") == AttachmentManager.NAME:
 		event["summary"] = AttachmentManager.EXPIRED_ERROR
 	elif event.get("name") in IsolatedJob.TOOL_NAMES:
 		event["summary"] = IsolatedJob.HISTORY_SUMMARY
@@ -3783,6 +3837,8 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 		event["summary"] = str(data.get("history_summary", "Reference folders checked." if outcome == "completed" else "Reference search did not complete."))
 	elif str(event.get("name", "")) == "run_configured_command":
 		event["summary"] = str(execution.get("content", "The configured command did not complete."))
+	elif str(event.get("name", "")) == LocalAssetImport.NAME and outcome == "no_changes":
+		event["summary"] = str(execution["content"]).left(512)
 	elif str(event.get("name", "")) == LocalAssetImport.NAME and outcome in ["asset_copied", "asset_partial", "applied_recovery"]:
 		event["summary"] = {
 			"asset_copied": "Copied; Godot import was not verified.",
@@ -3839,7 +3895,7 @@ func _update_change_event(change_id: String, status: String, message: String = "
 				event.erase("resolution_message")
 			elif event.get("kind") == "local_asset":
 				event["resolution_message"] = message.replace("\r", " ").replace("\t", " ").left(SessionStore.MAX_SUMMARY_CHARS)
-			elif event.get("kind") == "project_files" or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
+			elif event.get("kind") == "project_files" or status in ["apply_recovery_required", "revert_recovery_required", "applied_editor", "saved_editor", "saved_closed", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"] or (status == "failed" and event.get("kind") == "scene"):
 				event["resolution_message"] = _persisted_recovery_message(message, 1536 if event.get("kind") == "project_files" else 512)
 			else:
 				event.erase("resolution_message")
@@ -3882,7 +3938,7 @@ func _recount_changed_files() -> void:
 			continue
 		if event.has("changed_file_paths") and event.get("status") not in ["reverted", "reverted_recovery"]:
 			for path in event["changed_file_paths"]: changed[path] = true
-		elif event.get("status") in ["applied", "applied_recovery", "saved_editor", "revert_failed"]:
+		elif event.get("status") in ["applied", "applied_recovery", "saved_editor", "saved_closed", "revert_failed"]:
 			var path: String = event.get("filepath", "")
 			if not path.is_empty() and not path.ends_with("/"): changed[path] = true
 	_session["changed_file_count"] = changed.size()
@@ -3942,6 +3998,7 @@ func _render_session_event(event: Dictionary) -> void:
 				card.open_requested.connect(_on_open_file_requested)
 				card.help_requested.connect(_on_help_requested)
 			var outcome := str(event.get("outcome", "interrupted"))
+			if outcome in CardHeader.ACTIVITY_BADGES: outcome = "failed"
 			if outcome == "running":
 				outcome = "interrupted"
 			var summary := str(event.get("summary", ""))
@@ -3955,6 +4012,9 @@ func _render_session_event(event: Dictionary) -> void:
 				data["status"] = event["verification_status"]
 			if not str(event.get("open_path", "")).is_empty():
 				data = {"open_path": str(event.get("open_path", "")), "open_line": int(event.get("open_line", 1)), "open_column": int(event.get("open_column", 1))}
+			var detail := SessionStore.activity_detail(tool_name, outcome)
+			if not detail.is_empty() and event.get("activity_detail") == detail:
+				data[detail] = true
 			if ToolActivityCard.is_safe_help_topic(str(event.get("help_topic", ""))):
 				data["help_topic"] = str(event.get("help_topic", ""))
 			var execution := {"content": summary, "outcome": outcome, "data": data}
@@ -4012,6 +4072,10 @@ func _render_script_checkpoint(checkpoint_id: String) -> bool:
 
 
 func _clear_chat_feed() -> void:
+	_following_latest = true
+	_scroll_follow_frames = 0
+	set_process(false)
+	_view_latest_button.hide()
 	_pause_support_reminder()
 	_dismiss_connection_setup(false)
 	_close_active_tool_group()
@@ -4661,20 +4725,93 @@ func _remove_transient_card() -> void:
 	_working_phase = -1
 
 
-func _on_chat_feed_resized() -> void:
-	if _request_active or _scroll_follow_frames > 0:
+func _setup_chat_scroll() -> void:
+	# The button's Node2D parent stays out of the ScrollContainer's layout while
+	# leaving wheel events free to bubble up to the native scroll handler.
+	_chat_scroll_end = _chat_scroll_bar.max_value - _chat_scroll_bar.page
+	_chat_scroll_bar.value_changed.connect(_on_chat_scroll_moved)
+	_chat_scroll_bar.changed.connect(_on_chat_scroll_range_changed)
+	_chat_scroll_bar.item_rect_changed.connect(_update_view_latest_button)
+	chat_scroll.item_rect_changed.connect(_update_view_latest_button)
+	chat_scroll.visibility_changed.connect(_update_view_latest_button)
+	mode_overlay.visibility_changed.connect(_update_view_latest_button)
+	_view_latest_button.minimum_size_changed.connect(_update_view_latest_button)
+	_view_latest_button.theme_changed.connect(_update_view_latest_button, CONNECT_DEFERRED)
+	_view_latest_button.pressed.connect(_on_view_latest_pressed)
+
+
+func _on_chat_scroll_moved(value: float) -> void:
+	# Godot can clamp the value before emitting the new range. A clamp during
+	# layout must not change whether the reader is following the conversation.
+	if empty_state.visible or _chat_scroll_end != _chat_scroll_bar.max_value - _chat_scroll_bar.page:
+		return
+	_following_latest = value >= _chat_scroll_end - SCROLL_BOTTOM_EPSILON
+	if not _following_latest:
+		_scroll_follow_frames = 0
+		set_process(false)
+	_update_view_latest_button()
+
+
+func _on_chat_scroll_range_changed() -> void:
+	_chat_scroll_end = _chat_scroll_bar.max_value - _chat_scroll_bar.page
+	if not empty_state.visible and _chat_scroll_bar.value < _chat_scroll_end:
 		_scroll_to_bottom()
+	_update_view_latest_button()
+
+
+func _update_view_latest_button() -> void:
+	if (_following_latest or _chat_scroll_bar.value >= _chat_scroll_end - SCROLL_BOTTOM_EPSILON
+			or empty_state.visible or not chat_scroll.is_visible_in_tree() or mode_overlay.visible
+			or (_connection_overlay != null and _connection_overlay.visible)):
+		_view_latest_button.hide()
+		return
+
+	var bounds := chat_scroll.get_global_rect()
+	var inset := UiMetrics.scaled(8)
+	var left := bounds.position.x
+	var right := bounds.end.x
+	if _chat_scroll_bar.is_visible_in_tree():
+		var rail := _chat_scroll_bar.get_global_rect()
+		if chat_scroll.is_layout_rtl():
+			left = maxf(left, rail.end.x)
+		else:
+			right = minf(right, rail.position.x)
+
+	# The task list already sits below the chat viewport. Both draft trays can
+	# float inside it, so keep the button above whichever tray is highest.
+	var bottom := bounds.end.y
+	for tray in [_attachment_tray, _script_reference_tray]:
+		if tray != null and tray.is_visible_in_tree():
+			bottom = minf(bottom, tray.global_position.y)
+	var minimum := _view_latest_button.get_combined_minimum_size()
+	var top := maxf(bounds.position.y, bottom - minimum.y - inset)
+	if minimum.x > right - left or top + minimum.y > bottom:
+		_view_latest_button.hide()
+		return
+	_view_latest_button.size = minimum
+	_view_latest_button.global_position = Vector2((left + right - minimum.x) * 0.5, top).round()
+	_view_latest_button.show()
+
+
+func _on_view_latest_pressed() -> void:
+	_following_latest = true
+	_view_latest_button.hide()
+	_scroll_to_bottom()
+	_scroll_to_bottom_now()
 
 
 func _scroll_to_bottom() -> void:
-	_scroll_follow_frames = maxi(_scroll_follow_frames, SCROLL_FOLLOW_FRAMES)
-	set_process(true)
-	call_deferred("_scroll_to_bottom_now")
+	if not _following_latest:
+		return
+	if _scroll_follow_frames == 0:
+		set_process(true)
+		call_deferred("_scroll_to_bottom_now")
+	_scroll_follow_frames = SCROLL_FOLLOW_FRAMES
 
 
 func _scroll_to_bottom_now() -> void:
-	if chat_scroll != null:
-		chat_scroll.scroll_vertical = int(chat_scroll.get_v_scroll_bar().max_value)
+	if _following_latest and _scroll_follow_frames > 0:
+		_chat_scroll_bar.value = _chat_scroll_end
 
 
 func _parse_markdown_to_bbcode(text: String) -> String:
@@ -4825,6 +4962,7 @@ func _setup_connection_overlay() -> void:
 	center.add_child(_connection_setup_card)
 	chat_scroll.resized.connect(_position_connection_overlay)
 	chat_scroll.item_rect_changed.connect(_position_connection_overlay)
+	_connection_overlay.visibility_changed.connect(_update_view_latest_button)
 	visibility_changed.connect(_on_connection_view_visibility_changed)
 	main_content.visibility_changed.connect(_on_connection_view_visibility_changed)
 	_position_connection_overlay()

@@ -177,13 +177,15 @@ static func _supports_history_call(function: Dictionary, config: Dictionary, act
 	# Settled attachment calls have scrubbed arguments, so replaying them is
 	# neither useful nor compatible with the older text-only action contract.
 	if name == "inspect_attachment" and function.get("arguments") == "{}": return false
-	if name not in ["import_local_asset", "inspect_scene", "list_directory", "propose_scene_changes"]: return true
+	if name not in ["import_local_asset", "inspect_scene", "list_directory", "propose_scene_changes", "propose_file_operation"]: return true
 	var raw = function.get("arguments")
 	if not raw is String or raw.length() > 128 * 1024: return false
 	var json := JSON.new()
 	if json.parse(raw) != OK or not json.data is Dictionary: return false
 	var parsed: Dictionary = json.data
 	match name:
+		"propose_file_operation":
+			return not parsed.has("related_paths") or _advertises(config, "hosted_grouped_deletion")
 		"import_local_asset":
 			return not str(parsed.get("source_path", "")).begins_with("reference://") or _advertises(config, "hosted_asset_references")
 		"inspect_scene", "list_directory":
@@ -287,6 +289,7 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 		result[-1]["isolated_analysis"] = valid_revision and _advertises(cloud, "isolated_analysis")
 		result[-1]["configured_commands"] = typeof(cloud.get("configured_commands")) == TYPE_BOOL and cloud.get("configured_commands") == true
 		result[-1]["project_files"] = typeof(cloud.get("project_files")) == TYPE_BOOL and cloud.get("project_files") == true
+		result[-1]["grouped_deletion"] = _advertises(cloud, "grouped_deletion")
 		result[-1]["mcp_inspection"] = typeof(cloud.get("mcp_inspection")) == TYPE_BOOL and cloud.get("mcp_inspection") == true
 		result[-1]["blender_workspaces"] = typeof(cloud.get("blender_workspaces")) == TYPE_BOOL and cloud.get("blender_workspaces") == true
 		result[-1]["blender_sessions"] = typeof(cloud.get("blender_sessions")) == TYPE_BOOL and cloud.get("blender_sessions") == true

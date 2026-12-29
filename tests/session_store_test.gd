@@ -110,6 +110,12 @@ func _run() -> void:
 	_expect(loaded["events"][17]["arguments"] == {"query": "health", "kind": "member", "path": "res://scripts", "max_results": 100}, "symbol history must retain only bounded lookup metadata")
 	_expect(loaded["events"][18]["arguments"] == {"symbol": "health", "include_declarations": false, "max_results": 20}, "reference history must retain only bounded lookup metadata")
 	_expect(not loaded["events"][17].has("matches") and not loaded["events"][18].has("report"), "source excerpts and result indexes must never persist in tool events")
+	var detail := {"type": "tool", "id": "absence", "name": "inspect_editor_scene", "outcome": "completed", "activity_detail": "confirmed_absent"}
+	_expect(store._sanitize_event(detail).get("activity_detail") == "confirmed_absent", "a valid historical display annotation survives")
+	detail["outcome"] = "confirmed_absent"
+	var invalid_detail := store._sanitize_event(detail)
+	_expect(invalid_detail.get("outcome") == "failed" and not invalid_detail.has("activity_detail"),
+		"raw History status cannot fabricate confirmation")
 	_expect(loaded.get("tasks", []).size() == 4, "sanitized task state should persist")
 	_expect(not loaded.get("tasks", [])[0].has("secret"), "unknown task fields must not persist")
 	_expect(loaded.get("tasks", [])[2].get("status") == "pending", "only one persisted task may remain in progress")

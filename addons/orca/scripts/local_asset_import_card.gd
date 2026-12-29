@@ -88,7 +88,11 @@ func configure(proposal: Dictionary) -> void:
 	_approve.disabled = false
 	_reject.show()
 	_reject.disabled = false
-	_detail.hide()
+	var existing: String = _proposal.get("existing_assets_note", "")
+	if existing.is_empty():
+		_detail.hide()
+	else:
+		show_detail(existing)
 	_reveal.hide()
 
 
@@ -118,6 +122,7 @@ func set_status(status: String, message: String, copied_paths: Array = []) -> vo
 			break
 	_reveal.tooltip_text = _reveal_path
 	_reveal.visible = not _reveal_path.is_empty()
+	_proposal.erase("existing_assets_note")
 	show_detail(message)
 
 

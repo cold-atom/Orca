@@ -1,6 +1,7 @@
 extends SceneTree
 
 const ToolActivityGroup = preload("res://addons/orca/scripts/tool_activity_group.gd")
+const ToolActivityCard = preload("res://addons/orca/scripts/tool_activity_card.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Manager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
@@ -26,7 +27,10 @@ func _run() -> void:
 	group.complete_tool("read_1", {"content": "read result", "outcome": "completed", "data": {"open_path": "res://player.gd", "open_line": 12, "open_column": 3}}, 400)
 	_expect(group.aggregate_outcome() == "running", "one running child should keep the group running")
 	group.complete_tool("search_1", {"content": "search failed", "outcome": "failed", "data": {}}, 700)
-	_expect(group.aggregate_outcome() == "failed", "a failed child should make the completed group failed")
+	_expect(group.aggregate_outcome() == "completed_with_issues" and group._status_label.text == "Completed with issues",
+		"a group with completed and failed calls should report both in its aggregate status")
+	_expect(first._status_label.text == "Completed" and second._status_label.text == "Failed" and second._details.text == "search failed",
+		"the aggregate status must not change individual results or evidence")
 	_expect(group.total_duration_ms() == 1100, "aggregate duration should sum child durations")
 	first.open_requested.emit("res://player.gd", 12, 3)
 	_expect(opened.size() == 1 and opened[0] == ["res://player.gd", 12, 3], "child navigation should be forwarded unchanged")
@@ -98,10 +102,113 @@ func _run() -> void:
 	_expect(not invalid_card._help_button.visible, "oversized help topics must not expose navigation")
 	invalid_help_group.queue_free()
 	await process_frame
+	await _test_group_outcomes()
+	await _test_activity_details()
 	await _test_code_navigation()
 	await _test_search_navigation()
 	await _test_attachment_actions()
 	_finish()
+
+
+func _test_group_outcomes() -> void:
+	var cases := [
+		[["failed", "failed"], "failed", "Failed"],
+		[["cancelled", "cancelled"], "cancelled", "Cancelled"],
+		[["interrupted"], "interrupted", "Interrupted"],
+		[["rejected"], "rejected", "Rejected"],
+		[["cancelled", "completed"], "partially_completed", "Partially completed"],
+		[["cancelled", "failed"], "failed", "Failed"],
+	]
+	for scenario in cases:
+		var group := ToolActivityGroup.new()
+		root.add_child(group)
+		var outcomes: Array = scenario[0]
+		for index in outcomes.size():
+			var id := str(index)
+			group.add_tool(id, "read_file", {})
+			group.complete_tool(id, {"outcome": outcomes[index]}, 1)
+		_expect(group.aggregate_outcome() == scenario[1] and group._status_label.text == scenario[2],
+			"the group must distinguish the outcomes of %s" % [outcomes])
+		group.queue_free()
+	await process_frame
+
+
+func _test_activity_details() -> void:
+	var narrow_dock := Control.new()
+	narrow_dock.size = Vector2(220, 900)
+	root.add_child(narrow_dock)
+	var group := ToolActivityGroup.new()
+	narrow_dock.add_child(group)
+	group.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var absence = group.add_tool("absent", "inspect_editor_scene", {"scope": "subtree", "node_path": "Menu/Removed"})
+	var absent_evidence := "The exact node is absent from the current editor scene."
+	group.complete_tool("absent", {"outcome": "completed", "content": absent_evidence, "data": {"confirmed_absent": true}}, 1)
+	_expect(group.aggregate_outcome() == "completed" and group._status_label.text == "Node absent",
+		"a collapsed singleton should report confirmed absence without changing the underlying outcome")
+	_expect(absence._status_label.text == "Node absent" and absence._details.text == absent_evidence,
+		"the confirmed absence badge must keep the original inspection evidence")
+
+	var missing = group.add_tool("missing", "inspect_editor_scene", {"scope": "subtree", "node_path": "Menu/Missing"})
+	var missing_evidence := "Error: No node at Menu/Missing."
+	group.complete_tool("missing", {"outcome": "failed", "content": missing_evidence, "data": {"missing_node": {"node_path": "Menu/Missing"}}}, 1)
+	_expect(missing._status_label.text == "Failed" and missing._details.text == missing_evidence,
+		"an arbitrary missing node must still show the inspection failure")
+	_expect(group._status_label.text == "Completed with issues" and group._status_label.tooltip_text.contains("A node was confirmed absent."),
+		"a confirmed absence in a mixed group must not hide genuine failures")
+
+	var lookup = group.add_tool("lookup", "discover_dependencies", {"filepath": "res://missing.tscn"})
+	group.complete_tool("lookup", {"outcome": "failed", "content": "Dependency lookup failed.", "data": {"successful_retry": true}}, 2)
+	_expect(lookup._status_label.text == "Failed", "a retry marker cannot override a failed outcome")
+	var retry = group.add_tool("retry", "discover_dependencies", {"filepath": "res://scenes/main.tscn"})
+	var retry_result := {"outcome": "completed", "content": "Saved dependency graph.", "data": {"successful_retry": true}}
+	var retry_evidence := retry_result.duplicate(true)
+	group.complete_tool("retry", retry_result, 3)
+	_expect(group._status_label.text == "Completed with issues" and group._status_label.tooltip_text.contains("Dependency lookup succeeded on retry."),
+		"a collapsed mixed group should show retry feedback alongside its issue badge")
+	_expect(retry._status_label.text == "Retry succeeded" and retry._details.text == retry_result["content"] and retry_result == retry_evidence,
+		"the retry card should show the qualified success without changing tool evidence")
+
+	var edit := ToolActivityCard.new()
+	root.add_child(edit)
+	edit.configure("propose_scene_changes", {})
+	edit.complete({"outcome": "failed", "content": "Unsupported edit evidence.", "data": {"unsupported_operation": true}}, 1)
+	_expect(edit._status_label.text == "Not supported" and edit._details.text == "Unsupported edit evidence.",
+		"an explicitly unsupported scene edit should have a distinct badge and original evidence")
+	edit.complete({"outcome": "failed", "content": "Unrelated edit failure."}, 1)
+	_expect(edit._status_label.text == "Failed", "ordinary scene edit failures should not be labelled unsupported")
+	edit.complete({"outcome": "failed", "data": {"unsupported_operation": true}}, 1)
+
+	group.set_expanded(true)
+	var badges: Array[Label] = [group._status_label, absence._status_label, retry._status_label]
+	for badge in badges:
+		badge.add_theme_font_size_override("font_size", 26)
+		badge.get_parent().get_child(0).add_theme_font_size_override("font_size", 26)
+	var domain := TranslationServer.get_or_add_domain(Localization.DOMAIN)
+	domain.set_locale_override("es")
+	Localization._refresh_bindings(group)
+	Localization._refresh_bindings(edit)
+	group.propagate_notification(MainLoop.NOTIFICATION_TRANSLATION_CHANGED)
+	for _frame in 6:
+		await process_frame
+	_expect(group._status_label.text == "Completado con fallos" and absence._status_label.text == "Nodo ausente"
+		and retry._status_label.text == "Reintento exitoso" and edit._status_label.text == "No admitido",
+		"open activity cards should update their badges when the interface language changes")
+	var header = group._status_label.get_parent()
+	_expect(header._note.visible and header._note.text == "La búsqueda de dependencias se completó al reintentar.",
+		"the retry explanation should be visible and localized in a mixed group")
+	_expect(group.get_combined_minimum_size().x <= narrow_dock.size.x and group.size.x <= narrow_dock.size.x,
+		"long translated statuses at twice the base font size must fit an actual narrow dock")
+	for badge in badges:
+		var badge_header: Control = badge.get_parent()
+		var title: Control = badge_header.get_child(0)
+		_expect(badge.get_rect().end.x <= badge_header.size.x and not badge.get_rect().intersects(title.get_rect()),
+			"the localized %s badge must fit without covering its disclosure button" % badge.text)
+	_expect(absence._details.text == absent_evidence and missing._details.text == missing_evidence,
+		"localization must not translate raw inspection evidence")
+	domain.set_locale_override("en")
+	edit.queue_free()
+	narrow_dock.queue_free()
+	await process_frame
 
 
 func _test_attachment_actions() -> void:

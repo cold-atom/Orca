@@ -59,15 +59,18 @@ func _run() -> void:
 	quit(0 if _failures.is_empty() else 1)
 
 
-func _check_caption(card: Control, context: String) -> void:
+func _check_caption(card: Control, context: String, allow_wrap := false) -> void:
 	var status := card._status_label as Label
 	var header := status.get_parent() as Control
 	var title := header.get_child(0) as Control
 	_expect(not status.clip_text and status.text_overrun_behavior == TextServer.OVERRUN_NO_TRIMMING, "outcome must not trim: " + context)
 	_expect(status.get_visible_line_count() >= status.get_line_count(), "every wrapped status line must be visible: " + context)
 	var natural := status.get_theme_font("font").get_string_size(status.atr(status.text), HORIZONTAL_ALIGNMENT_LEFT, -1, status.get_theme_font_size("font_size")).x + status.get_theme_stylebox("normal").get_minimum_size().x
-	_expect(status.get_line_count() == 1, "ordinary badge must remain one line: " + context)
-	_expect(natural <= status.size.x + 1, "caption + padding must fit in full: %s (natural %.1f, width %.1f, caption %s)" % [context, natural, status.size.x, status.atr(status.text)])
+	if allow_wrap and natural > status.size.x + 1:
+		_expect(status.get_line_count() > 1, "long outcome must wrap before it overflows the header: " + context)
+	else:
+		_expect(status.get_line_count() == 1, "ordinary badge must remain one line: " + context)
+		_expect(natural <= status.size.x + 1, "caption + padding must fit in full: %s (natural %.1f, width %.1f, caption %s)" % [context, natural, status.size.x, status.atr(status.text)])
 	_expect(status.position.x >= 0 and status.position.x + status.size.x <= header.size.x + 1, "status must stay inside header: " + context)
 	_expect(status.position.y + status.size.y <= header.size.y + 1, "status height must remain inside card: " + context)
 	_expect(not status.get_rect().intersects(title.get_rect()), "title and outcome must not overlap: " + context)
@@ -97,14 +100,22 @@ func _test_activity_metadata(host: Control) -> void:
 	var group = CARDS[-1].new()
 	host.add_child(group)
 	var first = group.add_tool("first", "read_file", {"filepath": "res://Settings.gd"})
-	var second = group.add_tool("second", "get_diagnostics", {})
+	var second = group.add_tool("second", "discover_dependencies", {})
+	var retry = group.add_tool("retry", "discover_dependencies", {})
 	_expect(not group._duration_label.visible and not first._duration_label.visible, "running activities hide unfinished timings")
 	group.complete_tool("first", {"outcome": "completed", "content": "Original evidence", "data": {}}, 38)
 	group.complete_tool("second", {"outcome": "failed", "content": "Original failure", "data": {}}, 1000)
+	group.complete_tool("retry", {"outcome": "completed", "content": "Retry evidence", "data": {"successful_retry": true}}, 5)
+	_scale_fonts(group, 2.0)
+	group.size.x = UiMetrics.scaled(220 - 36)
 	for locale in ["en", "es", "zh_CN", "ja", "ko"]:
 		Localization.select_language(locale)
-		for frame in 4: await process_frame
-		_expect(first._status_label.text == Localization.message("Completed") and group._status_label.text == Localization.message("Failed"), "completed badges translate live without timing text")
+		for frame in 8: await process_frame
+		_check_caption(group, "localized mixed group at narrow dock width: " + locale, true)
+		_expect(first._status_label.text == Localization.message("Completed") and group._status_label.text == Localization.message("Completed with issues"),
+			"mixed badges translate live without timing text")
+		_expect(second._status_label.text == Localization.message("Failed") and retry._status_label.text == Localization.message("Retry succeeded"),
+			"the failed lookup and its successful retry keep separate localized badges")
 		_expect(not first._duration_label.visible and not group._duration_label.visible, "collapsed activities show no duration labels")
 		_expect(first._header_button.tooltip_text.contains("38 ms") and first._status_label.tooltip_text.contains("38 ms"), "per-call timing remains in both header and badge tooltips")
 		_expect(group._header_button.tooltip_text.contains("1.0 s") and group._status_label.tooltip_text.contains("1.0 s"), "aggregate timing remains in both group tooltips")

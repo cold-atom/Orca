@@ -27,8 +27,9 @@ static func inspect(arguments: Dictionary, validate_path: Callable) -> Dictionar
 	var canonical := ProjectSettings.localize_path(ProjectSettings.globalize_path(path).simplify_path())
 	if canonical.trim_suffix("/") != str(path).trim_suffix("/"):
 		return _failure("path must be canonical.")
-	if typeof(limit) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(float(limit)) or float(limit) != floorf(float(limit)) or int(limit) < 1 or int(limit) > MAX_RESULTS:
+	if typeof(limit) not in [TYPE_INT, TYPE_FLOAT] or not is_finite(limit) or limit != floorf(limit) or limit < 1 or limit > MAX_RESULTS:
 		return _failure("max_results must be an integer from 1 to 100.")
+	var max_results := int(limit)
 	if not DirAccess.dir_exists_absolute(path): return _failure("The filename-search directory does not exist.")
 	var state := {"matches": [], "files_scanned": 0, "directories_scanned": 0, "entries_scanned": 0, "reasons": []}
 	var queue := [{"path": str(path).trim_suffix("/") + "/", "depth": 0}]
@@ -79,7 +80,7 @@ static func inspect(arguments: Dictionary, validate_path: Callable) -> Dictionar
 			var relative := file.trim_prefix(str(path).trim_suffix("/") + "/")
 			if matches_pattern(relative, pattern) and str(validate_path.call(file, false)).is_empty() and FileAccess.file_exists(file):
 				state["matches"].append({"filepath": file, "line": 1, "column": 1, "preview": relative})
-				if state["matches"].size() >= int(limit):
+				if state["matches"].size() >= max_results:
 					_reason(state, "result_limit")
 					stopped = true
 					break

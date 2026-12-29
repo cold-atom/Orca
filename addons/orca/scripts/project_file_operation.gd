@@ -6,6 +6,7 @@ const Diagnostics = preload("res://addons/orca/scripts/diagnostics_service.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const References = preload("res://addons/orca/scripts/project_file_references.gd")
 const SpriteTransaction = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
+const InstanceRemoval = preload("res://addons/orca/scripts/editor_instance_removal.gd")
 const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
 const JobPreview = preload("res://addons/orca/scripts/isolated_job_preview.gd")
 const NAME := "propose_file_operation"
@@ -13,6 +14,7 @@ const IMPORT_PREVIEW := "import_preview"
 const OPERATIONS := ["create_folder", "move", "rename", "duplicate", "delete"]
 const IMPORTED := ["png", "jpg", "jpeg", "webp", "wav", "ogg", "mp3", "ttf", "otf", "svg"]
 const SOURCE := ["tscn", "tres", "gd", "gdshader", "gdshaderinc", "txt", "md", "json", "cfg"]
+const MAX_RELATED_PATHS := 3
 const MAX_ITEMS := 64
 const MAX_BYTES := 16 * 1024 * 1024
 const MAX_MS := 1200
@@ -24,6 +26,10 @@ var _operation: String
 var _prepared := false
 var _source: String
 var _destination: String
+var _related_paths := PackedStringArray()
+var _restore_order := PackedStringArray()
+var _group_dependencies := {}
+var _group_external_dependencies := {}
 var _before := {}
 var _after := {}
 var _mapping := {}
@@ -45,18 +51,25 @@ var revert_conflict := false
 static func definition() -> Dictionary:
 	return {"type": "function", "function": {
 		"name": NAME,
-		"description": "Propose one reviewed project file operation. Use exact res:// paths without trailing slash. create_folder creates missing parents. move/rename files or folders; duplicate files only. Give a full new destination only for move/rename/duplicate. Delete requires explicit review. Closed saved files only; supported scene/resource links follow moves. Dynamic paths cannot be verified.",
+		"description": "Send alone. Review saved res:// paths. create_folder includes parents. Move, rename and duplicate take a full destination; duplicate files only. Delete needs approval.",
 		"parameters": {"type": "object", "properties": {
 			"operation": {"type": "string", "enum": OPERATIONS},
 			"path": {"type": "string", "maxLength": 512},
 			"destination": {"type": "string", "maxLength": 512},
+			"related_paths": {"type": "array", "minItems": 1, "maxItems": MAX_RELATED_PATHS,
+				"items": {"type": "string", "maxLength": 512},
+				"description": "Delete only. Distinct files, no folders or sidecars."},
 		}, "required": ["operation", "path"], "additionalProperties": false},
 	}}
 
 
-func prepare(id: String, arguments: Dictionary) -> Dictionary:
-	if not _operation.is_empty() or arguments.keys().any(func(key): return key not in ["operation", "path", "destination"] or typeof(arguments[key]) != TYPE_STRING) or arguments.get("operation", "") not in OPERATIONS:
+func prepare(id: String, arguments: Dictionary, expected_source_hash: String = "", expected_related_hashes: Dictionary = {}) -> Dictionary:
+	if not _operation.is_empty() or arguments.get("operation", "") not in OPERATIONS:
 		return {"error": "Invalid project file operation."}
+	for key in arguments:
+		if key == "related_paths": continue
+		if key not in ["operation", "path", "destination"] or typeof(arguments[key]) != TYPE_STRING:
+			return {"error": "Invalid project file operation."}
 	_operation = arguments.operation
 	_source = arguments.get("path", "")
 	_destination = arguments.get("destination", "")
@@ -64,19 +77,52 @@ func prepare(id: String, arguments: Dictionary) -> Dictionary:
 	var needs_target := _operation in ["move", "rename", "duplicate"]
 	if needs_target != arguments.has("destination") or not _safe(_source) or (needs_target and not _safe(_destination)):
 		return {"error": "Use canonical, unprotected res:// paths and a destination only for move, rename or duplicate."}
+	if arguments.has("related_paths"):
+		var selection_error := _select_related_paths(arguments["related_paths"])
+		if not selection_error.is_empty(): return {"error": selection_error}
+	if expected_related_hashes.size() > _related_paths.size():
+		return {"error": LocalAssetImport.ATTACHED_IMAGE_CHANGED}
 	if needs_target:
 		if not _matches(_destination, ""): return {"error": "Destination already exists: " + _destination}
 		if _source.to_lower() == _destination.to_lower() or _destination.to_lower().begins_with(_source.to_lower() + "/") or not DirAccess.dir_exists_absolute(_destination.get_base_dir()):
 			return {"error": "Choose a new path in an existing folder, outside the source."}
 		if _operation == "rename" and _source.get_base_dir() != _destination.get_base_dir(): return {"error": "Use move to change folders."}
 	var error := _plan()
+	if error.is_empty() and not expected_source_hash.is_empty() and _digest(_before.get(_source)) != expected_source_hash:
+		return {"error": LocalAssetImport.ATTACHED_IMAGE_CHANGED}
+	if error.is_empty():
+		for path in expected_related_hashes:
+			if not path is String or path not in _related_paths or _digest(_before.get(path)) != expected_related_hashes[path]:
+				return {"error": LocalAssetImport.ATTACHED_IMAGE_CHANGED}
 	if error.is_empty(): error = _check(_before, _after)
 	if not error.is_empty(): return {"error": error}
 	_prepared = true
 	var summary := _operation + ": " + _source + (" → " + _destination if needs_target else "")
-	return {"success": true, "kind": "project_files", "tool_name": NAME, "id": id, "filepath": _source,
+	var proposal := {"success": true, "kind": "project_files", "tool_name": NAME, "id": id, "filepath": _source,
 		"operation": _operation, "destination": _destination, "summary": summary, "review": _review.duplicate(),
 		"validation": {"valid": true}, "_file_transaction": self}
+	if not _related_paths.is_empty():
+		proposal["related_paths"] = _related_paths.duplicate()
+		proposal["summary"] = "%s (%d files)" % [summary, _review.size()]
+	return proposal
+
+
+func _select_related_paths(paths: Variant) -> String:
+	if _operation != "delete" or not paths is Array or paths.is_empty() or paths.size() > MAX_RELATED_PATHS:
+		return "Only Delete accepts 1–3 additional file paths."
+	var project := DirAccess.open("res://")
+	if project == null: return "Cannot inspect the project directory."
+	var selected := PackedStringArray()
+	for path in [_source] + paths:
+		if not path is String or not _safe(path) or not FileAccess.file_exists(path) \
+				or path.get_extension().to_lower() not in SOURCE + IMPORTED:
+			return "Grouped Delete requires exact supported saved files. Folders and direct companions are not supported."
+		for previous in selected:
+			if path.nocasecmp_to(previous) == 0 or project.is_equivalent(previous, path):
+				return "Grouped Delete requires distinct file paths: " + path
+		selected.append(path)
+	_related_paths = selected.slice(1)
+	return ""
 
 
 func prepare_preview_import(id: String, tool: String, path: String, image: Dictionary) -> Dictionary:
@@ -128,9 +174,17 @@ func _plan() -> String:
 		return "That folder already exists." if _before.is_empty() else ""
 	var error := _collect(_source)
 	if not error.is_empty(): return error
+	for path in _related_paths:
+		error = _collect(path)
+		if not error.is_empty(): return error
 	var references := References.new()
-	error = references.scan(_mapping, _uids, _deadline, _operation == "duplicate")
+	error = _scan_references(references)
 	if not error.is_empty(): return error
+	if not _related_paths.is_empty():
+		_restore_order = _group_restore_order(references.group_dependencies)
+		if _restore_order.is_empty(): return "Grouped Delete cannot safely restore files with cyclic references."
+		_group_dependencies = references.group_dependencies
+		_group_external_dependencies = references.group_external_dependencies
 	if _operation == "duplicate" and not references.replacements.is_empty(): return "Duplicating self-referencing resources is unsupported."
 	for path: String in references.originals:
 		if _before.has(path) and _before[path] == null: return "Destination already exists: " + path
@@ -141,12 +195,37 @@ func _plan() -> String:
 	return ""
 
 
+func _scan_references(references: References) -> String:
+	if _related_paths.is_empty():
+		return references.scan(_mapping, _uids, _deadline, _operation == "duplicate")
+	var paths := {}
+	for path in _before: paths[path] = ""
+	return references.scan(paths, _uids, _deadline, false, true)
+
+
+func _group_restore_order(dependencies: Dictionary) -> PackedStringArray:
+	# Publish sidecars before their sources; publish dependents last. Apply
+	# removes the same paths in reverse order.
+	for path in _mapping:
+		var sidecar := _companion(path)
+		if _before.has(sidecar): dependencies.get_or_add(path, {})[sidecar] = true
+	var remaining := _before.keys()
+	var order := PackedStringArray()
+	while not remaining.is_empty():
+		var index := remaining.find_custom(func(path):
+			return dependencies.get(path, {}).keys().all(func(required): return required in order))
+		if index < 0: return PackedStringArray()
+		order.append(remaining.pop_at(index))
+	return order
+
+
 func _collect(path: String) -> String:
 	if Time.get_ticks_msec() >= _deadline or _before.size() >= MAX_ITEMS or not _safe(path): return "Unsupported path or project operation limit reached: " + path
 	var target := "" if _destination.is_empty() else _destination + path.trim_prefix(_source)
 	if not target.is_empty() and not _safe(target): return "Invalid destination: " + target
 	var folder := DirAccess.dir_exists_absolute(path)
 	if folder:
+		if not _related_paths.is_empty(): return "A grouped Delete member is no longer a file: " + path
 		if _operation == "duplicate": return "Only individual files can be duplicated."
 		_mapping[path] = target
 		_record(path, target, FOLDER, FOLDER)
@@ -316,6 +395,7 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 	var open := EditorInterface.get_open_scenes()
 	for script in editor.get_open_scripts(): open.append(script.resource_path)
 	var undo_textures := SpriteTransaction.retained_texture_paths()
+	var undo_scenes := InstanceRemoval.retained_scene_paths()
 	var total := 0
 	var output := 0
 	for path: String in current:
@@ -325,16 +405,20 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 		if EditorContext.contains_editor_file(path, open): return "Close the open resource first: " + path
 		if current[path] != desired[path] and EditorContext.contains_editor_file(path, undo_textures):
 			return "Texture is still retained by an editor scene or Undo history: " + path
+		if current[path] != desired[path] and path.get_extension().to_lower() == "tscn" and EditorContext.contains_editor_file(path, undo_scenes):
+			return "A linked instance of %s is still retained by editor Undo. Save and close the level that used it before preparing a fresh review." % path
 		if ResourceLoader.has_cached(path):
 			# The graphical editor caches scripts for documentation even when
 			# no tab is open. Only a byte-identical, closed GDScript may follow.
 			var cached := ResourceLoader.get_cached_ref(path)
 			if not cached is GDScript or not current[path] is PackedByteArray or cached.source_code.to_utf8_buffer() != current[path]:
-				return "Resource is still loaded by the editor: " + path
+				return "Resource is still loaded by the editor: %s. Close the scene or Inspector using it before preparing a fresh review." % path
 		if path.get_extension() not in ["uid", "import"]:
 			for suffix in [".uid", ".import"]:
 				if not current.has(path + suffix) and not _matches(path + suffix, ""): return "Unexpected sidecar: " + path + suffix
 		if not _matches(path, _digest(current[path])): return "Path changed, is unsafe or already exists: " + path
+		var dependency_error := _check_group_external_dependencies(path)
+		if not dependency_error.is_empty(): return dependency_error
 		var parent := path.get_base_dir()
 		if desired[path] != null and desired.get(parent) != FOLDER and not DirAccess.dir_exists_absolute(parent):
 			return "Required parent directory is missing: " + parent
@@ -388,9 +472,13 @@ func apply(authorized: Callable, helper: String = "") -> String:
 		return "Error: The preview did not pass PNG validation."
 	if _operation in ["move", "rename", "delete"]:
 		var references := References.new()
-		error = references.scan(_mapping, _uids, _deadline)
+		error = _scan_references(references)
 		if not error.is_empty(): return "Conflict: " + error
 		if references.replacements != _reviewed_references: return "Conflict: The reviewed dependency edits changed."
+		if not _restore_order.is_empty() and (_group_restore_order(references.group_dependencies) != _restore_order \
+				or references.group_dependencies != _group_dependencies \
+				or references.group_external_dependencies != _group_external_dependencies):
+			return "Conflict: The reviewed deletion dependencies changed."
 	if helper.is_empty() and _needs_file_helper(_before, _after):
 		return "Error: This file operation requires the matching verified Orca native helper."
 	_original_hashes = _hashes(_before)
@@ -399,8 +487,12 @@ func apply(authorized: Callable, helper: String = "") -> String:
 	if result.is_empty() or result.begins_with("Cleanup required:"):
 		var cleanup := result
 		_applied_hashes = _hashes(_after)
-		result = "Copied " + _source + "." if _operation == IMPORT_PREVIEW \
-			else "Applied %s: %s%s." % [_operation, _source, " → " + _destination if not _destination.is_empty() else ""]
+		if _operation == IMPORT_PREVIEW:
+			result = "Copied " + _source + "."
+		elif not _restore_order.is_empty():
+			result = "Applied delete to %d files:\n%s\n" % [_review.size(), "\n".join(_review)]
+		else:
+			result = "Applied %s: %s%s." % [_operation, _source, " → " + _destination if not _destination.is_empty() else ""]
 		if not _reviewed_references.is_empty(): result += " Updated references in %d saved files." % _reviewed_references.size()
 		if _operation not in ["create_folder", IMPORT_PREVIEW]: result += " Dynamic paths are not verified."
 		if not _reimport_hashes.is_empty(): result += " Godot import requested; wait for it to finish."
@@ -509,7 +601,11 @@ func revert(authorized: Callable, helper: String = "") -> String:
 	var result := _commit(current, original, authorized, helper)
 	if not result.is_empty() and not result.begins_with("Cleanup required:"): return result
 	_applied_hashes.clear()
-	return "Reverted %s: %s" % [_operation, _source] if result.is_empty() else result + " Reverted %s: %s" % [_operation, _source]
+	var receipt := "Reverted %s: %s" % [_operation, _source]
+	if not _restore_order.is_empty():
+		receipt = "Reverted delete for %d files:\n%s" % [_review.size(), "\n".join(_review)]
+		if _import_count > 0: receipt += "\nSource and import metadata restored on disk. Godot reimport was requested, but is not verified."
+	return receipt if result.is_empty() else result + " " + receipt
 
 
 func _block_revert(reason: String) -> String:
@@ -577,18 +673,23 @@ func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, hel
 	create.sort()
 	folders.sort()
 	folders.reverse()
+	var steps := create + write + remove + folders
+	if not _restore_order.is_empty():
+		steps = Array(_restore_order)
+		if desired[_source] == null: steps.reverse()
 	var completed := []
 	var failure := ""
 	var failed_step := {}
 	var details := PackedStringArray()
-	for path in create + write + remove + folders:
+	for path in steps:
 		if Time.get_ticks_msec() >= _deadline or not authorized.call():
 			failure = path
 			break
 		var before_publish := Callable()
 		if _operation == IMPORT_PREVIEW and path == _source and desired[path] is PackedByteArray:
 			before_publish = func(): return authorized.call() and LocalAssetImport.destination_error(path).is_empty()
-		var step := _replace(path, current[path], desired[path], helper, before_publish)
+		var step := _group_replace(path, current[path], desired[path], helper, authorized) if not _restore_order.is_empty() \
+			else _replace(path, current[path], desired[path], helper, before_publish)
 		if not Paths._safe_write_committed(step):
 			failure = path
 			failed_step = step
@@ -607,7 +708,8 @@ func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, hel
 	if not failure.is_empty():
 		completed.reverse()
 		for path in completed:
-			var rollback := _replace(path, desired[path], current[path], helper)
+			var rollback := _group_replace(path, desired[path], current[path], helper) if not _restore_order.is_empty() \
+				else _replace(path, desired[path], current[path], helper)
 			if not Paths._safe_write_committed(rollback): restored = false
 			if not rollback["message"].is_empty(): details.append(rollback["message"])
 		for path in current:
@@ -620,6 +722,49 @@ func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, hel
 	if conflict: return "Conflict: " + failure + ". Any completed Orca writes were rolled back." + extra
 	if not failure.is_empty(): return "Error: Operation stopped and rolled back at " + failure + "." + extra
 	return "" if details.is_empty() else "Cleanup required:" + extra
+
+
+func _group_replace(path: String, original, candidate, helper: String, authorized: Callable = Callable()) -> Dictionary:
+	var restoring: bool = candidate != null
+	var error := _group_step_error(path, restoring)
+	if not error.is_empty(): return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, error)
+	var before_write := func():
+		if not authorized.is_null() and (Time.get_ticks_msec() >= _deadline or not authorized.is_valid() or not authorized.call()):
+			return false
+		return _group_step_error(path, restoring).is_empty()
+	return _replace(path, original, candidate, helper, before_write)
+
+
+func _group_step_error(path: String, restoring: bool) -> String:
+	var fs := EditorInterface.get_resource_filesystem()
+	if fs.is_scanning() or fs.is_importing(): return "Wait for the editor filesystem to settle."
+	# An independent competing save must not prevent unrelated rollback.
+	if restoring:
+		for dependency in _group_dependencies.get(path, {}):
+			if not _matches(dependency, _original_hashes[dependency]):
+				return "A required file state changed: " + dependency
+		return _check_group_external_dependencies(path)
+	for owner in _group_dependencies:
+		if _group_dependencies[owner].has(path) and not _matches(owner, ""):
+			return "A dependent file reappeared: " + owner
+	return ""
+
+
+func _check_group_external_dependencies(owner: String) -> String:
+	var dependencies: Dictionary = _group_external_dependencies.get(owner, {})
+	for path: String in dependencies:
+		if not Paths._validate_path(path, false).is_empty() or not FileAccess.file_exists(path):
+			return "An external resource needed to restore %s is unavailable: %s" % [owner, path]
+		if path.get_extension().to_lower() in IMPORTED:
+			var sidecar := _companion(path)
+			if not Paths._validate_path(sidecar, false).is_empty() or not FileAccess.file_exists(sidecar):
+				return "An external import companion needed to restore %s is unavailable: %s" % [owner, sidecar]
+		var uid: String = dependencies[path]
+		if not uid.is_empty():
+			var id := ResourceUID.text_to_id(uid)
+			if not ResourceUID.has_id(id) or ResourceUID.get_id_path(id) != path:
+				return "An external resource UID needed to restore %s is unavailable or changed: %s" % [owner, path]
+	return ""
 
 
 func _sync_editor_paths(current: Dictionary, desired: Dictionary) -> void:

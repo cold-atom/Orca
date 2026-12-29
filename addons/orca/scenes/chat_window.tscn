@@ -304,6 +304,15 @@ text = "Choose Plan for analysis or Work for reviewed changes."
 horizontal_alignment = 1
 autowrap_mode = 2
 
+[node name="ChatNavigationOverlay" type="Node2D" parent="MarginContainer/VBoxContainer/ChatScroll"]
+
+[node name="ViewLatestButton" type="Button" parent="MarginContainer/VBoxContainer/ChatScroll/ChatNavigationOverlay"]
+visible = false
+layout_mode = 0
+mouse_default_cursor_shape = 2
+theme_type_variation = &"PanelBackgroundButton"
+text = "View latest"
+
 [node name="Composer" type="PanelContainer" parent="MarginContainer/VBoxContainer"]
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxComposer")

@@ -1110,6 +1110,9 @@ msgstr "現在のモデル：%s\nクリックして設定"
 msgid "Send message"
 msgstr "メッセージを送信"
 
+msgid "View latest"
+msgstr "最新を見る"
+
 msgid "Stop response (draft text is kept)"
 msgstr "応答を停止（下書きは保持）"
 
@@ -1211,6 +1214,54 @@ msgstr "進行中"
 
 msgid "Completed"
 msgstr "完了"
+
+msgid "Completed with issues"
+msgstr "完了（一部失敗）"
+
+msgid "Partially completed"
+msgstr "一部完了"
+
+msgid "Node absent"
+msgstr "ノードなし"
+
+msgid "A node was confirmed absent."
+msgstr "ノードが存在しないことを確認しました。"
+
+msgid "Retry succeeded"
+msgstr "再試行成功"
+
+msgid "Dependency lookup succeeded on retry."
+msgstr "再試行で依存関係の調査に成功しました。"
+
+msgid "Not supported"
+msgstr "未対応"
+
+msgid "Level closed; Undo is unavailable."
+msgstr "レベルを閉じたため、元に戻せません。"
+
+msgid "Continue cleanup"
+msgstr "整理を続ける"
+
+msgid "To delete the project files, close the saved %s tab first. Closing ends its Undo history."
+msgstr "プロジェクトファイルを削除するには、保存済みの %s タブを閉じてください。閉じるとそのタブの操作履歴は失われます。"
+
+msgid "Continue to check whether %s and %s can be deleted. Deletion requires review."
+msgstr "続行すると、%s と %s を削除できるか確認します。削除にはレビューが必要です。"
+
+msgid "Finish or clear the current draft before continuing cleanup."
+msgstr "整理を続ける前に、現在の下書きを送信するか消去してください。"
+
+msgid "Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."
+msgstr "整理には、保存済みファイルが変わっておらず、レベルが閉じていて、未保存の編集がないことが必要です。プロジェクトを再確認してから続行してください。"
+
+msgid "Continue cleanup after removing the instance from %s. Recheck references and propose deletion of %s and %s only if both are unused. Leave other files alone."
+msgstr "%s からインスタンスを削除した後の整理を続けてください。参照を再確認し、%s と %s が両方とも未使用の場合のみ削除を提案してください。他のファイルは変更しないでください。"
+
+msgid "Do not run the game."
+msgstr "ゲームを実行しないでください。"
+
+msgid "Delete removes every file listed above.\n"
+msgstr "「削除」を押すと、上記のファイルがすべて削除されます。\n"
 
 msgid "Blocked"
 msgstr "保留"
@@ -3656,6 +3707,9 @@ msgstr "%s を通じて Orca が確認、作成、編集、プレビュー、エ
 
 msgid "Validated the saved native transform and instance provenance without loading scenes or scripts."
 msgstr "シーンやスクリプトを読み込まずに、保存済みのネイティブ変換とインスタンスの出所を検証しました。"
+
+msgid "Already there"
+msgstr "配置済み"
 
 msgid "Import local asset"
 msgstr "ローカルアセットのインポート"

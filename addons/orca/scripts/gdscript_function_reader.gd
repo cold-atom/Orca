@@ -6,6 +6,7 @@ const MAX_RETURN_LINES := 300
 const MAX_RETURN_BYTES := 96 * 1024
 const MAX_CANDIDATES := 20
 const MAX_FUNCTION_NAME_CHARS := 128
+const ToolNumbers = preload("res://addons/orca/scripts/tool_numbers.gd")
 const PROTECTED_ROOT := "res://addons/orca"
 
 
@@ -24,7 +25,7 @@ static func read_function(arguments: Dictionary, open_script: Dictionary = {}) -
 
 	var function_name: String = arguments["function_name"]
 	var include_documentation: bool = arguments.get("include_documentation", true)
-	var start_line_hint: int = arguments.get("start_line_hint", 0)
+	var start_line_hint := int(arguments.get("start_line_hint", 0))
 	var source: String = source_result["source"]
 	var newline := "\r\n" if source.contains("\r\n") else "\n"
 	var normalized := source.replace("\r\n", "\n").replace("\r", "\n")
@@ -83,8 +84,10 @@ static func _validate_arguments(arguments: Dictionary) -> String:
 	var function_name: String = arguments.get("function_name", "")
 	if function_name.is_empty() or function_name.length() > MAX_FUNCTION_NAME_CHARS or not function_name.is_valid_identifier():
 		return "function_name must be a valid GDScript identifier of at most %d characters." % MAX_FUNCTION_NAME_CHARS
-	if arguments.has("start_line_hint") and (typeof(arguments["start_line_hint"]) != TYPE_INT or int(arguments["start_line_hint"]) < 1):
-		return "start_line_hint must be a positive one-based integer."
+	if arguments.has("start_line_hint"):
+		var hint: Variant = arguments["start_line_hint"]
+		if not ToolNumbers.is_safe_integer(hint) or hint < 1:
+			return "start_line_hint must be a positive one-based integer within the safe JSON integer range."
 	if arguments.has("include_documentation") and typeof(arguments["include_documentation"]) != TYPE_BOOL:
 		return "include_documentation must be a boolean."
 	return ""
