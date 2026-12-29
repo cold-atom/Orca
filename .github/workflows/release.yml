@@ -25,6 +25,7 @@ jobs:
     needs: native-helpers
     outputs:
       commit: ${{ steps.stable_tag.outputs.commit }}
+      analysis_workers: ${{ needs.native-helpers.outputs.analysis_workers }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -37,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ needs.native-helpers.outputs.source_commit }}
       - name: Validate stable tag and prepare release notes
         id: stable_tag
         run: |
@@ -59,6 +60,12 @@ jobs:
         if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
         with:
           pattern: orca-pdf-*
+          merge-multiple: true
+          path: addons/orca/native
+      - uses: actions/download-artifact@v4
+        if: needs.native-helpers.outputs.analysis_workers == 'true'
+        with:
+          pattern: orca-analysis-worker-*
           merge-multiple: true
           path: addons/orca/native
       - name: Install Godot and restore helper permissions
@@ -109,6 +116,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ inputs.tag }}
       PACKAGE_COMMIT: ${{ needs.package.outputs.commit }}
+      ANALYSIS_WORKERS_REQUIRED: ${{ needs.package.outputs.analysis_workers }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,4 +139,27 @@ jobs:
             fi
             pdf_assets+=("$notices")
           fi
-          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* "${pdf_assets[@]}" --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md
+          analysis_assets=()
+          case "$ANALYSIS_WORKERS_REQUIRED" in
+            true)
+              analysis_assets=(
+                dist/analysis_worker_linux.x86_64
+                dist/analysis_worker_macos.arm64
+                dist/analysis_worker_macos.x86_64
+                dist/analysis_worker_windows.x86_64.exe
+                dist/ANALYSIS-WORKER-NOTICES.txt
+              )
+              for asset in "${analysis_assets[@]}"; do
+                if [[ ! -f "$asset" || ! -s "$asset" ]]; then
+                  echo "::error::Missing or empty analysis worker release asset: $asset" >&2
+                  exit 1
+                fi
+              done
+              ;;
+            false) ;;
+            *)
+              echo "::error::Missing analysis worker requirement from the package job" >&2
+              exit 1
+              ;;
+          esac
+          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* "${pdf_assets[@]}" "${analysis_assets[@]}" --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md

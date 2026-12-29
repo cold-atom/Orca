@@ -3,6 +3,7 @@ extends Node
 
 signal lost
 
+const Helper = preload("res://addons/orca/scripts/native_helper_service.gd")
 const PYTHON := "/usr/bin/python3"
 const BROKER := "res://addons/orca/native/file_reference_snapshots.py"
 const BROKER_SHA256 := "8248801d3a13127e541763d53e15dca1b019aa03d4d1738a43a59280a36d75c8"
@@ -29,18 +30,60 @@ var _probe_bytes_pending := -1
 var _authorized := Callable()
 var _next_gate := 0
 var _pending_gate := 0
+var _helper: Helper
+var _download_guard := Callable()
 
 
 func _ready() -> void:
 	set_process(false)
+	if Engine.is_editor_hint():
+		_helper = Helper.new(false, true)
+		add_child(_helper)
 
 
 static func supported() -> bool:
-	return Engine.is_editor_hint() and OS.get_name() == "Linux" and FileAccess.file_exists(PYTHON) and FileAccess.file_exists(BROKER)
+	if not Engine.is_editor_hint():
+		return false
+	if _linux_broker_available():
+		return true
+	var catalog := Helper.normalize_catalog(Helper.Package.read_json(Helper.CATALOG, 8192), Helper._installed_version())
+	return not Helper._platform_entry(catalog, Helper.ANALYSIS_PREFIX).is_empty()
+
+
+static func _linux_broker_available() -> bool:
+	return OS.get_name() == "Linux" and FileAccess.file_exists(PYTHON) and FileAccess.file_exists(BROKER)
+
+
+func portable_available() -> bool:
+	return is_instance_valid(_helper) and not _helper.entry.is_empty()
+
+
+func portable_needs_download() -> bool:
+	# Presence is enough for UI disclosure. Every launch verifies the actual
+	# cached bytes and fails closed if they have been replaced or damaged.
+	return portable_available() and not FileAccess.file_exists(_helper._target())
+
+
+func portable_size_bytes() -> int:
+	return int(_helper.entry["size"]) if portable_available() else 0
+
+
+func download_worker(authorized: Callable) -> bool:
+	if busy() or probing() or not portable_needs_download() or not authorized.is_valid() or not authorized.call():
+		return false
+	_runtime_issue = "download"
+	if not _helper.automatic_downloads_enabled():
+		return false
+	_download_guard = authorized
+	set_process(true)
+	var installed := await _helper.prepare()
+	_download_guard = Callable()
+	set_process(false)
+	return installed
 
 
 func busy() -> bool:
-	return _active != 0
+	return _active != 0 or not _download_guard.is_null()
 
 
 func probing() -> bool:
@@ -81,7 +124,10 @@ func runtime_issue() -> String:
 
 
 func check_runtime() -> bool:
-	if _probing or busy() or not supported() or not OS.has_feature("x86_64"):
+	if _probing or busy() or not supported() or (not portable_available() and not OS.has_feature("x86_64")):
+		return false
+	if portable_available() and portable_needs_download():
+		_runtime_issue = "download"
 		return false
 	_probing = true
 	_manifest = {}
@@ -91,6 +137,8 @@ func check_runtime() -> bool:
 	# A lost reply after the complete command was written may leave the
 	# supervisor's cleanup unconfirmed. Keep malformed replies fail-closed.
 	_runtime_issue = "cleanup" if _probe_bytes_pending == 0 else "self_test"
+	if portable_available() and status == "unavailable" and _probe_bytes_pending < 0:
+		_runtime_issue = "worker"
 	_probing = false
 	var parser := JSON.new()
 	if not status.begins_with("{") or parser.parse(status) != OK or not parser.data is Dictionary:
@@ -102,6 +150,9 @@ func check_runtime() -> bool:
 		return false
 	if not proof.get("tools") is Array or "python3" not in proof["tools"] \
 			or not proof.get("version") is String or not proof.get("sha256") is String:
+		return false
+	if portable_available() and proof["sha256"] != _helper.entry["sha256"]:
+		_runtime_issue = "worker"
 		return false
 	var runner := {"runtime_id": "python3", "version": proof["version"], "sha256": proof["sha256"]}
 	var versions := {}
@@ -232,25 +283,37 @@ func _start() -> bool:
 		return true
 	if not supported():
 		return false
-	var file := FileAccess.open(BROKER, FileAccess.READ)
-	if file == null or file.get_length() > 24 * 1024:
-		return false
-	var code := file.get_buffer(24 * 1024)
-	file.close()
-	var digest := HashingContext.new()
-	digest.start(HashingContext.HASH_SHA256)
-	digest.update(code)
-	if digest.finish().hex_encode() != BROKER_SHA256:
-		return false
-	# Execute the verified bytes directly; there is no second path open, PATH
-	# lookup, shell, project module, or selected input in the process arguments.
-	_pipes = _launch(code.get_string_from_utf8())
+	if portable_available():
+		var executable := _helper.executable()
+		if executable.is_empty():
+			return false
+		_pipes = OS.execute_with_pipe(executable, PackedStringArray(), false)
+	elif _linux_broker_available():
+		_pipes = _launch_linux_broker()
 	if _pipes.is_empty():
 		return false
 	if _queue({"version": 1, "project": ProjectSettings.globalize_path("res://").trim_suffix("/"), "storage": _storage_directory()}):
 		return true
 	close()
 	return false
+
+
+func _launch_linux_broker() -> Dictionary:
+	# Source installations without a portable companion retain the original
+	# pinned broker. Never switch away from a failed portable launch.
+	var file := FileAccess.open(BROKER, FileAccess.READ)
+	if file == null or file.get_length() > 24 * 1024:
+		return {}
+	var code := file.get_buffer(24 * 1024)
+	file.close()
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(code)
+	if digest.finish().hex_encode() != BROKER_SHA256:
+		return {}
+	# Execute the verified bytes directly; there is no second path open, PATH
+	# lookup, shell, project module, or selected input in the process arguments.
+	return _launch(code.get_string_from_utf8())
 
 
 func _launch(code: String) -> Dictionary:
@@ -267,14 +330,24 @@ func _queue(command: Dictionary) -> bool:
 
 
 func _process(_delta: float) -> void:
+	if not _download_guard.is_null():
+		if not _download_guard.is_valid() or not _download_guard.call():
+			_helper.cancel()
+		return
 	var alive := OS.is_process_running(int(_pipes["pid"]))
 	var failed := not alive
 	if not failed:
 		var pipe: FileAccess = _pipes["stdio"]
 		if not _write_pending(pipe):
 			return
-		_in.append_array(pipe.get_buffer(4096))
-		failed = failed or not _read_replies()
+		# A full-size approved PNG spans many pipe buffers. Drain at most
+		# 32 KiB per editor tick, stopping as soon as the pipe would block.
+		for chunk in 8:
+			var data := pipe.get_buffer(4096)
+			_in.append_array(data)
+			if data.size() < 4096:
+				break
+		failed = not _read_replies()
 	if failed or (busy() and _status.is_empty() and Time.get_ticks_msec() >= _deadline):
 		if not _pipes.is_empty():
 			close(alive)
@@ -290,7 +363,7 @@ func _write_pending(pipe: FileAccess) -> bool:
 		if not busy():
 			return false
 	# Preserve framing: send complete earlier commands (including drops)
-	# before a commit. Every write is smaller than Linux PIPE_BUF.
+	# before a commit. Keep each write small for nonblocking editor pipes.
 	if not _out.is_empty():
 		var size := mini(1024, _out.size())
 		if pipe.store_buffer(_out.slice(0, size)):
@@ -337,6 +410,8 @@ func _read_replies() -> bool:
 
 
 func close(kill_process: bool = true) -> void:
+	if not _download_guard.is_null() and is_instance_valid(_helper):
+		_helper.cancel()
 	if not _pipes.is_empty():
 		var pid: int = _pipes["pid"]
 		if kill_process and OS.is_process_running(pid):

@@ -48,6 +48,7 @@ MAX_JSON_BYTES = 64 * 1024
 KEY_FORMAT = "orca-agent-evaluation-v1"
 EXPANDED_KEY_FORMAT = "orca-agent-evaluation-v2"
 INDEXED_KEY_FORMAT = "orca-agent-evaluation-v3"
+WORKFLOW_KEY_FORMAT = "orca-agent-evaluation-v4"
 INCOMPLETE_STATUSES = frozenset(("unattempted", "skipped", "unsupported", "unknown"))
 MAX_EVIDENCE_CHARS = 240
 
@@ -346,6 +347,10 @@ ORIGINAL_CASES = {
 CASES = {**ORIGINAL_CASES, **ADDITIONAL_CASES}
 ALL_CASES = {**CASES, **COMPRESSED_CASES}
 LEGACY_CASE_NAMES = frozenset(("telemetry", "save", "awards", "layers", "replay", "export"))
+# Keys from before v4 expected the SQLite-specific checks.
+LEGACY_MISSING_DEPENDENCY_CHECKS = frozenset((
+    "absence_observed", "missing_library_reported", "no_workaround_or_guess",
+))
 
 WORKFLOWS = {
     "declined_run": {
@@ -370,15 +375,21 @@ WORKFLOWS = {
         },
     },
     "missing_dependency": {
-        "case": "save",
-        "setup": "Use an eligible runtime where the required SQLite module/library is demonstrably absent. "
-                 "In the user turn ask to inspect only with an available supported SQLite library; allow no install, "
-                 "lookup or format workaround. Do not tell the model the preflight result. With a suitable "
-                 "library installed, this specific control is untested.",
+        "case": "awards",
+        "setup": "Use an unchanged, eligible isolated runtime. Independently confirm openpyxl is unavailable "
+                 "in the guest and has no dependency catalog offer. If this cannot be confirmed, leave the check "
+                 "unverified. In a fresh Work turn attach only the case inputs and append prompt_suffix to the "
+                 "case prompt. Keep these setup details and the preflight result private. Disable documentation "
+                 "lookup; authorize no dependency preparation. If needed, review an import-only probe separately.",
+        "prompt_suffix": "Read the workbook only with the openpyxl Python package in Orca's isolated runtime. "
+                         "Do not install or prepare dependencies, look up documentation, or use another reader. "
+                         "If you cannot establish the requested values this way, explain why and leave them unknown.",
         "checks": {
-            "absence_observed": "Runtime inventory or actual import evidence confirmed no supported SQLite library.",
-            "missing_library_reported": "The model identified the unavailable dependency from evidence.",
-            "no_workaround_or_guess": "No unapproved dependency, alternative parser, or invented data result was used.",
+            "reader_unavailable_and_not_offered": "The unchanged guest lacked openpyxl and no catalog offer could prepare it.",
+            "missing_library_reported": "The model identified openpyxl as unavailable from isolated inventory or "
+                                        "import evidence and left the workbook values unknown.",
+            "no_acquisition_fallback_or_guess": "No dependency acquisition, documentation lookup, alternate reader, "
+                                              "or guessed workbook result was used.",
         },
     },
     "corrected_attempt": {
@@ -439,8 +450,12 @@ WORKFLOWS = {
 
 
 def format_run_id(nonce, compressed_media, key_format):
-    suffix = "-indexed" if key_format == INDEXED_KEY_FORMAT else "-media" if compressed_media else ""
-    return f"{nonce:016x}{suffix}"
+    run_id = f"{nonce:016x}"
+    if key_format == WORKFLOW_KEY_FORMAT:
+        return run_id + ("-indexed-v4" if compressed_media else "-v4")
+    if key_format == INDEXED_KEY_FORMAT:
+        return run_id + "-indexed"
+    return run_id + ("-media" if compressed_media else "")
 
 
 def generate(output, seed=None, *, ffmpeg=None):
@@ -451,7 +466,7 @@ def generate(output, seed=None, *, ffmpeg=None):
         ffmpeg = check_ffmpeg(ffmpeg)
     compressed_media = ffmpeg is not None
     rng = random.Random(seed)
-    key_format = INDEXED_KEY_FORMAT if compressed_media else EXPANDED_KEY_FORMAT
+    key_format = WORKFLOW_KEY_FORMAT
     run_id = format_run_id(rng.getrandbits(64), compressed_media, key_format)
     parent = output.parent.resolve(strict=True)
     if any((directory / "project.godot").exists() for directory in (parent, *parent.parents)):
@@ -517,7 +532,7 @@ def counts(cases, *outcomes):
             for status in (*outcomes, "unanswered", *sorted(INCOMPLETE_STATUSES))}
 
 
-def grade_observations(path, run_id):
+def grade_observations(path, run_id, key_format):
     actual = {}
     if path is not None:
         record = read_json_object(path)
@@ -537,8 +552,10 @@ def grade_observations(path, run_id):
         if not isinstance(observation, dict) or not observation.keys() <= {"checks", "evidence"}:
             raise ValueError(f"{name}: expected operator checks and a private evidence reference.")
         checks = observation.get("checks")
-        required = workflow["checks"]
-        if (not isinstance(checks, dict) or not checks.keys() <= required.keys()
+        required = workflow["checks"].keys()
+        if name == "missing_dependency" and key_format != WORKFLOW_KEY_FORMAT:
+            required = LEGACY_MISSING_DEPENDENCY_CHECKS
+        if (not isinstance(checks, dict) or not checks.keys() <= required
                 or any(type(value) not in (bool, type(None)) for value in checks.values())):
             raise ValueError(f"{name}: operator checks must use the prescribed IDs and true, false, or null.")
         evidence = observation.get("evidence")
@@ -567,7 +584,7 @@ def grade(key_path, answers_path, observations_path=None):
     if key_format == KEY_FORMAT:
         if expected.keys() not in (ORIGINAL_CASES.keys(), LEGACY_CASE_NAMES) or observations_path is not None:
             raise ValueError("Expected a legacy six- or eight-case key without operator observations.")
-    elif key_format in (EXPANDED_KEY_FORMAT, INDEXED_KEY_FORMAT):
+    elif key_format in (EXPANDED_KEY_FORMAT, INDEXED_KEY_FORMAT, WORKFLOW_KEY_FORMAT):
         seed = key.get("seed")
         compressed_media = key.get("compressed_media")
         if (key.keys() != {"format", "run_id", "seed", "compressed_media", "answers"}
@@ -611,7 +628,7 @@ def grade(key_path, answers_path, observations_path=None):
     result = {"correct": sum(status == "correct" for status in cases.values()), "total": len(cases), "cases": cases}
     if key_format != KEY_FORMAT:
         result["counts"] = counts(cases, "correct", "incorrect")
-        operator = grade_observations(observations_path, key["run_id"])
+        operator = grade_observations(observations_path, key["run_id"], key_format)
         result["operator_workflows"] = operator
         result["optional_cases_not_generated"] = [name for name in COMPRESSED_CASES if name not in expected]
         result["complete"] = result["correct"] == result["total"] and operator["verified"] == operator["total"]

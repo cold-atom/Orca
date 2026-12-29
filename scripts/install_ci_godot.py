@@ -9,7 +9,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
-VERSION = "4.7.2"
+VERSION = os.environ.get("ORCA_CI_GODOT_VERSION", "4.7.2")
+if VERSION not in ("4.7.2", "4.8"):
+    raise ValueError("Unsupported CI editor version")
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -20,7 +22,9 @@ def install() -> Path:
         "Windows": ("win64.exe", f"Godot_v{VERSION}-stable_win64_console.exe"),
     }[platform.system()]
     destination = ROOT / ".ci"
-    destination.mkdir(exist_ok=True)
+    if VERSION != "4.7.2":
+        destination = destination / VERSION
+    destination.mkdir(exist_ok=True, parents=True)
     archive = destination / "godot.zip"
     url = f"https://github.com/godotengine/godot/releases/download/{VERSION}-stable/Godot_v{VERSION}-stable_{suffix}.zip"
     urllib.request.urlretrieve(url, archive)

@@ -1,12 +1,20 @@
 extends SceneTree
 
 const ApiClient = preload("res://addons/orca/scripts/api_client.gd")
+const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
+const Cloud = ApiClient.CloudProvider
+const Job = ApiClient.IsolatedJob
 
 class RequestCapture extends ApiClient:
 	var bodies: Array[Dictionary] = []
 	func _perform_request(_id: int, _endpoint: Dictionary, _headers: PackedStringArray, body: Dictionary, _usage_retry: bool, _connect_retries: int) -> void:
 		bodies.append(body.duplicate(true))
+
+class FixtureAccount extends RefCounted:
+	var principal := "fixture-account"
+	func connected() -> bool: return not principal.is_empty()
+	func identity() -> String: return principal
 
 var _failures := PackedStringArray()
 
@@ -24,6 +32,8 @@ func _init() -> void:
 	_test_timeout_policy()
 	_test_tool_call_validation()
 	_test_serial_tool_requests()
+	_test_managed_file_analysis_requests()
+	_test_managed_evidence()
 	_test_completion_validation()
 	_test_prepared_request_cancellation()
 	_test_terminal_signal_ownership()
@@ -272,6 +282,160 @@ func _test_serial_tool_requests() -> void:
 	var count := client.bodies.size()
 	client.send_chat_completion([{"role": "user", "content": "Invalid"}], read, {"provider": "custom", "base_url": "http://127.0.0.1:1/v1", "model": "fixture", "api_key": "synthetic"}, {ApiClient.SERIAL_TOOL_CALLS_OPTION: "true"})
 	_expect(client.bodies.size() == count and failures.back().get("category") == "configuration", "malformed serial policy fails before dispatch")
+	client.free()
+
+
+func _managed_analysis_profile() -> Dictionary:
+	return {"provider": "orca_cloud", "base_url": Cloud.BASE_URL, "model": "fixture", "api_key": "synthetic",
+		"continuation_style": "reasoning_content", "hosted_identity": "fixture-account", "capability_version": "fixture-v1",
+		"hosted_verified_capability": "fixture-v1", "hosted_context_policy": {"version": "utf8-conservative-v2"},
+		"hosted_tools": true, "hosted_agent_ready": true, "hosted_allowed": true, "hosted_available": true,
+		"hosted_file_references": true, "hosted_isolated_analysis": true, "hosted_project_files": true,
+		"hosted_image_input": true, ChatContinuation.TURN_FIELD: "file-analysis-turn"}
+
+
+func _test_managed_file_analysis_requests() -> void:
+	var profile := _managed_analysis_profile()
+	var user := {"role": "user", "content": "Inspect the selected files."}
+	var schemas := ([Cloud.FILE_REFERENCE_TOOL] + Job.TOOL_NAMES).map(func(name):
+		return {"type": "function", "function": {"name": name, "parameters": {"type": "object", "properties": {}}}})
+	_expect(ApiClient.build_request_body([user], schemas, profile, true, 0).get("success"), "the fully negotiated request accepts exactly the new tool vocabulary")
+	for change in [{"hosted_file_references": "true"}, {"hosted_agent_ready": false},
+			{"hosted_tools": false}, {"capability_version": "different"}, {"hosted_verified_capability": 1}, {"hosted_identity": ""}]:
+		_expect(not ApiClient.build_request_body([user], schemas.slice(0, 1), profile.merged(change, true), true, 0).get("success"),
+			"file reference tool admission requires a ready exact profile: " + str(change))
+		_expect(ApiClient.build_request_body([user], [], profile.merged(change, true), true, 0).get("success"), "ordinary Chat requests do not need file analysis authority")
+	var list_only := profile.merged({"hosted_isolated_analysis": 1}, true)
+	_expect(ApiClient.build_request_body([user], schemas.slice(0, 1), list_only, true, 0).get("success")
+		and not ApiClient.build_request_body([user], schemas.slice(1, 2), list_only, true, 0).get("success"),
+		"listing is independent; local isolated tools require both strict flags")
+	var import_only := schemas.filter(func(schema): return schema["function"]["name"] == Job.IMPORT)
+	_expect(not ApiClient.build_request_body([user], import_only, profile.merged({"hosted_project_files": "true"}, true), true, 0).get("success"),
+		"isolated artifact import also requires the strict project-files advertisement")
+
+	var client := RequestCapture.new()
+	var account := FixtureAccount.new()
+	var failures: Array[Dictionary] = []
+	client.request_failed.connect(func(_id: int, error: Dictionary): failures.append(error))
+	var local_receipt := user.merged({"file_references": [{"name": "local-only", "bytes": 1}]}, true)
+	client.send_chat_completion([local_receipt], schemas, profile)
+	client.send_chat_completion([user], schemas, profile)
+	client.account_service = account
+	account.principal = "different-account"
+	client.send_chat_completion([user], schemas, profile)
+	_expect(client.bodies.is_empty() and failures.size() == 3
+		and failures[1].get("message") == ApiClient.HOSTED_FILE_ANALYSIS_ERROR,
+		"local History receipts and missing or stale transport ownership must fail before dispatch")
+	account.principal = profile["hosted_identity"]
+	client.send_chat_completion([user], schemas, profile, {"_orca_file_reference_request": true})
+	_expect(client.bodies.size() == 1 and client.bodies[0].get("tools") == schemas
+		and not client.bodies[0].has("parallel_tool_calls") and not client.bodies[0].has("hosted_file_analysis"),
+		"the managed wire carries the opted-in schemas without new private or provider-only fields")
+	client.cancel_request()
+
+	var stale_call := {"id": "expired", "type": "function", "function": {"name": Job.NAME, "arguments": "{\"program\":\"OLD_PRIVATE\"}"}}
+	var history := [user, {"role": "assistant", "content": "", "tool_calls": [stale_call]},
+		{"role": "tool", "tool_call_id": "expired", "content": "OLD_PRIVATE_RESULT"},
+		{"role": "user", "content": "Ordinary follow-up."}]
+	var prepared := ApiClient.build_request_body(history, [], profile, true, 3)
+	_expect(prepared.get("success") and not JSON.stringify(prepared.get("body")).contains("OLD_PRIVATE"),
+		"an authenticated new turn cannot replay earlier analysis arguments or results")
+	history.remove_at(2)
+	_expect(not ApiClient.build_request_body(history, [], profile, true, 2).get("success"),
+		"an incomplete historical analysis pair fails closed")
+
+	var denied_messages := [user]
+	for name in [Job.NAME, Job.Resources.PREPARE, Job.Resources.DOCUMENTATION]:
+		var denied := {"id": name, "type": "function", "function": {"name": name, "arguments": "{}"}}
+		var receipt: String = Job.MESSAGES["unavailable"] if name == Job.NAME else Job.Resources.receipt("unavailable")["model_content"]
+		denied_messages.append({"role": "assistant", "content": "", "tool_calls": [denied]})
+		denied_messages.append({"role": "tool", "tool_call_id": name, "content": receipt})
+	denied_messages[1]["tool_calls"].append({"id": "ordinary", "type": "function",
+		"function": {"name": "read_file", "arguments": "{}"}})
+	denied_messages.insert(3, {"role": "tool", "tool_call_id": "ordinary", "content": "Ordinary result"})
+	var legacy := profile.merged({"hosted_file_references": false, "hosted_isolated_analysis": false}, true)
+	client.send_chat_completion(denied_messages, [], legacy)
+	_expect(client.bodies.size() == 2 and client.bodies.back().get("messages") == denied_messages,
+		"an unnegotiated Cloud continuation keeps every matched controller denial without offering the tools")
+	client.cancel_request()
+	var unexpected := denied_messages.duplicate(true)
+	unexpected.back()["content"] = '{"status":"unavailable","excerpt":"PRIVATE_DATA"}'
+	client.send_chat_completion(unexpected, [], legacy)
+	_expect(client.bodies.size() == 2 and failures.back().get("message") == ApiClient.HOSTED_FILE_ANALYSIS_ERROR,
+		"an unnegotiated result cannot smuggle local data alongside a denial")
+	client.free()
+
+
+func _test_managed_evidence() -> void:
+	var profile := _managed_analysis_profile()
+	var user := {"role": "user", "content": "Summarize the current result."}
+	var client := RequestCapture.new()
+	var failures: Array[Dictionary] = []
+	client.account_service = FixtureAccount.new()
+	client.request_failed.connect(func(_id: int, error: Dictionary): failures.append(error))
+	var approved := {"_orca_isolated_job_share_guard": func(): return true}
+	var lookup := {"id": "docs", "type": "function", "function": {"name": Job.Resources.DOCUMENTATION, "arguments": "{\"topic\":\"struct\"}"}}
+	var documentation := [user, {"role": "assistant", "content": "", "tool_calls": [lookup]},
+		{"role": "tool", "tool_call_id": "docs", "content": JSON.stringify({"status": "retrieved", "topic": "struct", "excerpt": "Synthetic text."})}]
+	client.send_chat_completion(documentation, [], profile)
+	_expect(client.bodies.is_empty() and failures.size() == 1 and failures.back().get("message") == Job.MESSAGES["share_stale"],
+		"a reviewed documentation result requires the live disclosure guard even when no files were selected")
+	client.send_chat_completion(documentation, [], profile, approved)
+	_expect(client.bodies.size() == 1 and client.bodies.back().get("messages") == documentation,
+		"approved text evidence retains its active matching pair through finalization")
+	client.cancel_request()
+
+	var png := "89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a7300000019494441547801010e00f1ff007fffd47fffd4007fffd47fffd43fb20949585bdb210000000049454e44ae426082".hex_decode()
+	var digest := HashingContext.new()
+	digest.start(HashingContext.HASH_SHA256)
+	digest.update(png)
+	var image := Job.Preview.checked_image(Marshalls.raw_to_base64(png), digest.finish().hex_encode())
+	var job_id := "orca_job_" + "1".repeat(32)
+	var arguments := JSON.stringify({"action": "share", "job_id": job_id})
+	var call := {"id": "share", "type": "function", "function": {"name": Job.INSPECT, "arguments": arguments}}
+	var continuation := JSON.stringify({"items": [
+		{"type": "reasoning", "id": "reasoning", "summary": [], "encrypted_content": "synthetic opaque continuation"},
+		{"type": "function_call", "id": "function", "call_id": "share", "name": Job.INSPECT, "arguments": arguments},
+	]})
+	var assistant := {"role": "assistant", "content": "", "tool_calls": [call], "reasoning_content": continuation}
+	ChatContinuation.bind_message(assistant, profile)
+	var result := {"role": "tool", "tool_call_id": "share", "content": JSON.stringify({"job_id": job_id, "status": "shared",
+		"image_follows_tool_batch": true, "excerpt": "{\"coverage\":\"partial\",\"data\":\"Synthetic result.\"}"}),
+		Job.Preview.FIELD: {"job_id": job_id, "image": image}}
+	var preview := [user, assistant, result]
+	var original := preview.duplicate(true)
+	for change in [{"hosted_file_references": false}, {"hosted_isolated_analysis": "true"}, {"hosted_image_input": false}]:
+		client.send_chat_completion(preview, [], profile.merged(change, true), approved)
+	client.send_chat_completion(preview, [], profile)
+	_expect(client.bodies.size() == 1 and failures.size() == 5, "managed preview requires both negotiated flags, confirmed vision and a live Share guard")
+	var manager = ApiClient.AttachmentManager
+	var pdf_id := "f".repeat(24)
+	var page_call := {"id": "pdf", "type": "function", "function": {"name": manager.NAME,
+		"arguments": JSON.stringify({"id": pdf_id, "action": "render", "start_page": 1})}}
+	var mixed := preview + [{"role": "assistant", "content": "", "tool_calls": [page_call]},
+		{"role": "tool", "tool_call_id": "pdf", "content": "Image follows",
+			manager.PAGE_FIELD: {"id": pdf_id, "page": 1, "image": image}}]
+	client.send_chat_completion(mixed, [], profile, approved)
+	_expect(client.bodies.size() == 1 and failures.size() == 6, "the isolated preview gate must not admit a mixed PDF/image request")
+
+	client.send_chat_completion(preview, [], profile, approved)
+	var wire: Array = client.bodies.back().get("messages", [])
+	_expect(client.bodies.size() == 2 and wire.size() == 4 and wire[1].get("reasoning_content") == continuation
+		and wire[1].get("tool_calls") == [call] and wire[2].get("tool_call_id") == "share"
+		and not wire[2].has(Job.Preview.FIELD) and wire[3]["content"][1].get("type") == "image_url",
+		"managed Chat keeps the exact active call, result and reasoning before the bounded projected image")
+	_expect(preview == original, "dispatch must not modify the canonical evidence or private continuation")
+	client.cancel_request()
+
+	var responses := {"provider": "azure", "base_url": "http://127.0.0.1:1/openai/v1",
+		"model": "fixture", "api_key": "synthetic", "api_mode": "responses"}
+	responses["image_input_override"] = {"enabled": true, "binding": ApiClient.ImageCapability.binding(responses)}
+	client.send_chat_completion(preview, [], responses, approved)
+	var input: Array = client.bodies.back().get("input", [])
+	_expect(client.bodies.size() == 3 and input.size() == 4 and input[2].get("call_id") == "share"
+		and input[2].get("type") == "function_call_output" and input[3]["content"][1].get("type") == "input_image"
+		and not client.bodies.back().get("store", true), "direct Responses retains its private projection and matching output/image sequence")
+	client.cancel_request()
 	client.free()
 
 

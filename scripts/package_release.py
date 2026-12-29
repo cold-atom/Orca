@@ -20,6 +20,7 @@ MAX_ARCHIVE = 32 * 1024 * 1024
 MAX_TOTAL = 128 * 1024 * 1024
 MAX_FILE = 8 * 1024 * 1024
 MAX_PDF_WORKER = 12 * 1024 * 1024
+MAX_ANALYSIS_WORKER = 32 * 1024 * 1024
 MAX_FILES = 2048
 MAX_HELPER_CATALOG = 8192
 MANIFEST = "update_manifest.json"
@@ -37,6 +38,12 @@ REQUIRED_HELPERS = {
 }
 PDF_WORKERS = {name.replace("credential_helper_", "pdf_worker_", 1) for name in REQUIRED_HELPERS}
 PDF_NOTICES = "native/PDF-WORKER-NOTICES.txt"
+ANALYSIS_WORKERS = {name.replace("credential_helper_", "analysis_worker_", 1) for name in REQUIRED_HELPERS}
+ANALYSIS_NOTICES = "native/ANALYSIS-WORKER-NOTICES.txt"
+WORKER_LIMITS = {
+    **dict.fromkeys(PDF_WORKERS, MAX_PDF_WORKER),
+    **dict.fromkeys(ANALYSIS_WORKERS, MAX_ANALYSIS_WORKER),
+}
 WORKSPACE_SERVICE = "scripts/blender_workspace_service.gd"
 WORKSPACE_RUNTIME = {"blender/workspace_connector.py", "blender/workspace_contract.py"}
 LIVE_SERVICE = "scripts/blender_session_service.gd"
@@ -99,10 +106,14 @@ def validate_platform_helpers(files: dict[str, bytes], *, require_all: bool = Tr
     pdf = files.keys() & PDF_WORKERS
     if require_all and pdf and pdf != PDF_WORKERS:
         raise ValueError("Incomplete PDF worker platform set")
-    if not files or files.keys() - REQUIRED_HELPERS - PDF_WORKERS:
+    missing = ANALYSIS_WORKERS - files.keys()
+    if require_all and missing:
+        raise ValueError("Incomplete analysis worker platform set: " + ", ".join(sorted(missing)))
+    if not files or files.keys() - REQUIRED_HELPERS - WORKER_LIMITS.keys():
         raise ValueError("Only supported tested native helper assets may be published")
-    for name in files:
-        data = files[name]
+    for name, data in files.items():
+        if len(data) > WORKER_LIMITS.get(name, MAX_FILE):
+            raise ValueError("Native helper exceeds its asset limit: " + name)
         valid = False
         if "linux" in name:
             valid = len(data) >= 64 and data[:6] == b"\x7fELF\x02\x01" and struct.unpack_from("<H", data, 18)[0] == 62 and struct.unpack_from("<H", data, 16)[0] in (2, 3)
@@ -241,22 +252,25 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
             raise ValueError("Unknown credential helper filename: " + relative)
         if relative.startswith("native/pdf_worker_") and relative not in PDF_WORKERS:
             raise ValueError("Unknown PDF worker filename: " + relative)
+        if relative.startswith("native/analysis_worker_") and relative not in ANALYSIS_WORKERS:
+            raise ValueError("Unknown analysis worker filename: " + relative)
         size = source.stat().st_size
-        external = relative in EXECUTABLES or relative in PDF_WORKERS
+        external = relative in EXECUTABLES or relative in WORKER_LIMITS
         if not external:
             total += size
-        limit = MAX_PDF_WORKER if relative in PDF_WORKERS else MAX_FILE
+        limit = WORKER_LIMITS.get(relative, MAX_FILE)
         if relative == HELPER_CATALOG:
             limit = MAX_HELPER_CATALOG
         if size > limit or total > MAX_TOTAL or len(files) >= MAX_FILES:
             raise ValueError("Release exceeds its bounded file/count/size contract")
+        if external and helper_assets is None:
+            continue
         with source.open("rb") as stream:
             data = stream.read(limit + 1)
         if len(data) != size:
             raise ValueError("A release source changed while packaging")
         if external:
-            if helper_assets is not None:
-                helpers[relative] = data
+            helpers[relative] = data
             continue
         if native_binary(data) or source.suffix.lower() in COMPILED_SUFFIXES:
             raise ValueError("Compiled files are forbidden in the plugin ZIP: " + relative)
@@ -285,16 +299,19 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
     if HELPER_CATALOG in packaged:
         check_source_helper_catalog(packaged[HELPER_CATALOG], version)
     catalog_payload = None
-    release_notices = None
+    release_notices = {}
     if helper_assets is not None:
         pdf = helpers.keys() & PDF_WORKERS
         if require_platform_helpers and (PDF_NOTICES.lower() in seen or "scripts/pdf_attachment_worker.gd" in seen) and not pdf:
             raise ValueError("Incomplete PDF worker platform set")
-        if pdf:
-            release_notices = packaged.get(PDF_NOTICES)
-            if not release_notices:
-                raise ValueError("PDF worker redistribution requires its third-party notices")
         catalog = helper_catalog(helpers, version, require_platform_helpers)
+        worker_notices = (("PDF", PDF_WORKERS, PDF_NOTICES), ("Analysis", ANALYSIS_WORKERS, ANALYSIS_NOTICES))
+        for component, workers, notice in worker_notices:
+            if helpers.keys() & workers:
+                data = packaged.get(notice, b"")
+                if not data.strip():
+                    raise ValueError(f"{component} worker redistribution requires its third-party notices")
+                release_notices[notice] = data
         catalog_payload = json.dumps(catalog, separators=(",", ":"), ensure_ascii=True).encode()
         if (HELPER_CATALOG in seen or len(files) >= MAX_FILES or len(catalog_payload) > MAX_HELPER_CATALOG
                 or total + len(catalog_payload) > MAX_TOTAL):
@@ -303,8 +320,9 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
         if installed_catalog.exists() and not write_manifest and installed_catalog.read_bytes() != catalog_payload:
             raise ValueError("Source helper catalog differs from the tested assets; reuse the exact accepted binaries or explicitly regenerate with --write-manifest")
         files.append((HELPER_CATALOG, catalog_payload))
-        for name in list(helpers) + ([PDF_NOTICES] if release_notices else []):
-            if (helper_assets / Path(name).name).exists():
+        for name in (*helpers, *release_notices):
+            destination = helper_assets / Path(name).name
+            if destination.exists() or destination.is_symlink():
                 raise ValueError("Refusing to overwrite an existing helper release asset")
     manifest = {
         "format": FORMAT, "version": version, "min_godot": min_godot,
@@ -338,9 +356,9 @@ def build(addon: Path, output: Path, version: str | None = None, min_godot: str 
             with destination.open("xb") as stream:
                 stream.write(data)
             destination.chmod(0o755)
-        if release_notices:
-            with (helper_assets / Path(PDF_NOTICES).name).open("xb") as stream:
-                stream.write(release_notices)
+        for name, data in release_notices.items():
+            with (helper_assets / Path(name).name).open("xb") as stream:
+                stream.write(data)
     if write_manifest:
         # Explicit release preparation for commit-based Asset Library installs.
         (addon / MANIFEST).write_bytes(payload)
@@ -354,7 +372,7 @@ def main() -> None:
     parser.add_argument("--addon", type=Path, default=Path("addons/orca"))
     parser.add_argument("--version", help="Must match plugin.cfg; omit to use its version")
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--require-platform-helpers", action="store_true", help="Require all four tested helpers for separate publication, never inside the ZIP")
+    parser.add_argument("--require-platform-helpers", action="store_true", help="Require all four tested credential helpers and analysis workers for separate publication, never inside the ZIP")
     parser.add_argument("--helper-assets", type=Path, help="Write separate native release assets and embed their exact hash catalog in the ZIP")
     parser.add_argument("--write-manifest", action="store_true", help="Also write the generated manifest and helper catalog into source for an Asset Library release commit")
     args = parser.parse_args()

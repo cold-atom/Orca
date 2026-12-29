@@ -8,12 +8,18 @@ class FixtureHelper extends Helper:
 	var directory := ""
 	var server := ""
 	var automatic := true
+	var allow_analysis_download := false
+	func _init(pdf_worker: bool = false, analysis_worker: bool = false) -> void:
+		super(pdf_worker, analysis_worker)
 	func _ready() -> void:
 		set_process(false)
 		if automatic: call_deferred("_automatic_startup")
-	func automatic_downloads_enabled() -> bool: return automatic
+	func automatic_downloads_enabled() -> bool:
+		return super.automatic_downloads_enabled() if _prefix == ANALYSIS_PREFIX and not allow_analysis_download else automatic
 	func cache_root() -> String: return directory
 	func _transport_url(url: String) -> String:
+		if _prefix == ANALYSIS_PREFIX:
+			return server + "/" + url.trim_prefix(DOWNLOAD_ROOT)
 		return server + ("/redirect-target" if url.begins_with("https://release-assets.githubusercontent.com/") else "/download")
 
 class FixtureAccount extends Account:
@@ -60,17 +66,27 @@ func check(value: bool, label: String) -> void:
 func _run() -> void:
 	var args = JSON.parse_string(OS.read_string_from_stdin())
 	var catalog: Dictionary = args["catalog"]
-	check(Helper.normalize_catalog(catalog, "1.4.0").get("success", false), "fixture catalog accepted")
+	var normalized := Helper.normalize_catalog(catalog, "1.4.0")
+	check(normalized.get("success", false), "fixture catalog accepted")
 	var kind: String = args["kind"]
-	var helper := FixtureHelper.new()
+	var analysis := kind.begins_with("analysis")
+	var helper := FixtureHelper.new(kind == "pdf", analysis)
 	helper.directory = args["cache"]
 	helper.server = args["server"]
 	helper.entry = catalog["helpers"][0].duplicate(true)
 	helper.version = "1.4.0"
 	helper.automatic = kind not in ["suppressed", "cancel_before_download", "pdf"]
+	helper.allow_analysis_download = kind in ["analysis", "analysis_bad_arch", "analysis_occupied"]
 	root.add_child(helper)
+	if analysis:
+		check(Helper._platform_entry(normalized).is_empty(), "analysis worker cannot be selected as the credential bridge")
+		check(Helper._platform_entry(normalized, Helper.ANALYSIS_PREFIX) == helper.entry, "analysis worker is selected by its own name and platform")
+		await _test_analysis(helper, kind)
+		helper.queue_free()
+		await process_frame
+		_finish()
+		return
 	if kind == "pdf":
-		var normalized := Helper.normalize_catalog(catalog, "1.4.0")
 		check(Helper._platform_entry(normalized).is_empty(), "PDF worker cannot be selected as the credential bridge")
 		check(Helper._platform_entry(normalized, Helper.PDF_PREFIX) == helper.entry and helper.executable().is_empty(), "PDF worker has a separate on-demand selection")
 		check(await helper.prepare() and not helper.executable().is_empty(), "PDF worker accepts the larger verified asset in its own cache")
@@ -179,6 +195,29 @@ func _run() -> void:
 	helper.queue_free()
 	for frame in 3: await process_frame
 	_finish()
+
+func _test_analysis(helper: FixtureHelper, kind: String) -> void:
+	for frame in 5: await process_frame
+	var cached := kind == "analysis_cached"
+	check(not helper.busy() and helper.state == "missing" and (not helper.executable().is_empty()) == cached, "analysis startup does not prepare the worker")
+	var prepared := await helper.prepare()
+	if kind == "analysis_suppressed":
+		check(not prepared and not DirAccess.dir_exists_absolute(helper.directory), "download suppression stops explicit analysis preparation before creating cache data")
+		return
+	if kind == "analysis_bad_arch":
+		check(not prepared and not FileAccess.file_exists(helper._target()), "analysis worker with a correct digest but wrong architecture is not installed")
+	elif kind == "analysis_occupied":
+		check(not prepared and helper.executable().is_empty(), "a special file at the analysis cache target is not replaced")
+	else:
+		var target := helper.executable()
+		check(prepared and not target.is_empty() and helper.state == "ready", "explicit analysis preparation selects the verified worker, including when downloads are disabled and the worker is already cached")
+		if not target.is_empty() and not cached:
+			var changed := FileAccess.open(target, FileAccess.READ_WRITE)
+			changed.seek(changed.get_length() - 1)
+			changed.store_8(1)
+			changed.close()
+			check(helper.executable().is_empty() and not await helper.prepare(), "same-length cache tampering invalidates analysis and is not overwritten")
+	check(not DirAccess.dir_exists_absolute(helper._target().get_base_dir().path_join("install-lock")), "analysis preparation releases its cache lock")
 
 func _finish() -> void:
 	print("Native helper background/account fixture: " + ("PASS" if failures == 0 else "FAIL"))

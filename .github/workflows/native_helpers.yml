@@ -2,6 +2,11 @@ name: Native credential helpers
 
 on:
   workflow_dispatch:
+    inputs:
+      live_resources:
+        description: Test approved public Kaitai and Python documentation retrieval on both Linux editors
+        type: boolean
+        default: false
   workflow_call:
     inputs:
       ref:
@@ -9,12 +14,38 @@ on:
         required: false
         default: ""
         type: string
+    outputs:
+      source_commit:
+        description: Exact checked-out commit used for the native artifacts
+        value: ${{ jobs.source.outputs.commit }}
+      analysis_workers:
+        description: Whether the selected source builds analysis workers
+        value: ${{ jobs.source.outputs.analysis_workers }}
 
 permissions:
   contents: read
 
 jobs:
+  source:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      analysis_workers: ${{ steps.source.outputs.analysis_workers }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - name: Resolve the source commit and check for analysis workers
+        id: source
+        run: |
+          commit=$(git rev-parse HEAD)
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "analysis_workers=${{ hashFiles('scripts/build_analysis_guest.py', 'scripts/build_analysis_worker.py') != '' }}" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: source
     strategy:
       fail-fast: false
       matrix:
@@ -36,7 +67,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ needs.source.outputs.commit }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -91,14 +122,177 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  analysis-guest:
+    needs: source
+    if: needs.source.outputs.analysis_workers == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      hashes: ${{ steps.guest.outputs.hashes }}
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the verified WASI guest
+        id: guest
+        run: |
+          python3 scripts/build_analysis_guest.py --output .ci/analysis-guest
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          guest = Path(".ci/analysis-guest")
+          hashes = {}
+          for name in ("python.wasm", "python.zip", "PYTHON-NOTICES.txt"):
+              data = (guest / name).read_bytes()
+              if not data:
+                  raise SystemExit(f"Empty WASI guest file: {name}")
+              hashes[name] = hashlib.sha256(data).hexdigest()
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              print(f"hashes={json.dumps(hashes)}", file=output)
+          PY
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: orca-analysis-guest-${{ github.run_attempt }}
+          path: |
+            .ci/analysis-guest/python.wasm
+            .ci/analysis-guest/python.zip
+            .ci/analysis-guest/PYTHON-NOTICES.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
+  analysis-worker:
+    needs: [source, analysis-guest, build]
+    if: needs.source.outputs.analysis_workers == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: linux.x86_64
+          - runner: windows-2022
+            target: windows.x86_64.exe
+          - runner: macos-15
+            target: macos.arm64
+          - runner: macos-15-intel
+            target: macos.x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      ORCA_DISABLE_ACCOUNT_RESTORE: "1"
+      ORCA_DISABLE_UPDATE_CHECKS: "1"
+      ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS: "1"
+      ORCA_DISABLE_ANALYTICS: "1"
+      CGO_ENABLED: "0"
+      GOTOOLCHAIN: local
+      GOWORK: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.source.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.5'
+          cache-dependency-path: addons/orca/native/analysis/go.sum
+      - uses: actions/download-artifact@v4
+        if: needs.analysis-guest.outputs.artifact_id != ''
+        with:
+          artifact-ids: ${{ needs.analysis-guest.outputs.artifact_id }}
+          merge-multiple: true
+          path: .ci/analysis-guest
+      - name: Verify the transferred WASI guest bytes
+        shell: bash
+        env:
+          GUEST_HASHES: ${{ needs.analysis-guest.outputs.hashes }}
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          guest = Path(".ci/analysis-guest")
+          expected = json.loads(os.environ["GUEST_HASHES"])
+          for name in ("python.wasm", "python.zip", "PYTHON-NOTICES.txt"):
+              if hashlib.sha256((guest / name).read_bytes()).hexdigest() != expected[name]:
+                  raise SystemExit(f"WASI guest artifact hash mismatch: {name}")
+          PY
+      - name: Test the Go WASI host
+        working-directory: addons/orca/native/analysis
+        run: go test -mod=readonly ./...
+      - name: Build the native analysis worker
+        run: python scripts/build_analysis_worker.py --guest-dir .ci/analysis-guest
+      - name: Test the native analysis worker
+        run: python tests/analysis_worker_test.py --worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}"
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-helper-credential_helper_${{ matrix.target }}
+          path: addons/orca/native
+      - name: Install the Linux credential helper runtime dependency
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsecret-1-0
+      - name: Restore the fixture helper's execute permissions
+        if: runner.os != 'Windows'
+        run: chmod 755 "addons/orca/native/credential_helper_${{ matrix.target }}"
+      - name: Install pinned Godot 4.7.2
+        run: python scripts/install_ci_godot.py
+      - name: Test the installed analysis worker on Godot 4.7.2
+        run: python tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}"
+      - name: Check reviewed resources on Godot 4.7.2
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_resources
+        run: python tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}" --live-resources
+      - name: Install pinned Godot 4.8
+        env:
+          ORCA_CI_GODOT_VERSION: "4.8"
+        run: python scripts/install_ci_godot.py
+      - name: Test the installed analysis worker on Godot 4.8
+        run: python tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}"
+      - name: Check reviewed resources on Godot 4.8
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_resources
+        run: python tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}" --live-resources
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-analysis-worker-${{ matrix.target }}
+          path: .ci/analysis-worker/analysis_worker_${{ matrix.target }}
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: orca-analysis-worker-notices
+          path: .ci/analysis-worker/ANALYSIS-WORKER-NOTICES.txt
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+
   bundle:
-    needs: build
+    needs: [source, build, analysis-worker]
+    # Releases that predate the analysis worker still produce their existing packages.
+    if: >-
+      ${{ !cancelled() && needs.source.result == 'success' && needs.build.result == 'success' &&
+      (needs.source.outputs.analysis_workers == 'false' || needs.analysis-worker.result == 'success') }}
     runs-on: ubuntu-22.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.sha }}
+          ref: ${{ needs.source.outputs.commit }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -111,6 +305,12 @@ jobs:
         if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
         with:
           pattern: orca-pdf-*
+          merge-multiple: true
+          path: addons/orca/native
+      - uses: actions/download-artifact@v4
+        if: needs.source.outputs.analysis_workers == 'true'
+        with:
+          pattern: orca-analysis-worker-*
           merge-multiple: true
           path: addons/orca/native
       - name: Package binary-free addon and separate tested helpers

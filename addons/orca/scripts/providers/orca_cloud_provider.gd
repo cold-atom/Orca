@@ -3,6 +3,13 @@ extends "res://addons/orca/scripts/providers/provider_base.gd"
 
 const ORIGIN := "https://cloud.aiorca.dev"
 const BASE_URL := ORIGIN + "/v1"
+# Managed protocol names; keep in sync with file_references.gd and isolated_job_proposal.gd.
+const FILE_REFERENCE_TOOL := "list_file_references"
+const ISOLATED_IMPORT_TOOL := "propose_isolated_artifact_import"
+const ISOLATED_ANALYSIS_TOOLS := [
+	"list_isolated_tools", "propose_isolated_job", "inspect_isolated_job",
+	"prepare_isolated_dependency", "lookup_isolated_documentation", ISOLATED_IMPORT_TOOL,
+]
 const HISTORY_CAPABILITIES := {
 	"save_external_text": "hosted_external_text_save",
 	"import_local_asset": "hosted_local_asset_import",
@@ -32,7 +39,7 @@ func apply_chat_options(body: Dictionary, effort: String) -> void:
 
 
 func prepare_messages(messages: Array, config: Dictionary, active_user: int = -1) -> Array:
-	messages = project_history(messages, config)
+	messages = project_history(messages, config, active_user)
 	var result := super.prepare_messages(messages, config, active_user)
 	if config.get("continuation_style") == "reasoning_content":
 		for index in result.size():
@@ -41,14 +48,16 @@ func prepare_messages(messages: Array, config: Dictionary, active_user: int = -1
 	return result
 
 
-static func project_history(messages: Array, config: Dictionary) -> Array:
+static func project_history(messages: Array, config: Dictionary, active_user: int = -1) -> Array:
 	if config.get("provider") != "orca_cloud":
 		return messages
-	var active_user := -1
-	for index in range(messages.size() - 1, -1, -1):
-		if messages[index] is Dictionary and messages[index].get("role") == "user":
-			active_user = index
-			break
+	# A projected preview inserts a synthetic user message inside the active
+	# turn. The transport supplies the boundary from before image projection.
+	if active_user < 0:
+		for index in range(messages.size() - 1, -1, -1):
+			if messages[index] is Dictionary and messages[index].get("role") == "user":
+				active_user = index
+				break
 	var projected := []
 	var omitted_indices := {}
 	for index in messages.size():
@@ -58,7 +67,7 @@ static func project_history(messages: Array, config: Dictionary) -> Array:
 		if message is Dictionary and message.get("role") == "assistant" and message.get("tool_calls", []) is Array:
 			if index < active_user:
 				message = _without_historical_continuation(message)
-			message = _project_unavailable_tools(messages, index, message, config, omitted_indices)
+			message = _project_unavailable_tools(messages, index, message, config, omitted_indices, active_user >= 0 and index > active_user)
 		projected.append(message)
 	return projected
 
@@ -75,7 +84,7 @@ static func _without_historical_continuation(message: Dictionary) -> Dictionary:
 	return projected
 
 
-static func _project_unavailable_tools(messages: Array, index: int, message: Dictionary, config: Dictionary, omitted_indices: Dictionary) -> Dictionary:
+static func _project_unavailable_tools(messages: Array, index: int, message: Dictionary, config: Dictionary, omitted_indices: Dictionary, active: bool) -> Dictionary:
 	var calls: Array = message.get("tool_calls", [])
 	if calls.is_empty() or calls.size() > 16 or index + calls.size() >= messages.size():
 		return message
@@ -102,9 +111,10 @@ static func _project_unavailable_tools(messages: Array, index: int, message: Dic
 		var result_index: int = results[call["id"]]
 		var result: Dictionary = messages[result_index]
 		if result.has("name") and result["name"] != name: return message
-		if not _supports_history_call(call["function"], config):
+		if not _supports_history_call(call["function"], config, active):
 			removed.append(result_index)
-			receipts.append(_historical_receipt(name, str(result.get("content", ""))))
+			receipts.append("Earlier file analysis exchange expired. Reattach for further inspection." if is_file_analysis_tool(name) \
+				else _historical_receipt(name, str(result.get("content", ""))))
 		else:
 			kept.append(call)
 	if receipts.is_empty(): return message
@@ -121,8 +131,48 @@ static func _advertises(config: Dictionary, capability: String) -> bool:
 	return typeof(config.get(capability)) == TYPE_BOOL and config[capability]
 
 
-static func _supports_history_call(function: Dictionary, config: Dictionary) -> bool:
+static func supports_file_references(config: Dictionary) -> bool:
+	# This checks the captured profile. The controller and transport separately
+	# check the live account and the controller owns all local permissions.
+	var principal = config.get("hosted_identity")
+	var version = config.get("capability_version")
+	var verified = config.get("hosted_verified_capability")
+	var policy = config.get("hosted_context_policy")
+	return config.get("provider") in ["orca_cloud"] and config.get("base_url") in [BASE_URL] \
+		and config.get("api_mode", "chat_completions") in ["chat_completions"] \
+		and config.get("continuation_style", "standard") in ["standard", "reasoning_content"] \
+		and principal is String and not principal.is_empty() \
+		and _valid_capability_version(version) and verified is String and verified == version \
+		and policy is Dictionary and policy.get("version") in ["utf8-conservative-v2"] \
+		and _advertises(config, "hosted_agent_ready") and _advertises(config, "hosted_tools") \
+		and _advertises(config, "hosted_allowed") and _advertises(config, "hosted_available") \
+		and _advertises(config, "hosted_file_references")
+
+
+static func supports_isolated_analysis(config: Dictionary) -> bool:
+	return supports_file_references(config) and _advertises(config, "hosted_isolated_analysis")
+
+
+static func is_file_analysis_tool(name: Variant) -> bool:
+	return name is String and (name == FILE_REFERENCE_TOOL or name in ISOLATED_ANALYSIS_TOOLS)
+
+
+static func supports_file_analysis_tool(name: Variant, config: Dictionary) -> bool:
+	if not name is String:
+		return false
+	if name == FILE_REFERENCE_TOOL:
+		return supports_file_references(config)
+	return name in ISOLATED_ANALYSIS_TOOLS and supports_isolated_analysis(config) \
+		and (name != ISOLATED_IMPORT_TOOL or _advertises(config, "hosted_project_files"))
+
+
+static func _supports_history_call(function: Dictionary, config: Dictionary, active: bool) -> bool:
 	var name = function.get("name")
+	# These exact IDs, arguments, and results are turn-scoped even on catalogs
+	# that support the same function in the next turn. Keep the active pair
+	# intact even on denial; the transport checks its allowed disclosure.
+	if is_file_analysis_tool(name):
+		return active
 	if HISTORY_CAPABILITIES.has(name) and not _advertises(config, HISTORY_CAPABILITIES[name]): return false
 	# Settled attachment calls have scrubbed arguments, so replaying them is
 	# neither useful nor compatible with the older text-only action contract.
@@ -183,6 +233,7 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 		var access = cloud.get("access", {})
 		var agent = cloud.get("agent", {})
 		var budget = cloud.get("context_budget", {})
+		var revision = cloud.get("capability_version")
 		var budget_valid: bool = typeof(budget) == TYPE_DICTIONARY and budget.get("version") == "utf8-conservative-v2" and budget.get("text_bytes_per_token") == 3 and budget.get("message_overhead") == 32 and budget.get("tool_overhead") == 64 and typeof(budget.get("opaque_reasoning_bytes")) == TYPE_BOOL and typeof(budget.get("image_tokens")) in [TYPE_INT, TYPE_FLOAT] and int(budget.get("image_tokens", 0)) >= 4096 and int(budget.get("image_tokens", 0)) <= 2000000
 		if typeof(id) != TYPE_STRING or id.is_empty() or id.length() > 64 or id != id.strip_edges() or seen.has(id) or cloud.get("protocol") != "chat_completions" or cloud.get("continuation_style") not in ["standard", "reasoning_content"] or typeof(access) != TYPE_DICTIONARY:
 			return []
@@ -197,7 +248,10 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 				budget_valid = false
 			if budget.has("projection") and (budget["projection"] != "responses-v1" or cloud.get("upstream_protocol") != "responses" or cloud.get("continuation_style") != "reasoning_content" or budget.get("opaque_reasoning_bytes") != true):
 				budget_valid = false
-		var agent_ready: bool = budget_valid and typeof(agent) == TYPE_DICTIONARY and agent.get("status") == "operator_verified" and agent.get("capability_version") == cloud.get("capability_version") and agent.get("tool_contract") == "orca-tools-v1" and cloud.get("tools") == true
+		var valid_revision := _valid_capability_version(revision)
+		var verified_revision = agent.get("capability_version") if agent is Dictionary else null
+		var agent_ready: bool = budget_valid and valid_revision and verified_revision is String and verified_revision == revision \
+			and agent.get("status") in ["operator_verified"] and agent.get("tool_contract") in ["orca-tools-v1"] and cloud["tools"]
 		seen[id] = true
 		var efforts: Array[String] = []
 		var raw_efforts = raw["effort"].get("supported_levels", [])
@@ -229,12 +283,19 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 		result[-1]["local_asset_import"] = typeof(cloud.get("local_asset_import")) == TYPE_BOOL and cloud.get("local_asset_import") == true
 		result[-1]["asset_references"] = typeof(cloud.get("asset_references")) == TYPE_BOOL and cloud.get("asset_references") == true
 		result[-1]["text_attachments"] = typeof(cloud.get("text_attachments")) == TYPE_BOOL and cloud.get("text_attachments") == true
+		result[-1]["file_references"] = valid_revision and _advertises(cloud, "file_references")
+		result[-1]["isolated_analysis"] = valid_revision and _advertises(cloud, "isolated_analysis")
 		result[-1]["configured_commands"] = typeof(cloud.get("configured_commands")) == TYPE_BOOL and cloud.get("configured_commands") == true
 		result[-1]["project_files"] = typeof(cloud.get("project_files")) == TYPE_BOOL and cloud.get("project_files") == true
 		result[-1]["mcp_inspection"] = typeof(cloud.get("mcp_inspection")) == TYPE_BOOL and cloud.get("mcp_inspection") == true
 		result[-1]["blender_workspaces"] = typeof(cloud.get("blender_workspaces")) == TYPE_BOOL and cloud.get("blender_workspaces") == true
 		result[-1]["blender_sessions"] = typeof(cloud.get("blender_sessions")) == TYPE_BOOL and cloud.get("blender_sessions") == true
 	return result
+
+
+static func _valid_capability_version(value: Variant) -> bool:
+	return value is String and not value.is_empty() and value.length() <= 64 and value == value.strip_edges() \
+		and not value.contains("\r") and not value.contains("\n")
 
 
 static func _bounded_integer(value, minimum: int, maximum: int) -> bool:

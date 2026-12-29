@@ -62,6 +62,7 @@ func _run() -> void:
 			check(not Helper.valid_native_header(bytes, item), "wrong native header rejected")
 	var catalog := {"format": Helper.FORMAT, "version": "1.4.0", "helpers": helpers}
 	check(Helper.normalize_catalog(catalog, "1.4.0").get("success", false), "four supported platforms accepted")
+	check(Helper._platform_entry(Helper.normalize_catalog(catalog, "1.4.0"), Helper.ANALYSIS_PREFIX).is_empty(), "older catalogs leave analysis unavailable")
 	check(not Helper.normalize_catalog(catalog, "1.4.1").get("success", false), "catalog must match installed plugin version")
 	for field in ["asset", "size", "sha256", "architecture", "platform", "extra"]:
 		var changed := catalog.duplicate(true)
@@ -84,6 +85,28 @@ func _run() -> void:
 	check(Helper.normalize_catalog(media_catalog, "1.4.0").get("success", false), "media worker fits at the exact catalog cap")
 	media["size"] += 1
 	check(not Helper.normalize_catalog(media_catalog, "1.4.0").get("success", false), "oversized media worker rejected")
+	media["size"] = Helper.MAX_MEDIA_FILE
+	var companions := [media]
+	var analysis := []
+	for item in helpers:
+		var worker: Dictionary = item.duplicate()
+		worker["asset"] = worker["asset"].replace(Helper.CREDENTIAL_PREFIX, Helper.PDF_PREFIX)
+		companions.append(worker)
+		worker = item.duplicate()
+		worker["asset"] = worker["asset"].replace(Helper.CREDENTIAL_PREFIX, Helper.ANALYSIS_PREFIX)
+		worker["size"] = Helper.MAX_ANALYSIS_FILE
+		analysis.append(worker)
+	var companion_catalog := catalog.merged({"helpers": helpers + companions + analysis}, true)
+	check(Helper.normalize_catalog(companion_catalog, "1.4.0").get("success", false), "all four analysis workers fit alongside existing helper rows at the exact worker cap")
+	analysis[0]["size"] += 1
+	check(not Helper.normalize_catalog(companion_catalog, "1.4.0").get("success", false), "oversized analysis worker rejected")
+	analysis[0]["size"] -= 1
+	var pinned_digest: String = analysis[0]["sha256"]
+	analysis[0]["sha256"] = "-" + pinned_digest.substr(1)
+	check(not Helper.normalize_catalog(companion_catalog, "1.4.0").get("success", false), "a signed hex number is not an analysis digest")
+	analysis[0]["sha256"] = pinned_digest
+	analysis[0]["asset"] = "analysis_worker_linux.arm64"
+	check(not Helper.normalize_catalog(companion_catalog, "1.4.0").get("success", false), "analysis worker filename must match the platform architecture")
 	var initial := Helper.DOWNLOAD_ROOT + "v1.4.0/credential_helper_linux.x86_64"
 	check(Helper.allowed_download_url(initial, initial), "official initial asset accepted")
 	check(Helper.allowed_download_url("https://release-assets.githubusercontent.com/example?token=public", initial), "official GitHub asset redirect accepted")

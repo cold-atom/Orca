@@ -410,8 +410,15 @@ static func acquire_lock(project: String, pid: int) -> Dictionary:
 
 static func release_lock(root: String, pid: int) -> void:
 	var lock := root.path_join("lock")
-	if no_links(lock) and read_json(lock.path_join("owner.json"), 4096) == {"pid": pid}:
-		DirAccess.remove_absolute(lock.path_join("owner.json"))
+	if pid <= 0 or pid > 2147483647 or not no_links(lock):
+		return
+	var owner_path := lock.path_join("owner.json")
+	var owner := read_json(owner_path, 4096)
+	var owner_pid = owner.get("pid")
+	# JSON may return a float for an integer PID. Compare the numeric values
+	# directly so a fractional PID is never truncated to the expected owner.
+	if owner.size() == 1 and typeof(owner_pid) in [TYPE_INT, TYPE_FLOAT] and owner_pid == pid:
+		DirAccess.remove_absolute(owner_path)
 		DirAccess.remove_absolute(lock)
 
 

@@ -562,6 +562,7 @@ class UpdateTests(unittest.TestCase):
             backup = json.loads((project / ".orca-update/backup/update_manifest.json").read_text())
             self.assertEqual(manifest["version"], "1.4.0")
             self.assertEqual(backup["version"], "1.3.0")
+            self.assertFalse((project / ".orca-update/lock").exists(), "Independent updater left its owned lock behind")
             self.assertEqual((project / "user-game.txt").read_bytes(), b"unrelated project work")
             for name, data in metadata.items():
                 self.assertEqual((project / ".orca-update/backup" / name).read_bytes(), data)

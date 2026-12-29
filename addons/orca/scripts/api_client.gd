@@ -8,6 +8,7 @@ const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 
 const ProviderRegistry = preload("res://addons/orca/scripts/provider_registry.gd")
+const CloudProvider = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
 const EndpointPolicy = preload("res://addons/orca/scripts/endpoint_policy.gd")
 const ResponsesProtocol = preload("res://addons/orca/scripts/responses_protocol.gd")
 const AnthropicMessages = preload("res://addons/orca/scripts/anthropic_messages.gd")
@@ -34,6 +35,18 @@ const SERIAL_TOOL_CALLS_OPTION := "_orca_serial_tool_calls"
 const GENERATION_TIMEOUT_MESSAGE := "The response exceeded the total generation deadline."
 const IMAGE_REQUEST_LIMIT_ERROR := "Image history exceeds the 32 unique-image request limit."
 const REQUEST_BYTES_LIMIT_ERROR := "The request exceeds the 16 MiB request limit. Start a new conversation or reduce attachments."
+const HOSTED_FILE_ANALYSIS_ERROR := "File analysis is unavailable for this Orca Cloud request."
+const FILE_ANALYSIS_DENIALS := [
+	IsolatedJob.MESSAGES["unavailable"], '{"status":"unavailable"}',
+	"Error: There is no file reference listing for this turn.",
+	"Error: Tools are disabled for this local provider. Continue in Chat mode without requesting project actions.",
+	"Error: Tool arguments were not valid JSON.",
+	"Error: Tool arguments must be a JSON object.",
+	"Error: propose_isolated_artifact_import is unavailable in Plan mode. Switch to Work mode to propose changes.",
+	"Context is limited to attachment investigation. Report remaining work for a new turn.",
+	"The entire batch was denied because it exceeds the remaining per-turn tool-call budget. No call in this batch executed.",
+	"The tool call was cancelled before execution.",
+]
 const MAX_RESPONSE_BYTES := 16 * 1024 * 1024
 const MAX_SSE_LINE_BYTES := 1024 * 1024
 const MAX_SSE_EVENT_BYTES := 1024 * 1024
@@ -90,6 +103,7 @@ var _inactivity_timeout_ms := INACTIVITY_TIMEOUT_MS
 var _legacy_timeout_defaults := false
 var _partial_response_detected := false
 var _private_attachment_request := false
+var _hosted_file_analysis_request := false
 var _isolated_job_share_guard: Callable
 var _configured_api_mode := "chat_completions"
 var _request_config_snapshot: Dictionary = {}
@@ -178,14 +192,14 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 		return
 	var projection := AttachmentManager.project_visual_evidence(messages)
 	var share_guard: Variant = request_options.get("_orca_isolated_job_share_guard", Callable())
-	if projection.has("error") or (projection.get("has_visual_evidence", false) and provider_id == "orca_cloud") \
-			or (projection.get("has_isolated_preview", false) and (not share_guard is Callable or not share_guard.is_valid())):
+	if not allows_visual_evidence(messages, projection, request_config) or not share_guard is Callable \
+			or (projection.get("has_isolated_preview", false) and not share_guard.is_valid()):
 		request_failed.emit(lifecycle_request_id, _make_error("Invalid or unavailable attachment image evidence.", "configuration", false))
 		return
 	var has_visual_evidence: bool = projection.get("has_visual_evidence", false)
 	var has_native_audio := request_config.has(NativeAudio.FIELD)
-	var private_attachment_request: bool = request_options.get("_orca_file_reference_request") == true \
-		or has_native_audio or has_visual_evidence or (original_user >= 0 \
+	var file_reference_request: bool = request_options.get("_orca_file_reference_request") == true
+	var private_attachment_request: bool = file_reference_request or has_native_audio or has_visual_evidence or (original_user >= 0 \
 		and messages[original_user].get("text_attachments", []).any(func(file): return not file.has("content")))
 	messages = projection["messages"]
 	var has_images := false
@@ -240,6 +254,14 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 	if not prepared.get("success", false):
 		request_failed.emit(lifecycle_request_id, _make_error(prepared["error"], "configuration", false))
 		return
+	var hosted_file_analysis: bool = provider_id == "orca_cloud" and (file_reference_request or prepared.get("hosted_file_analysis", false))
+	if hosted_file_analysis:
+		if not CloudProvider.supports_file_references(request_config) or not _owns_hosted_file_analysis(request_config):
+			request_failed.emit(lifecycle_request_id, _make_error(HOSTED_FILE_ANALYSIS_ERROR, "configuration", false))
+			return
+		if not share_guard.is_valid() and prepared.get("hosted_share_guard_required", false):
+			request_failed.emit(lifecycle_request_id, _make_error(IsolatedJob.MESSAGES["share_stale"], "configuration", false))
+			return
 	var body: Dictionary = prepared["body"]
 	if request_body_bytes(body) > ImageAttachments.MAX_REQUEST_BYTES:
 		request_failed.emit(lifecycle_request_id, _make_error(REQUEST_BYTES_LIMIT_ERROR, "configuration", false))
@@ -249,8 +271,9 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 	_request_config_snapshot.erase(NativeAudio.FIELD)
 	_reset_stream_state()
 	_request_phase = "local"
-	_private_attachment_request = private_attachment_request
-	_isolated_job_share_guard = request_options.get("_orca_isolated_job_share_guard", Callable())
+	_private_attachment_request = private_attachment_request or hosted_file_analysis
+	_hosted_file_analysis_request = hosted_file_analysis
+	_isolated_job_share_guard = share_guard
 	if _configured_api_mode == "chat_completions": _mistral_decoder = provider.get_stream_decoder()
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
@@ -296,10 +319,12 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 
 
 # Shared by budget preflight and transport. The caller supplies the original
-# user boundary because outgoing PDF images add a synthetic user message.
+# user boundary because outgoing evidence images add a synthetic user message.
 static func build_request_body(messages: Array, tools: Array, config: Dictionary, include_history_images: bool, original_user: int, force_serial: bool = false) -> Dictionary:
 	if messages.any(func(message): return message is Dictionary and message.has("file_references")):
 		return {"success": false, "error": "File reference receipts are local History records."}
+	if messages.any(func(message): return message is Dictionary and message.has(IsolatedJob.Preview.FIELD)):
+		return {"success": false, "error": "Invalid or unavailable attachment image evidence."}
 	var provider_id := str(config.get("provider", "custom"))
 	var provider = ProviderRegistry.get_provider(provider_id)
 	var native_audio := NativeAudio.project(messages, original_user, tools, config)
@@ -328,13 +353,115 @@ static func build_request_body(messages: Array, tools: Array, config: Dictionary
 		body["modalities"] = ["text"]
 		body["store"] = false
 		body.erase("stream_options")
+	var hosted_file_analysis := false
+	var hosted_share_guard_required := false
 	if provider_id == "orca_cloud":
+		var active_user := original_user if original_user >= 0 else ImageAttachments.latest_user_index(projected)
+		var active_calls := _file_analysis_calls(projected, active_user + 1) if active_user >= 0 else []
+		# A malformed historical pair that could not be safely projected must
+		# never reach the gateway. Keep exact active calls and matching IDs.
+		if _file_analysis_calls(body["messages"], 0) != active_calls:
+			return {"success": false, "error": HOSTED_FILE_ANALYSIS_ERROR}
+		for tool in tools:
+			if tool is Dictionary and tool.get("function") is Dictionary:
+				var name = tool["function"].get("name")
+				if CloudProvider.is_file_analysis_tool(name):
+					if active_user < 0 or not CloudProvider.supports_file_analysis_tool(name, config):
+						return {"success": false, "error": HOSTED_FILE_ANALYSIS_ERROR}
+					hosted_file_analysis = true
+		if not active_calls.is_empty():
+			var continuation := _check_hosted_file_analysis_continuation(projected, active_user, config)
+			if continuation.is_empty():
+				return {"success": false, "error": HOSTED_FILE_ANALYSIS_ERROR}
+			hosted_file_analysis = hosted_file_analysis or continuation["has_data"]
+			hosted_share_guard_required = continuation["needs_share_guard"]
 		body["max_tokens"] = clampi(int(config.get("hosted_output_tokens", 8192)), 1, 8192)
 	for message in body["messages"]:
 		if typeof(message) == TYPE_DICTIONARY:
 			message.erase(ResponsesProtocol.PRIVATE_FIELD)
 			message.erase(AnthropicMessages.PRIVATE_FIELD)
-	return {"success": true, "body": body}
+	return {"success": true, "body": body, "hosted_file_analysis": hosted_file_analysis,
+		"hosted_share_guard_required": hosted_share_guard_required}
+
+
+static func allows_visual_evidence(messages: Array, projection: Dictionary, config: Dictionary) -> bool:
+	if projection.has("error"):
+		return false
+	if not projection.get("has_visual_evidence", false) or config.get("provider") != "orca_cloud":
+		return true
+	# An approved isolated preview is independent of PDF/media inspection.
+	return projection.get("has_isolated_preview", false) and CloudProvider.supports_isolated_analysis(config) \
+		and not messages.any(func(message): return message is Dictionary \
+			and (message.has(AttachmentManager.PAGE_FIELD) or message.has(AttachmentManager.FRAME_FIELD)))
+
+
+static func _file_analysis_calls(messages: Array, start: int) -> Array:
+	var result := []
+	for index in range(start, messages.size()):
+		var message = messages[index]
+		if not message is Dictionary or message.get("role") != "assistant" or not message.get("tool_calls") is Array:
+			continue
+		for call in message["tool_calls"]:
+			if call is Dictionary and call.get("function") is Dictionary and CloudProvider.is_file_analysis_tool(call["function"].get("name")):
+				result.append(call)
+	return result
+
+
+static func _check_hosted_file_analysis_continuation(messages: Array, active_user: int, config: Dictionary) -> Dictionary:
+	# A matched, data-free denial keeps its original protocol ID and arguments.
+	# It does not grant permission to advertise the tool or send a result with
+	# inventory, reports, or other local data.
+	var pending := {}
+	var private_ids := {}
+	var has_data := false
+	var needs_share_guard := false
+	for index in range(active_user + 1, messages.size()):
+		var message = messages[index]
+		if not message is Dictionary:
+			continue
+		if message.get("role") == "assistant":
+			if not pending.is_empty():
+				return {}
+			private_ids.clear()
+			var calls = message.get("tool_calls")
+			if not calls is Array:
+				continue
+			for call in calls:
+				if not call is Dictionary or not call.get("function") is Dictionary:
+					continue
+				var name = call["function"].get("name")
+				if CloudProvider.is_file_analysis_tool(name):
+					if not call.get("id") is String or call["id"].is_empty() or pending.has(call["id"]):
+						return {}
+					pending[call["id"]] = name
+					private_ids[call["id"]] = true
+		elif message.get("role") == "tool" and private_ids.has(message.get("tool_call_id")):
+			var call_id: String = message["tool_call_id"]
+			if not pending.has(call_id):
+				return {}
+			var name: String = pending[call_id]
+			pending.erase(call_id)
+			var content = message.get("content")
+			if not content is String:
+				return {}
+			if content in FILE_ANALYSIS_DENIALS:
+				continue
+			if not CloudProvider.supports_file_analysis_tool(name, config):
+				return {}
+			has_data = true
+			if not needs_share_guard and name in [IsolatedJob.INSPECT, IsolatedJob.Resources.DOCUMENTATION] \
+					and content.length() <= IsolatedJob.MAX_SHARE_BYTES and content.begins_with("{") \
+					and content.to_utf8_buffer().size() <= IsolatedJob.MAX_SHARE_BYTES:
+				var receipt = JSON.parse_string(content)
+				var expected := "shared" if name == IsolatedJob.INSPECT else "retrieved"
+				needs_share_guard = receipt is Dictionary and receipt.get("status") == expected and receipt.has("excerpt")
+		elif message.get("role") != "tool" and not pending.is_empty():
+			return {}
+	return {"has_data": has_data, "needs_share_guard": needs_share_guard} if pending.is_empty() else {}
+
+
+func _owns_hosted_file_analysis(config: Dictionary) -> bool:
+	return is_instance_valid(account_service) and account_service.connected() and account_service.identity() == config.get("hosted_identity")
 
 
 static func request_body_bytes(body: Dictionary) -> int:
@@ -355,6 +482,7 @@ func cancel_request() -> void:
 	_reset_stream_state()
 	_request_config_snapshot.clear()
 	_private_attachment_request = false
+	_hosted_file_analysis_request = false
 	_isolated_job_share_guard = Callable()
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
@@ -409,6 +537,9 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 		await _retry_connection_or_fail(request_id, endpoint, base_headers, body, allow_usage_retry, connect_retries_remaining, _status_error(_http_client.get_status()), _status_category(_http_client.get_status()))
 		return
 
+	if _hosted_file_analysis_request and not _owns_hosted_file_analysis(_request_config_snapshot):
+		_fail_request(request_id, HOSTED_FILE_ANALYSIS_ERROR, "configuration", false)
+		return
 	if not _isolated_job_share_guard.is_null() and (not _isolated_job_share_guard.is_valid() or not _isolated_job_share_guard.call()):
 		_fail_request(request_id, IsolatedJob.MESSAGES["share_stale"], "configuration", false)
 		return
@@ -1210,6 +1341,7 @@ func _finish_request(request_id: int) -> bool:
 	_partial_response_detected = false
 	_request_config_snapshot.clear()
 	_private_attachment_request = false
+	_hosted_file_analysis_request = false
 	_isolated_job_share_guard = Callable()
 	return true
 

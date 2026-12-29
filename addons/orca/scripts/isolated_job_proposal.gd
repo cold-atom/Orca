@@ -155,7 +155,12 @@ static func environment(scope: Dictionary, arguments: Dictionary, prepared: Dict
 	if result["runtime_id"] == Preview.PYTHON_RUNTIME_ID:
 		result["command"] = "/usr/bin/python3"
 		result["interpreter_flags"] = ["-I", "-S", "-B"]
-		result["working_directory"] = WORK_DIRECTORY
+		if scope.get("portable", false):
+			result["platform"] = "wasm32-wasi"
+			result["working_directory"] = "/"
+			result["scratch"] = WORK_DIRECTORY
+		else:
+			result["working_directory"] = WORK_DIRECTORY
 		if scope.get("previews", false):
 			result["preview"] = Preview.PATH
 		if arguments.is_empty() and versions.has("sqlite3"):

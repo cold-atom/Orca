@@ -9,6 +9,8 @@ const ChangeCard = preload("res://addons/orca/scripts/change_card.gd")
 const SceneCard = preload("res://addons/orca/scripts/scene_change_card.gd")
 const References = preload("res://addons/orca/scripts/asset_reference_folders.gd")
 const Commands = preload("res://addons/orca/scripts/configured_commands.gd")
+const AnalysisPanel = preload("res://addons/orca/scripts/isolated_tools_panel.gd")
+const SnapshotBroker = preload("res://addons/orca/scripts/file_reference_snapshots.gd")
 const LONG_ALIAS := "wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"
 const OLD := "extends Node\nconst VALUE = 1\n"
 const NEW := "extends Node\nconst VALUE = 2\n"
@@ -41,6 +43,33 @@ class Client extends Node:
 class Discovery extends Node:
 	func cancel() -> void: pass
 	func fetch_models(_provider: String, _profile: Dictionary) -> void: pass
+
+
+class PortableBroker extends "res://addons/orca/scripts/file_reference_snapshots.gd":
+	var download_needed := true
+	var in_use := false
+	var issue := ""
+
+	func portable_available() -> bool: return true
+	func portable_needs_download() -> bool: return download_needed
+	func portable_size_bytes() -> int: return 2 * 1024 * 1024
+	func busy() -> bool: return in_use
+	func runtime_issue() -> String: return issue
+
+
+class AnalysisController extends "res://addons/orca/scripts/agent_controller.gd":
+	signal finish_check
+	var download_intents: Array[bool] = []
+	var active_intents: Array[bool] = []
+
+	func can_check_isolated_runtime() -> bool: return get_mode() == AgentMode.BUILD
+
+	func check_and_enable_isolated_runtime(_broker: SnapshotBroker, still_requested: Callable, allow_download: bool = false) -> bool:
+		download_intents.append(allow_download)
+		await finish_check
+		active_intents.append(still_requested.call())
+		return false
+
 
 var failures: Array[String] = []
 var view
@@ -173,6 +202,7 @@ func _run() -> void:
 	check(Config.get_ui_language() == "en", "malformed saved language falls back to English")
 	Localization.select_language("zh_CN")
 	await _presentation_surfaces()
+	await _portable_analysis_settings()
 	await _turn_and_permissions()
 	Localization.select_language("ja")
 	await finish(phase)
@@ -268,6 +298,91 @@ func _presentation_surfaces() -> void:
 		check(activity._header_button.text.contains(Localization.message("Inspect Godot API")), "tool activity heading refreshes")
 		check(subtree._header_button.text.ends_with("  Selected nodes"), "a subtree path equal to a scope caption is still an original path")
 	Localization.select_language("zh_CN")
+
+
+func _portable_analysis_settings() -> void:
+	var previous_locale := Localization.language()
+	Localization.select_language("en")
+	var controller := AnalysisController.new()
+	var broker := PortableBroker.new()
+	add_child(controller)
+	add_child(broker)
+	controller.set_mode(AnalysisController.AgentMode.BUILD)
+	view.settings_view.show()
+	view.main_content.hide()
+	view.settings_view._show_section("system")
+	var panel: AnalysisPanel = view.settings_view.isolated_tools_panel
+	panel.bind_session(controller, broker)
+	var english_notice := panel._download_notice.text
+	_fonts(view.settings_view, 2.0)
+	for locale in Localization.LOCALES:
+		Localization.select_language(locale)
+		await settle()
+		var caption := "Download and enable for this session"
+		var notice := panel._download_notice.text
+		check(panel._toggle.atr(panel._toggle.text) == Localization.message(caption) and not panel._toggle.disabled,
+			"the first-use action discloses download consent: " + locale)
+		check(panel._download_notice.is_visible_in_tree() and notice.contains(String.humanize_size(2 * 1024 * 1024))
+			and notice.contains("SHA-256") and (locale == "en" or notice != english_notice),
+			"the localized download notice preserves size and verification details: " + locale)
+		var bounds: Rect2 = view.settings_view.system_scroll.get_global_rect().grow(1)
+		for control in [panel._download_notice, panel._toggle]:
+			var row: Rect2 = control.get_global_rect()
+			check(row.position.x >= bounds.position.x and row.end.x <= bounds.end.x,
+				"download disclosure and action fit the narrow dock at 2x fonts: " + locale)
+	_fonts(view.settings_view, 1.0)
+	Localization.select_language("en")
+	check(controller.download_intents.is_empty(), "opening System and changing language start no check")
+	controller.set_mode(AnalysisController.AgentMode.PLAN)
+	panel._refresh()
+	panel._toggle.pressed.emit()
+	check(panel._toggle.disabled and controller.download_intents.is_empty(), "Plan cannot prepare the portable companion")
+	controller.set_mode(AnalysisController.AgentMode.BUILD)
+	broker.in_use = true
+	panel._refresh()
+	check(panel._toggle.disabled and panel._status.text.contains("Wait for the current operation"), "a busy broker blocks setup")
+	broker.in_use = false
+	await settle()
+	check(not panel._toggle.disabled, "the setup action recovers when the broker is idle")
+
+	broker.download_needed = false
+	panel._refresh()
+	check(panel._toggle.text == "Check and enable for this session" and not panel._download_notice.visible
+		and panel._status.text.contains("offline on sample data"), "a cached companion offers the offline check")
+	broker.download_needed = true
+	panel._toggle.pressed.emit()
+	check(controller.download_intents.is_empty() and panel._download_notice.visible,
+		"a stale offline click refreshes the notice without consenting to a download")
+	panel._toggle.pressed.emit()
+	panel._toggle.pressed.emit()
+	check(panel._toggle.disabled and controller.download_intents == [true], "only the disclosed download click starts one check")
+	broker.issue = "download"
+	controller.finish_check.emit()
+	check(panel._status.text.contains("Check your internet connection"), "offline acquisition explains how to retry")
+
+	panel._toggle.pressed.emit()
+	view.settings_view._show_section("provider")
+	view.settings_view._show_section("system")
+	panel._toggle.pressed.emit()
+	broker.issue = ""
+	controller.finish_check.emit()
+	check(controller.download_intents == [true, true] and controller.active_intents == [true, false],
+		"leaving System revokes consent and reopening cannot duplicate the in-flight check")
+	broker.download_needed = false
+	panel._refresh()
+	panel._toggle.pressed.emit()
+	broker.issue = "worker"
+	controller.finish_check.emit()
+	check(controller.download_intents == [true, true, false] and panel._status.text.contains("could not verify or start"),
+		"the cached check permits no download and explains verification failure")
+
+	panel.bind_session(view.agent_controller, view._reference_snapshots)
+	controller.queue_free()
+	broker.queue_free()
+	view.settings_view.hide()
+	view.main_content.show()
+	Localization.select_language(previous_locale)
+	await settle()
 
 
 func _check_local_settings_rows(reference_panel, command_panel, local_path: String) -> void:

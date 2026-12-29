@@ -257,7 +257,8 @@ def cache_packaged_companion(project: Path, state: Path, companion: Path) -> Non
     digest = hashlib.sha256(companion.read_bytes()).hexdigest()
     if digest != entry["sha256"] or companion.stat().st_size != entry["size"]:
         raise RuntimeError("The packaged companion and catalog disagree")
-    destination = state / "data/Orca/native" / digest / companion.name
+    data = state / ("home/Library/Application Support" if sys.platform == "darwin" else "data")
+    destination = data / "Orca/native" / digest / companion.name
     destination.parent.mkdir(parents=True)
     shutil.copy2(companion, destination)
     destination.chmod(0o700)
@@ -465,6 +466,10 @@ def main() -> int:
     parser.add_argument("--post-update", action="store_true", help="Exercise the first editor restart after a packaged addon swap")
     parser.add_argument("--missing-runtime", action="store_true",
                         help="Remove one analysis component from a disposable install and verify the disabled dock")
+    parser.add_argument("--analysis-worker", type=Path,
+                        help="Exercise the packaged portable worker instead of the Linux system runtime")
+    parser.add_argument("--live-resources", action="store_true",
+                        help="Approve one public GET each for Kaitai Struct and the Python struct reference")
     parser.add_argument("--pdf-worker", type=Path, default=ROOT / ".ci/pdf-worker/pdf_worker_linux.x86_64",
                          help="Locally built PDF worker for the PDF attachment and isolated project-results tests")
     parser.add_argument("--media-worker", type=Path, default=ROOT / ".ci/media-worker/media_worker_linux.x86_64",
@@ -476,8 +481,13 @@ def main() -> int:
     args = parser.parse_args()
     if not args.godot:
         parser.error("Set GODOT_BIN or pass --godot")
-    if sys.platform != "linux":
-        parser.error("This runner currently isolates Linux XDG editor state only")
+    if args.analysis_worker is not None and args.case != "isolated_python_editor_test.gd":
+        parser.error("--analysis-worker requires isolated_python_editor_test.gd")
+    if args.live_resources and (not args.analysis_worker or args.missing_runtime):
+        parser.error("--live-resources requires a provisioned --analysis-worker")
+    if sys.platform != "linux" and not (args.analysis_worker and os.environ.get("GITHUB_ACTIONS") == "true"
+                                       and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"):
+        parser.error("Use Linux XDG isolation or the disposable hosted native analysis matrix")
     if args.ui_only and args.case != "auto_apply_editor_test.gd":
         parser.error("--ui-only is supported only by auto_apply_editor_test.gd")
     if args.post_update and args.case != "plugin_lifecycle_test.gd":
@@ -540,6 +550,21 @@ def main() -> int:
                 shutil.copy2(args.pdf_worker, staged_addon / "native/pdf_worker_linux.x86_64")
                 shutil.copy2(notices, staged_addon / "native" / notices.name)
                 packaging.build(staged_addon, addon_archive, helper_assets=state / "pdf-assets")
+            elif args.analysis_worker:
+                worker = args.analysis_worker
+                notices = worker.with_name("ANALYSIS-WORKER-NOTICES.txt")
+                if "native/" + worker.name not in packaging.ANALYSIS_WORKERS or not worker.is_file() or not notices.is_file():
+                    parser.error("Supply a native analysis worker and its adjacent notices")
+                helper_name = worker.name.replace("analysis_worker_", "credential_helper_", 1)
+                source = state / "analysis-addon"
+                shutil.copytree(ROOT / "addons/orca", source, ignore=shutil.ignore_patterns(
+                    "*.import", "__pycache__", "native_helpers.json", "analysis_worker_*", "pdf_worker_*"))
+                if not (source / "native" / helper_name).is_file():
+                    parser.error("Build the matching credential helper for the PNG import check")
+                for asset in (worker, notices):
+                    shutil.copy2(asset, source / "native" / asset.name)
+                package = packaging.build(source, addon_archive, helper_assets=state / "companions")
+                print("Portable analysis test ZIP SHA-256:", package["sha256"])
             elif python_runtime and not args.missing_runtime:
                 if not (ROOT / "addons/orca/native/credential_helper_linux.x86_64").is_file():
                     parser.error("Build the Linux native helper before running the isolated Python editor case")
@@ -548,7 +573,11 @@ def main() -> int:
             else:
                 packaging.build(ROOT / "addons/orca", addon_archive)
         prepare_project(project, args.case, addon_archive)
-        if args.missing_runtime:
+        if args.analysis_worker:
+            cache_packaged_companion(project, state, state / "companions" / helper_name)
+            if not args.missing_runtime:
+                cache_packaged_companion(project, state, state / "companions" / worker.name)
+        elif args.missing_runtime:
             (project / "addons/orca/native/isolated_runtime.py").unlink()
         elif python_runtime:
             cache_packaged_companion(project, state, state / "companions/credential_helper_linux.x86_64")
@@ -601,6 +630,13 @@ def main() -> int:
             XDG_CACHE_HOME=str(state / "cache"),
         )
         env.pop("ORCA_EDITOR_TEST_CASE", None)
+        if args.analysis_worker:
+            (state / "home").mkdir(exist_ok=True)
+            env.update(HOME=str(state / "home"), APPDATA=str(state / "data"),
+                       LOCALAPPDATA=str(state / "cache"), USERPROFILE=str(state / "home"),
+                       ORCA_TEST_ANALYSIS_WORKER=hashlib.sha256(args.analysis_worker.read_bytes()).hexdigest())
+        else:
+            env.pop("ORCA_TEST_ANALYSIS_WORKER", None)
         if args.case == "pdf_attachment_editor_test.gd":
             env["ORCA_TEST_PDF_FIXTURES"] = str(prepare_pdf_attachment(project, state))
         if args.case == "media_attachment_editor_test.gd":
@@ -637,8 +673,9 @@ def main() -> int:
         if python_runtime:
             fixtures = state / "isolated-inputs"
             fixtures.mkdir(mode=0o700)
-            (fixtures / "events.orcarec").write_bytes(struct.pack("<4s4H", b"SHIP", 908, 47, 683, 155))
-            env["ORCA_REFERENCE_FIXTURE"] = str(fixtures)
+            data = b"\x47\x00" if args.live_resources else struct.pack("<4s4H", b"SHIP", 908, 47, 683, 155)
+            (fixtures / "events.orcarec").write_bytes(data)
+            env["ORCA_REFERENCE_FIXTURE"] = fixtures.as_posix()
         if args.case == "configured_command_editor_test.gd":
             working_directory = state / "Build workspace"
             working_directory.mkdir()
@@ -800,6 +837,8 @@ def main() -> int:
             command += ["--", "--ui-only"]
         if args.missing_runtime:
             command += ["--", "--missing-runtime"]
+        if args.live_resources:
+            command += ["--", "--live-resources"]
         marker = {
             "configured_command_editor_test.gd": "configured_command_editor_test: PASS",
             "project_files_editor_test.gd": "project_files_editor_test: PASS",

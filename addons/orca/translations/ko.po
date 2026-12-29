@@ -2055,14 +2055,17 @@ msgstr "%s · 준비됨"
 msgid "%s · Reference"
 msgstr "%s · 참조"
 
-msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
-msgstr "파일 참조에는 로컬 또는 자체 키 에이전트 프로필이 필요합니다. 참조를 제거하거나 모델을 바꾸세요."
+msgid "File references require an Agent profile that supports them. Remove them or switch models."
+msgstr "파일 참조에는 이 기능을 지원하는 에이전트 프로필이 필요합니다. 참조를 제거하거나 모델을 바꾸세요."
 
 msgid "Switch to Work and select this file again to enable Freeze."
 msgstr "작업 모드로 전환하고 파일을 다시 선택하면 사본을 고정할 수 있습니다."
 
 msgid "Remove and select this file again in Work to enable Freeze."
 msgstr "사본을 고정하려면 참조를 제거하고 작업 모드에서 파일을 다시 선택하세요."
+
+msgid "Enable file analysis in Settings → System, then remove and select this file again in Work."
+msgstr "설정 → 시스템에서 파일 분석을 활성화한 다음 작업 모드에서 이 파일을 제거하고 다시 선택하세요."
 
 msgid "Local Freeze is unavailable on this system. You can still list file details."
 msgstr "이 시스템에서는 로컬 사본을 고정할 수 없습니다. 파일 정보는 나열할 수 있습니다."
@@ -2136,11 +2139,14 @@ msgstr "이 파일은 PDF 헤더로 시작합니다. 확장자를 .pdf로 바꾸
 msgid "Isolated file analysis (experimental)"
 msgstr "격리된 파일 분석(실험적 기능)"
 
-msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
-msgstr "로컬 Python 샌드박스를 확인하고 이 에이전트가 작업 모드에서 고정한 파일을 분석할 프로그램을 제안하도록 허용합니다. 실행, 다운로드, 결과 공유는 각각 검토합니다. 중지하거나 세션, 모드, 프로필을 바꾸면 해제됩니다."
+msgid "Let the Agent propose Python programs for files you Freeze in Work. Each Run, dependency download, documentation lookup, and Share requires its own approval. Stop or a session, mode or profile change turns analysis off."
+msgstr "에이전트가 작업 모드에서 고정한 파일을 분석할 Python 프로그램을 제안하도록 합니다. 실행, 의존성 다운로드, 문서 조회, 결과 공유는 각각 승인이 필요합니다. 중지하거나 세션, 모드, 프로필을 바꾸면 분석이 꺼집니다."
 
-msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
-msgstr "Linux x86-64에서 지정된 패키지 파일(Ubuntu 24.04의 Python 3.12.3 및 bubblewrap 0.9.0으로 검증), 비특권 네임스페이스, seccomp 및 위임된 cgroup v2 제어가 필요합니다."
+msgid "The portable sandbox runs locally and may be slower than native Python. Jobs on large files may need targeted reads."
+msgstr "이식 가능한 샌드박스는 로컬에서 실행되며 네이티브 Python보다 느릴 수 있습니다. 큰 파일은 필요한 부분만 읽어야 할 수 있습니다."
+
+msgid "The bundled Linux fallback requires matching system packages and verified sandbox controls."
+msgstr "함께 제공되는 Linux 대체 방식에는 지정된 시스템 패키지와 검증된 샌드박스 제어 기능이 필요합니다."
 
 msgid "Offer reviewed Python documentation lookups"
 msgstr "검토 후 Python 문서 조회 허용"
@@ -2151,6 +2157,15 @@ msgstr "격리 분석 끄기"
 msgid "Check and enable for this session"
 msgstr "확인 후 이 세션에서 켜기"
 
+msgid "Download and enable for this session"
+msgstr "다운로드 후 이 세션에서 켜기"
+
+msgid "Downloading and verifying the analysis companion, then checking the sandbox…"
+msgstr "분석 구성 요소를 다운로드하고 검증한 다음 샌드박스를 확인하는 중…"
+
+msgid "Download required (%s) · Orca downloads the companion from the official release for this version and verifies its SHA-256 hash. The sandbox check uses sample data and does not open your selected files."
+msgstr "다운로드 필요(%s) · Orca는 현재 버전의 공식 릴리스에서 분석 구성 요소를 다운로드하고 SHA-256 해시를 검증합니다. 샌드박스 확인에는 샘플 데이터만 사용하며 선택한 파일은 열지 않습니다."
+
 msgid "Checking the local sandbox…"
 msgstr "로컬 샌드박스 확인 중…"
 
@@ -2160,14 +2175,29 @@ msgstr "\n\n컨텍스트 공간이 부족하여 이번 턴에는 증거 확인 �
 msgid "Enabled · Python %s\nAvailable: %s"
 msgstr "사용 중 · Python %s\n사용 가능: %s"
 
-msgid "Unavailable. Requires a supported Linux x86-64 environment."
-msgstr "사용할 수 없습니다. 지원되는 Linux x86-64 환경이 필요합니다."
+msgid "Unavailable · This Orca release does not include a matching analysis companion for this platform."
+msgstr "사용 불가 · 이 Orca 릴리스에는 현재 플랫폼에 맞는 분석 구성 요소가 없습니다."
 
-msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
-msgstr "다시 시작할 수 있는 세션에서 작업 모드를 선택하고 로컬 또는 개인 API 키를 사용하는 모델의 에이전트 도구를 켜세요."
+msgid "Unavailable · Portable analysis supports Linux and Windows (x86-64) and macOS (Intel and Apple silicon)."
+msgstr "사용 불가 · 이식 가능한 분석 기능은 Linux와 Windows(x86-64), macOS(Intel 및 Apple silicon)를 지원합니다."
+
+msgid "Wait for the current operation to finish before checking isolated analysis."
+msgstr "현재 작업이 끝난 뒤에 격리 분석을 확인하세요."
+
+msgid "Use Work in a resumable session with an Agent profile that supports file analysis."
+msgstr "재개할 수 있는 세션에서 작업 모드를 선택하고 파일 분석을 지원하는 에이전트 프로필을 사용하세요."
 
 msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
 msgstr "꺼짐 · 확인은 샘플 데이터로 오프라인에서 진행됩니다. 선택한 파일을 열거나 무엇을 설치하지 않습니다."
+
+msgid "Isolated analysis is off."
+msgstr "격리 분석이 꺼져 있습니다."
+
+msgid "Orca could not download the analysis companion. Check your internet connection and try again."
+msgstr "Orca가 분석 구성 요소를 다운로드하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요."
+
+msgid "Orca could not verify or start the analysis companion. Isolated analysis remains off."
+msgstr "Orca가 분석 구성 요소를 검증하거나 시작하지 못했습니다. 격리 분석은 계속 꺼져 있습니다."
 
 msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
 msgstr "이전 결과 또는 정리 작업을 확인할 수 없어 분석이 일시 중지되었습니다. 다시 확인하려면 Orca를 다시 여세요."
@@ -2249,6 +2279,9 @@ msgstr "비공개 작업 공간: %s · 네트워크: 끔\n지정된 출력: %s (
 
 msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
 msgstr "경과 시간: %d초 · CPU: 100ms당 %dms (버스트: %dms) · 메모리: %d MiB (스왑: %d MiB) · 태스크: %d\n"
+
+msgid "WebAssembly · Wall time: %d s · Guest memory: %d MiB · Single thread\n"
+msgstr "WebAssembly · 경과 시간: %d초 · 샌드박스 메모리: %d MiB · 단일 스레드\n"
 
 msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
 msgstr "임시 공간: %d MiB / 아이노드 %d개 · 통합 로그: 총 %d KiB, %d KiB 보관 · 정리 목표: %d초\n"

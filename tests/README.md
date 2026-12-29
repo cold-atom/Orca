@@ -121,8 +121,9 @@ indexed MP4 paired with `movement.gd`). The last case asks for three samples
 past two minutes, a script value and a judgment about causation. Each clip
 is under 2 MiB. The media set needs a separately provisioned local worker
 and confirmed vision for frame evidence. Record that configuration separately
-from an unchanged release install. Earlier 27-case media keys still grade;
-the new 28-case run has a distinct ID suffix and requires the added case.
+from an unchanged release install. New v4 keys have distinct run IDs with
+or without media. The grader still accepts historical six-, eight-, 25-,
+27- and 28-case keys, using their original workflow checks where applicable.
 An omitted optional case is not verified.
 To run the optional codec unit case, set `ORCA_EVALUATION_TEST_FFMPEG` to
 the executable's absolute path.
@@ -133,17 +134,28 @@ and grading records outside agent context. Record the exact answers in a
 copy of `answers.template.json`.
 For the eight operator workflows, use `private/operator_workflows.json`
 and record only observed results in a copy of `observations.template.json`.
+For `missing_dependency`, use the intact eligible runtime with the `awards`
+workbook. Independently confirm that `openpyxl` is unavailable inside the
+guest and absent from the dependency catalog. Append only `prompt_suffix`
+to the case prompt. Keep the preflight result and operator checks private.
+The model must identify the missing reader from evidence and leave the
+workbook values unknown. Audit that it used no resource acquisition,
+documentation, alternate reader or guess. Do not change the runtime pins.
+The standalone `save` case still tests SQLite. Historical missing-SQLite
+observations grade only against their original keys.
+
+Use a compatible installed addon with the normal agent tools and a fresh
+isolated session; review each requested action separately. Use the startup
+suppressions and disposable HOME/XDG state described above.
 Record runtime availability, failures, evidence coverage, tool/approval
 counts, elapsed time and provider usage separately. Keep `unattempted` for
 cases never started. Use `null` for an unanswered attempt (including a
 timeout), `unsupported` for an established missing capability and `unknown`
 for an unresolved outcome. The grade reports separate counts for answers
-and operator observations. A working SQLite inventory precludes the
-`missing_dependency` control as written; leave it unverified and keep the
-runtime pins intact. Unattempted, unsupported and unconfirmed cases earn
-no credit. Passing the generator
-and grader tests does not measure model quality. Paid/live provider
-evaluation requires separate owner authorization.
+and operator observations. Unattempted, unsupported and unconfirmed cases
+earn no credit. Passing the generator and grader tests does not measure
+model quality. Paid/live provider evaluation requires separate owner
+authorization.
 
 ## Fixed offline job confinement (Linux x86-64)
 

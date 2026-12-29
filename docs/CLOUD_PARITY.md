@@ -51,17 +51,34 @@ estimates normalize those tiers, and completed gateway requests can report the
 settled charge directly. The managed model remains ready automatically; a profile
 change asks for a model refresh rather than a user compatibility probe.
 
+## Reviewed file analysis
+
+An Agent-ready Cloud model must advertise the literal Boolean `file_references`
+in its authenticated catalog to offer `list_file_references` in Plan or Work.
+The initial request carries the count. A listing returns bounded untrusted
+basenames, sizes, readiness and turn-local IDs; file paths and original bytes
+stay local.
+
+Cloud also requires the literal Boolean `isolated_analysis` to offer the local
+isolated workflow. With both capabilities, a Work session can opt in after a
+successful local runtime check. Freeze and Run remain local. Run returns a
+status; a separate Share can disclose a bounded report and, with confirmed
+vision, the exact reviewed preview. Dependency preparation and documentation
+lookup require separate review; the dependency bytes remain local. Importing
+an isolated PNG requires `project_files` as well and a separate project review.
+An advertisement never supplies local execution, Share or edit permission.
+
+The capability checks use the authenticated model and account bound to the turn.
+Old or malformed catalog fields leave the new tools unavailable; Chat-only
+profiles and History cannot authorize them. Settled tool pairs and live IDs
+cannot be replayed. Managed large-text attachments retain their separate
+`text_attachments` gate; the file-analysis flags do not enable PDF, media
+or structured asset inspection.
+
 ## Verification and delivery
 
-The unreleased file-reference inventory and Work Freeze are local/BYOK
-workflows. Managed large-text attachments require the authenticated Boolean
-`text_attachments` capability on an Agent-ready profile; it grants no PDF,
-media or structured asset inspection. Older catalogs keep their previously
-supported tools. Experimental isolated Python analysis, Share, artifact import,
-dependency preparation and documentation lookup are local/BYOK Work features
-only, unavailable on Cloud even with the large-text capability. Synthetic Cloud responses
-exercise the plugin's capability checks; Cloud availability requires its own
-contract and acceptance.
+Synthetic replies exercise the plugin's capability and projection checks.
+Cloud availability requires the matching backend contract and acceptance.
 
 The permanent normal-editor `cloud_context_editor_test.gd` compares direct Foundry
 and Cloud with the same project vocabulary and real linked coin placement. It uses

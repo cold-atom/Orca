@@ -2136,14 +2136,17 @@ msgstr "%s · Listo"
 msgid "%s · Reference"
 msgstr "%s · Referencia"
 
-msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
-msgstr "Las referencias de archivos requieren un perfil de agente local o con tu propia clave. Quítalas o cambia de modelo."
+msgid "File references require an Agent profile that supports them. Remove them or switch models."
+msgstr "Las referencias de archivos requieren un perfil de agente compatible. Quítalas o cambia de modelo."
 
 msgid "Switch to Work and select this file again to enable Freeze."
 msgstr "Cambia al modo Trabajo y vuelve a seleccionar el archivo para habilitar la copia congelada."
 
 msgid "Remove and select this file again in Work to enable Freeze."
 msgstr "Quita el archivo y vuelve a seleccionarlo en el modo Trabajo para habilitar la copia congelada."
+
+msgid "Enable file analysis in Settings → System, then remove and select this file again in Work."
+msgstr "Activa el análisis de archivos en Ajustes → Sistema. Después, quita este archivo y vuelve a seleccionarlo en el modo Trabajo."
 
 msgid "Local Freeze is unavailable on this system. You can still list file details."
 msgstr "La copia congelada local no está disponible en este sistema. Aún puedes listar los datos del archivo."
@@ -2217,11 +2220,14 @@ msgstr "Este archivo comienza con un encabezado PDF. Adjúntalo con la extensió
 msgid "Isolated file analysis (experimental)"
 msgstr "Análisis de archivos en aislamiento (experimental)"
 
-msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
-msgstr "Comprueba el entorno aislado de Python local y permite que este agente proponga programas para los archivos que congeles en Trabajo. Revisa por separado cada ejecución, descarga y envío de resultados. Se desactiva al detener la solicitud o cambiar de sesión, modo o perfil."
+msgid "Let the Agent propose Python programs for files you Freeze in Work. Each Run, dependency download, documentation lookup, and Share requires its own approval. Stop or a session, mode or profile change turns analysis off."
+msgstr "Permite que el agente proponga programas de Python para los archivos que congeles en Trabajo. Cada ejecución, descarga de dependencias, consulta de documentación y envío de resultados requiere su propia aprobación. El análisis se desactiva al detener la solicitud o cambiar de sesión, modo o perfil."
 
-msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
-msgstr "Requiere Linux x86-64 con los archivos de paquetes exactos (probado en Ubuntu 24.04 con Python 3.12.3 y bubblewrap 0.9.0), espacios de nombres sin privilegios, seccomp y controles de cgroup v2 delegados."
+msgid "The portable sandbox runs locally and may be slower than native Python. Jobs on large files may need targeted reads."
+msgstr "El entorno aislado portátil se ejecuta en tu equipo y puede ser más lento que Python nativo. Para archivos grandes puede que sea necesario leer solo partes concretas."
+
+msgid "The bundled Linux fallback requires matching system packages and verified sandbox controls."
+msgstr "La alternativa incluida para Linux requiere que coincidan los paquetes del sistema y que se verifiquen los controles del entorno aislado."
 
 msgid "Offer reviewed Python documentation lookups"
 msgstr "Permitir consultas de documentación de Python con revisión"
@@ -2232,6 +2238,15 @@ msgstr "Desactivar análisis aislado"
 msgid "Check and enable for this session"
 msgstr "Comprobar y activar para esta sesión"
 
+msgid "Download and enable for this session"
+msgstr "Descargar y activar para esta sesión"
+
+msgid "Downloading and verifying the analysis companion, then checking the sandbox…"
+msgstr "Descargando y verificando el componente de análisis antes de comprobar el entorno aislado…"
+
+msgid "Download required (%s) · Orca downloads the companion from the official release for this version and verifies its SHA-256 hash. The sandbox check uses sample data and does not open your selected files."
+msgstr "Descarga necesaria (%s) · Orca descarga el componente de la publicación oficial de esta versión y verifica su hash SHA-256. La comprobación del entorno aislado usa datos de muestra y no abre los archivos que seleccionaste."
+
 msgid "Checking the local sandbox…"
 msgstr "Comprobando el entorno aislado local…"
 
@@ -2241,14 +2256,29 @@ msgstr "\n\nEl espacio de contexto limita este turno a las herramientas de consu
 msgid "Enabled · Python %s\nAvailable: %s"
 msgstr "Activado · Python %s\nDisponible: %s"
 
-msgid "Unavailable. Requires a supported Linux x86-64 environment."
-msgstr "No disponible. Requiere un entorno Linux x86-64 compatible."
+msgid "Unavailable · This Orca release does not include a matching analysis companion for this platform."
+msgstr "No disponible · Esta versión de Orca no incluye un componente de análisis compatible con esta plataforma."
 
-msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
-msgstr "Usa el modo Trabajo en una sesión que se pueda reanudar, con las herramientas del agente activadas para un modelo local o con clave propia."
+msgid "Unavailable · Portable analysis supports Linux and Windows (x86-64) and macOS (Intel and Apple silicon)."
+msgstr "No disponible · El análisis portátil es compatible con Linux y Windows (x86-64) y macOS (Intel y Apple silicon)."
+
+msgid "Wait for the current operation to finish before checking isolated analysis."
+msgstr "Espera a que termine la operación en curso antes de comprobar el análisis aislado."
+
+msgid "Use Work in a resumable session with an Agent profile that supports file analysis."
+msgstr "Usa el modo Trabajo en una sesión que se pueda reanudar con un perfil de agente compatible con el análisis de archivos."
 
 msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
 msgstr "Desactivado · La comprobación usa datos de muestra sin conexión, sin abrir los archivos seleccionados ni instalar nada."
+
+msgid "Isolated analysis is off."
+msgstr "El análisis aislado está desactivado."
+
+msgid "Orca could not download the analysis companion. Check your internet connection and try again."
+msgstr "Orca no pudo descargar el componente de análisis. Comprueba tu conexión a internet y vuelve a intentarlo."
+
+msgid "Orca could not verify or start the analysis companion. Isolated analysis remains off."
+msgstr "Orca no pudo verificar o iniciar el componente de análisis. El análisis aislado sigue desactivado."
 
 msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
 msgstr "El análisis está en pausa porque no se pudo verificar un resultado o una limpieza anterior. Vuelve a abrir Orca antes de comprobar de nuevo."
@@ -2330,6 +2360,9 @@ msgstr "Área de trabajo privada: %s · Red: desactivada\nSalida declarada: %s (
 
 msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
 msgstr "Tiempo real: %d s · CPU: %d ms por 100 ms (ráfaga: %d ms) · Memoria: %d MiB (intercambio: %d MiB) · Tareas: %d\n"
+
+msgid "WebAssembly · Wall time: %d s · Guest memory: %d MiB · Single thread\n"
+msgstr "WebAssembly · Tiempo real: %d s · Memoria del entorno aislado: %d MiB · Un solo hilo\n"
 
 msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
 msgstr "Espacio temporal: %d MiB / %d inodos · Registros combinados: %d KiB en total, %d KiB conservados · Objetivo de limpieza: %d s\n"

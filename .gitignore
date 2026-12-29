@@ -31,3 +31,4 @@ __pycache__/
 # Native build products are published separately, never committed/bundled.
 /addons/orca/native/credential_helper_*
 /addons/orca/native/pdf_worker_*
+/addons/orca/native/analysis_worker_*

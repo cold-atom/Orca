@@ -131,7 +131,8 @@ func _run() -> void:
 			var lock := Package.acquire_lock(project, OS.get_process_id())
 			check(lock.get("success", false), "exclusive preparation lock")
 			check(not Package.acquire_lock(project, OS.get_process_id()).get("success", false), "second installer cannot steal a live lock")
-			Package.release_lock(workspace["root"], OS.get_process_id())
+			if lock.get("success", false):
+				_check_lock_release(workspace["root"])
 			var restaged := Package.extract_archive(setup["archive"], stage, "1.4.0", setup["digest"], "4.7.2")
 			check(restaged.get("success", false) and Package.install(project, old["hash"], good["hash"]).get("success", false), "prepare independent rollback-conflict controls")
 			var backup_script := backup.path_join("orca.gd")
@@ -156,6 +157,36 @@ func _run() -> void:
 		check(not Package.inspect_tree(project.path_join("addons/orca")).get("success", false), "modified installation refused")
 	print("Update package fixture: " + ("PASS" if failures == 0 else "FAIL"))
 	quit(0 if failures == 0 else 1)
+
+
+func _check_lock_release(workspace: String) -> void:
+	var pid := OS.get_process_id()
+	var lock := workspace.path_join("lock")
+	var owner := lock.path_join("owner.json")
+	var original := FileAccess.get_file_as_string(owner)
+	Package.release_lock(workspace, pid + 1)
+	check(FileAccess.get_file_as_string(owner) == original, "a different PID cannot release an owned lock")
+
+	var malformed := {
+		"string PID": {"pid": str(pid)},
+		"fractional PID": {"pid": float(pid) + 0.5},
+		"extra field": {"pid": pid, "extra": true},
+	}
+	for label in malformed:
+		var text := JSON.stringify(malformed[label])
+		_write(owner, text)
+		Package.release_lock(workspace, pid)
+		check(FileAccess.get_file_as_string(owner) == text, "release preserves a malformed owner: " + label)
+
+	for invalid_pid in [0, -1, 2147483648]:
+		var text := JSON.stringify({"pid": invalid_pid})
+		_write(owner, text)
+		Package.release_lock(workspace, invalid_pid)
+		check(FileAccess.get_file_as_string(owner) == text, "release preserves an invalid process ID")
+
+	_write(owner, original)
+	Package.release_lock(workspace, pid)
+	check(not DirAccess.dir_exists_absolute(lock), "release removes the exact owner record and lock directory after JSON round-trip")
 
 
 func _metadata_roundtrip(setup: Dictionary) -> void:

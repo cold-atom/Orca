@@ -1,4 +1,4 @@
-"""Offline checks for the release workflow's exact-tag test gate."""
+"""Offline checks for the release workflow's exact-tag and asset gates."""
 
 import os
 import re
@@ -14,6 +14,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from check_release_tests import require_tested_tag
+
+
+NATIVE_TARGETS = ("linux.x86_64", "macos.arm64", "macos.x86_64", "windows.x86_64.exe")
+CREDENTIAL_ASSETS = [f"dist/credential_helper_{target}" for target in NATIVE_TARGETS]
+PDF_NOTICES = "dist/PDF-WORKER-NOTICES.txt"
+PDF_WORKERS = [f"dist/pdf_worker_{target}" for target in NATIVE_TARGETS]
+ANALYSIS_ASSETS = [f"dist/analysis_worker_{target}" for target in NATIVE_TARGETS] + [
+    "dist/ANALYSIS-WORKER-NOTICES.txt"
+]
 
 
 class ReleaseTestGateTest(unittest.TestCase):
@@ -71,9 +80,12 @@ class ReleaseTestGateTest(unittest.TestCase):
         for case in ("update_service_test.gd", "native_helper_service_test.gd"):
             self.assertIn(f"python3 tests/run_component_test.py {case}", workflow)
         self.assertIn("actions: read", workflow)
+        self.assertIn("ref: ${{ needs.native-helpers.outputs.source_commit }}", workflow)
+        self.assertIn("analysis_workers: ${{ needs.native-helpers.outputs.analysis_workers }}", workflow)
+        self.assertIn("ANALYSIS_WORKERS_REQUIRED: ${{ needs.package.outputs.analysis_workers }}", workflow)
         self.assertLess(workflow.index("python3 scripts/check_release_tests.py"), workflow.index("gh release create"))
 
-    def test_release_pdf_asset_arguments(self):
+    def run_publication(self, files, *, analysis_required="false"):
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
         step = re.search(r"(?m)^      - name: Publish selected tag\n        run: \|\n((?:^ {10}[^\n]*\n)+)", workflow)
         self.assertIsNotNone(step)
@@ -83,37 +95,67 @@ class ReleaseTestGateTest(unittest.TestCase):
 python3() { [[ "$*" == "scripts/check_release_tests.py" ]]; }
 gh() { printf '%s\\0' "$@"; }
 """ + textwrap.dedent(step[1])
-        names = ["linux.x86_64", "macos.arm64", "macos.x86_64", "windows.x86_64.exe"]
-        workers = [f"dist/pdf_worker_{name}" for name in names]
-        helpers = [f"dist/credential_helper_{name}" for name in names]
-        notices = "dist/PDF-WORKER-NOTICES.txt"
-        base = ["release", "create", self.tag, f"dist/orca-{self.tag}.zip", f"dist/orca-{self.tag}.zip.sha256"]
-        options = ["--verify-tag", "--title", f"Orca {self.tag}", "--notes-file", "dist/release-notes.md"]
         bash = shutil.which("bash")
         self.assertIsNotNone(bash)
-        for label, pdf_files, notice_text, expected in (
+        with tempfile.TemporaryDirectory(dir=os.environ.get("ORCA_TEST_TMPDIR")) as temp:
+            directory = Path(temp)
+            (directory / "dist").mkdir()
+            for path in CREDENTIAL_ASSETS:
+                (directory / path).touch()
+            for path, data in files.items():
+                (directory / path).write_bytes(data)
+            return subprocess.run(
+                [bash, "-eu", "-o", "pipefail", "-c", script], cwd=directory, check=False,
+                env={"PATH": "", "LC_ALL": "C", "RELEASE_TAG": self.tag,
+                     "ANALYSIS_WORKERS_REQUIRED": analysis_required},
+                capture_output=True, timeout=5,
+            )
+
+    def assert_published(self, result, assets):
+        base = ["release", "create", self.tag, f"dist/orca-{self.tag}.zip", f"dist/orca-{self.tag}.zip.sha256"]
+        options = ["--verify-tag", "--title", f"Orca {self.tag}", "--notes-file", "dist/release-notes.md"]
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.decode().split("\0"), base + CREDENTIAL_ASSETS + assets + options + [""])
+
+    def assert_publication_denied(self, result, reason):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(reason.encode(), result.stderr)
+        self.assertNotIn(b"release\0create\0", result.stdout)
+
+    def test_release_pdf_asset_arguments(self):
+        for label, pdf_files, notice, expected in (
             ("older tag", [], None, []),
-            ("notices without workers", [], "Notices", []),
-            ("complete PDF assets", workers, "Notices", workers + [notices]),
-            ("missing PDF notices", workers, None, None),
-            ("empty PDF notices", workers, "", None),
+            ("notices without workers", [], b"Notices", []),
+            ("complete PDF assets", PDF_WORKERS, b"Notices", PDF_WORKERS + [PDF_NOTICES]),
+            ("missing PDF notices", PDF_WORKERS, None, None),
+            ("empty PDF notices", PDF_WORKERS, b"", None),
         ):
-            with self.subTest(label=label), tempfile.TemporaryDirectory(dir=os.environ.get("ORCA_TEST_TMPDIR")) as temp:
-                directory = Path(temp)
-                (directory / "dist").mkdir()
-                for path in helpers + pdf_files:
-                    (directory / path).touch()
-                if notice_text is not None:
-                    (directory / notices).write_text(notice_text, encoding="utf-8")
-                result = subprocess.run([bash, "-eu", "-o", "pipefail", "-c", script], cwd=directory, check=False,
-                                        env={"PATH": "", "LC_ALL": "C", "RELEASE_TAG": self.tag}, capture_output=True, timeout=5)
+            with self.subTest(label=label):
+                files = dict.fromkeys(pdf_files, b"")
+                if notice is not None:
+                    files[PDF_NOTICES] = notice
+                result = self.run_publication(files)
                 if expected is None:
-                    self.assertNotEqual(result.returncode, 0)
-                    self.assertIn(b"PDF-WORKER-NOTICES.txt", result.stderr + result.stdout)
-                    self.assertNotIn(b"release\0create\0", result.stdout)
+                    self.assert_publication_denied(result, PDF_NOTICES)
                 else:
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout.decode().split("\0"), base + helpers + expected + options + [""])
+                    self.assert_published(result, expected)
+
+    def test_release_analysis_assets_are_explicit_and_keep_legacy_releases(self):
+        pdf_assets = PDF_WORKERS + [PDF_NOTICES]
+        files = dict.fromkeys(pdf_assets + ANALYSIS_ASSETS + ["dist/analysis_worker_linux.arm64"], b"Fixture")
+        self.assert_published(self.run_publication(files), pdf_assets)
+        self.assert_published(self.run_publication(files, analysis_required="true"), pdf_assets + ANALYSIS_ASSETS)
+
+    def test_release_analysis_requires_every_worker_and_notices(self):
+        files = dict.fromkeys(ANALYSIS_ASSETS, b"Fixture")
+        for asset in ANALYSIS_ASSETS:
+            with self.subTest(asset=asset, case="absent"):
+                incomplete = {name: data for name, data in files.items() if name != asset}
+                self.assert_publication_denied(self.run_publication(incomplete, analysis_required="true"), asset)
+            with self.subTest(asset=asset, case="empty"):
+                incomplete = {**files, asset: b""}
+                self.assert_publication_denied(self.run_publication(incomplete, analysis_required="true"), asset)
+        self.assert_publication_denied(self.run_publication(files, analysis_required=""), "Missing analysis worker requirement")
 
 
 if __name__ == "__main__":

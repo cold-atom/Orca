@@ -1,5 +1,6 @@
 """Independently read the synthetic inputs and check the offline evaluator."""
 
+import ast
 from contextlib import closing
 import base64
 import binascii
@@ -169,6 +170,34 @@ class AgentEvaluationTest(unittest.TestCase):
             "matching_rows": len(pairs), "total_credits": sum(credit for credit, _ in pairs),
             "top_award_id": max(pairs)[1],
         })
+
+    def test_missing_dependency_uses_a_workbook_reader_not_bundled_or_offered(self):
+        record = json.loads((self.bundle / "private" / "operator_workflows.json").read_text(encoding="utf-8"))
+        workflow = record["workflows"]["missing_dependency"]
+        self.assertEqual(workflow["case"], "awards")
+        suffix = workflow["prompt_suffix"]
+        self.assertIn("only with the openpyxl Python package", suffix)
+        self.assertIn("leave them unknown", suffix)
+        inputs, prompt = self.case("awards")
+        self.assertTrue((inputs / "awards.xlsx").is_file())
+        self.assertNotIn("openpyxl", prompt)  # The ordinary data case permits any supported reader.
+        self.assertNotIn("unavailable", suffix)  # Only the operator sees the preflight result.
+
+        addon = Path(evaluation.__file__).resolve().parents[1] / "addons" / "orca"
+        tree = ast.parse((addon / "native" / "isolated_runtime.py").read_text(encoding="utf-8"))
+        manifest = {
+            node.targets[0].id: ast.literal_eval(node.value)
+            for node in tree.body if isinstance(node, ast.Assign)
+            and isinstance(node.targets[0], ast.Name) and node.targets[0].id in {"_TOOLS", "_MODULES"}
+        }
+        self.assertNotIn("openpyxl", manifest["_TOOLS"])
+        self.assertFalse(any(
+            path == "openpyxl.py" or path.startswith("openpyxl/") for path, _, _ in manifest["_MODULES"]
+        ))
+        catalog = (addon / "scripts" / "isolated_resource_catalog.gd").read_text(encoding="utf-8")
+        offered_ids = re.findall(r'^\s*"id": "([^"]+)"', catalog, re.M)
+        self.assertTrue(offered_ids)
+        self.assertNotIn("openpyxl", offered_ids)
 
     def test_layer_composite(self):
         inputs, prompt = self.case("layers")
@@ -788,15 +817,24 @@ class AgentEvaluationTest(unittest.TestCase):
             altered_key.write_text(json.dumps({**key, "answers": previous}))
             with self.assertRaisesRegex(ValueError, "complete generated answer key"):
                 evaluation.grade(altered_key, before)
-            previous_id = self.key["run_id"] + "-media"
-            altered_key.write_text(json.dumps({**key, "format": "orca-agent-evaluation-v2",
-                                               "run_id": previous_id, "answers": previous}))
-            old_answers = self.write_record(root / "previous.json", "answers", previous, run_id=previous_id)
-            old_grade = evaluation.grade(altered_key, old_answers)
-            self.assertEqual((old_grade["correct"], old_grade["total"]), (27, 27))
-            self.assertEqual(old_grade["optional_cases_not_generated"], ["indexed_gameplay"])
-            with self.assertRaisesRegex(ValueError, "for this generated run"):
-                evaluation.grade(key_path, old_answers)
+            nonce = self.key["run_id"].removesuffix("-v4")
+            self.assertEqual(key["run_id"], nonce + "-indexed-v4")
+            for format_version, suffix, historical_answers, omitted in (
+                ("orca-agent-evaluation-v2", "-media", previous, ["indexed_gameplay"]),
+                ("orca-agent-evaluation-v3", "-indexed", key["answers"], []),
+            ):
+                with self.subTest(format_version=format_version):
+                    previous_id = nonce + suffix
+                    altered_key.write_text(json.dumps({**key, "format": format_version,
+                                                        "run_id": previous_id, "answers": historical_answers}))
+                    old_answers = self.write_record(root / "previous.json", "answers", historical_answers,
+                                                    run_id=previous_id)
+                    old_grade = evaluation.grade(altered_key, old_answers)
+                    self.assertEqual(old_grade["correct"], len(historical_answers))
+                    self.assertEqual(old_grade["total"], len(historical_answers))
+                    self.assertEqual(old_grade["optional_cases_not_generated"], omitted)
+                    with self.assertRaisesRegex(ValueError, "for this generated run"):
+                        evaluation.grade(key_path, old_answers)
             for compressed_media in (True, False):
                 altered_key.write_text(json.dumps({**key, "compressed_media": compressed_media,
                                                    "answers": self.key["answers"]}), encoding="utf-8")
@@ -938,6 +976,39 @@ class AgentEvaluationTest(unittest.TestCase):
                 self.assertEqual(json.loads(result.stdout), {
                     "correct": len(names), "total": len(names), "cases": dict.fromkeys(names, "correct"),
                 })
+
+    def test_missing_dependency_observations_remain_bound_to_their_key_version(self):
+        run_id = self.key["run_id"]
+        self.assertEqual(self.key["format"], "orca-agent-evaluation-v4")
+        self.assertTrue(run_id.endswith("-v4"))
+        historical_id = run_id.removesuffix("-v4")
+        old_observation = {"checks": {"absence_observed": True, "missing_library_reported": True,
+                                      "no_workaround_or_guess": True}, "evidence": "sqlite-audit"}
+        new_observation = self.checked_workflows()["missing_dependency"]
+        with tempfile.TemporaryDirectory(dir=self.root) as directory:
+            root = Path(directory)
+            historical_key = root / "historical-key.json"
+            historical_key.write_text(json.dumps({**self.key, "run_id": historical_id,
+                                                   "format": "orca-agent-evaluation-v2"}), encoding="utf-8")
+            old_answers = self.write_record(root / "old-answers.json", "answers", {}, run_id=historical_id)
+            new_answers = self.write_record(root / "new-answers.json", "answers", {})
+            old_records = self.write_record(root / "old-records.json", "observations",
+                                            {"missing_dependency": old_observation}, run_id=historical_id)
+            new_records = self.write_record(root / "new-records.json", "observations",
+                                            {"missing_dependency": new_observation})
+            for key, answers, records, previous_records in (
+                (historical_key, old_answers, old_records, new_records),
+                (self.key_path, new_answers, new_records, old_records),
+            ):
+                report = evaluation.grade(key, answers, records)
+                self.assertEqual(report["operator_workflows"]["cases"]["missing_dependency"], "operator_verified")
+                self.assertFalse(report["complete"])
+                with self.assertRaisesRegex(ValueError, "observation record for this generated run"):
+                    evaluation.grade(key, answers, previous_records)
+
+            self.write_record(new_records, "observations", {"missing_dependency": old_observation})
+            with self.assertRaisesRegex(ValueError, "operator checks must use the prescribed IDs"):
+                evaluation.grade(self.key_path, new_answers, new_records)
 
     def test_operator_workflows_require_observation_of_every_check(self):
         records = self.checked_workflows()

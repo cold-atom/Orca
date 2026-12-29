@@ -100,7 +100,8 @@ static func prepare(messages: Array, tools: Array, context_window: int, include_
 
 static func _wire_limit_error(messages: Array, tools: Array, include_history_images: bool, config: Dictionary, force_serial: bool) -> String:
 	var projection := AttachmentManager.project_visual_evidence(messages)
-	if projection.has("error") or (projection.get("has_visual_evidence", false) and (not include_history_images or config.get("provider") == "orca_cloud")):
+	if not ApiClient.allows_visual_evidence(messages, projection, config) \
+			or (projection.get("has_visual_evidence", false) and not include_history_images):
 		return "Invalid or unavailable attachment image evidence."
 	var active_user := ImageAttachments.latest_user_index(messages)
 	var with_evidence: Array = projection["messages"]

@@ -146,8 +146,12 @@ func configure(review: Dictionary, turn_id: int) -> void:
 		if job["output_kind"] == "png":
 			details.append(["Preview: %s (RGB PNG, up to %d × %d and %d bytes)\n", [IsolatedJob.Preview.PATH,
 				IsolatedJob.Preview.MAX_EDGE, IsolatedJob.Preview.MAX_EDGE, IsolatedJob.Preview.MAX_BYTES]])
+	if review.get("portable", false):
+		details.append(["WebAssembly · Wall time: %d s · Guest memory: %d MiB · Single thread\n",
+			[limits["wall_seconds"], limits["memory_mib"]]])
+	else:
+		details.append(["Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n", [limits["wall_seconds"], limits["cpu_time_per_100_ms"], limits["cpu_burst_ms"], limits["memory_mib"], limits["swap_mib"], limits["tasks"]]])
 	details.append_array([
-		["Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n", [limits["wall_seconds"], limits["cpu_time_per_100_ms"], limits["cpu_burst_ms"], limits["memory_mib"], limits["swap_mib"], limits["tasks"]]],
 		["Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n", [limits["scratch_mib"], limits["scratch_inodes"], limits["output_kib"], limits["retained_output_kib"], limits["cleanup_seconds"]]],
 		["Concurrent jobs: %d · Approved attempts per turn: %d\n", [limits["concurrent_jobs"], limits["attempts_per_turn"]]],
 		["Status recipient: %s\nEndpoint: %s", [_exact_preview(review["model"]), _exact_preview(review["endpoint"])]],

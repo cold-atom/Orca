@@ -6,6 +6,7 @@ const ResponseAttribution = preload("res://addons/orca/scripts/response_attribut
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 const FileReferences = preload("res://addons/orca/scripts/file_references.gd")
+const CloudProvider = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
 const ReferenceSnapshots = preload("res://addons/orca/scripts/file_reference_snapshots.gd")
 const IsolatedJob = preload("res://addons/orca/scripts/isolated_job_proposal.gd")
 const IsolatedResource = IsolatedJob.Resources
@@ -1435,14 +1436,15 @@ func _run_configured_command(arguments: Dictionary, call_id: String, turn_id: in
 
 func can_check_isolated_runtime() -> bool:
 	return not _runtime_cleanup_unconfirmed and _mode == AgentMode.BUILD and not is_busy() and not _committing_edit \
-		and ReferenceSnapshots.supported() and OS.has_feature("x86_64") and not file_reference_profile_key().is_empty()
+		and ReferenceSnapshots.supported() and (OS.has_feature("x86_64") or OS.get_name() == "macOS" and OS.has_feature("arm64")) \
+		and can_freeze_file_references()
 
 
 func isolated_runtime_needs_restart() -> bool:
 	return _runtime_cleanup_unconfirmed
 
 
-func check_and_enable_isolated_runtime(broker: ReferenceSnapshots, still_requested: Callable) -> bool:
+func check_and_enable_isolated_runtime(broker: ReferenceSnapshots, still_requested: Callable, allow_download: bool = false) -> bool:
 	# Called only by the explicit Work session control. A probe establishes
 	# availability, never a standing grant to run a proposed program.
 	if not can_check_isolated_runtime() or not is_instance_valid(broker) or broker.busy() or broker.probing() \
@@ -1452,13 +1454,18 @@ func check_and_enable_isolated_runtime(broker: ReferenceSnapshots, still_request
 	var attempt := _runtime_check
 	var profile := file_reference_profile_key()
 	var project := ProjectSettings.globalize_path("res://")
+	var current := func() -> bool:
+		return attempt == _runtime_check and still_requested.is_valid() and still_requested.call() \
+			and is_instance_valid(broker) and can_check_isolated_runtime() and profile == file_reference_profile_key() \
+			and project == ProjectSettings.globalize_path("res://")
+	if broker.portable_needs_download():
+		if not allow_download or not await broker.download_worker(current) or not current.call():
+			return false
 	if not await broker.check_runtime():
 		if is_instance_valid(broker) and broker.runtime_issue() == "cleanup":
 			_runtime_cleanup_unconfirmed = true
 		return false
-	if attempt != _runtime_check or not still_requested.is_valid() or not still_requested.call() \
-			or not can_check_isolated_runtime() or profile != file_reference_profile_key() \
-			or project != ProjectSettings.globalize_path("res://"):
+	if not current.call():
 		return false
 	_runtime_broker = broker
 	if set_isolated_job_review_enabled(true):
@@ -1544,8 +1551,10 @@ func _dispatch_isolated_job(launch: Dictionary, authorized: Callable, progress: 
 
 
 func _isolated_job_scope(profile: Dictionary) -> Dictionary:
-	if not Engine.is_editor_hint() or OS.get_name() != "Linux" or not OS.has_feature("x86_64") \
-			or not is_inside_tree() or is_queued_for_deletion() or get_parent().is_queued_for_deletion():
+	if not Engine.is_editor_hint() or not is_inside_tree() or is_queued_for_deletion() or get_parent().is_queued_for_deletion():
+		return {}
+	var portable := is_instance_valid(_runtime_broker) and _runtime_broker.portable_available()
+	if not portable and (OS.get_name() != "Linux" or not OS.has_feature("x86_64")):
 		return {}
 	var runner := _isolated_job_runner_binding().duplicate()
 	var tools := _isolated_job_tools().duplicate()
@@ -1554,7 +1563,7 @@ func _isolated_job_scope(profile: Dictionary) -> Dictionary:
 	if not IsolatedJob.valid_runner(runner) or not IsolatedJob.valid_environment(tools, versions, alternatives):
 		return {}
 	var profile_key := _file_reference_profile_key(profile)
-	if profile_key.is_empty():
+	if profile_key.is_empty() or not _profile_allows_analysis(profile):
 		return {}
 	var provider_id: String = profile["provider"]
 	var authorized := EndpointPolicy.authorize_profile(provider_id, profile)
@@ -1567,9 +1576,10 @@ func _isolated_job_scope(profile: Dictionary) -> Dictionary:
 	tools.make_read_only()
 	versions.make_read_only()
 	alternatives.make_read_only()
-	var resources := IsolatedResource.python_catalog(endpoint) if runner["runtime_id"] == "python3" \
+	var resources := IsolatedResource.python_catalog(endpoint, runner["version"] if portable else "") if runner["runtime_id"] == "python3" \
 		else IsolatedJob.checked_resources(_isolated_resource_catalog(), endpoint)
 	return {"project": ProjectSettings.globalize_path("res://"), "profile": profile_key,
+		"portable": portable,
 		"runner": runner, "model": profile["model"], "endpoint": endpoint, "limits": IsolatedJob.limits_for(runner["runtime_id"]),
 		"tools": tools, "versions": versions, "alternatives": alternatives,
 		"previews": not tools.is_empty() and _isolated_job_preview_supported(), "resources": resources}
@@ -1587,7 +1597,8 @@ func _job_input_ready(input: Dictionary) -> bool:
 func _isolated_job_scope_active(turn_id: int, allow_finalization: bool = false) -> bool:
 	if _mode != AgentMode.BUILD or _turn_job_scope.is_empty() or not _owns_turn(turn_id) \
 			or not is_same(_turn_job_scope, _isolated_job_opt_in) or _cancel_requested \
-			or (not allow_finalization and _loop_final_request) or not _turn_allows_tools():
+			or (not allow_finalization and _loop_final_request) or not _turn_allows_tools() \
+			or not _profile_allows_analysis(_turn_provider_config):
 		return false
 	if _turn_job_scope != _isolated_job_scope(_capture_provider_config()):
 		set_isolated_job_review_enabled(false)
@@ -1692,6 +1703,7 @@ func _review_isolated_job(arguments: Dictionary, activity_id: String, turn_id: i
 	var python_job: bool = job["runtime_id"] == IsolatedJob.Preview.PYTHON_RUNTIME_ID
 	var review := {
 		"activity_id": activity_id, "job": job, "runner": scope["runner"],
+		"portable": scope["portable"],
 		"model": scope["model"], "endpoint": scope["endpoint"], "temporary_program": not scope["tools"].is_empty(),
 		"input_path": input["local_path"], "input_revision": input["revision"], "input_bytes": input["bytes"],
 		"dependency": dependency.get("record", {}),
@@ -1856,6 +1868,9 @@ func _prepare_isolated_artifact_import(arguments: Dictionary, change_id: String,
 
 
 func _approved_isolated_evidence_current(turn_id: int) -> bool:
+	if _turn_provider_config.get("provider") == "orca_cloud" and not _turn_file_inventory.is_empty() \
+			and not _file_inventory_allowed(turn_id, true):
+		return false
 	if _turn_document_shared and not _isolated_documentation_allowed(turn_id, true):
 		return false
 	for id in _turn_job_shares:
@@ -4419,7 +4434,8 @@ func _dispatch_prepared_request(request_id: int, definitions: Array, config: Dic
 		"_orca_file_reference_request": not _turn_file_inventory.is_empty() or _turn_document_shared,
 		"_orca_serial_tool_calls": _tool_batch_regeneration_attempts > 0
 	}
-	if _turn_document_shared or not _turn_job_shares.is_empty():
+	var managed_inventory: bool = config.get("provider") == "orca_cloud" and not _turn_file_inventory.is_empty()
+	if managed_inventory or _turn_document_shared or not _turn_job_shares.is_empty():
 		var guard := _approved_isolated_evidence_current.bind(_active_turn_id)
 		if not guard.call():
 			_finish_request_error(IsolatedJob.MESSAGES["share_stale"])
@@ -4559,7 +4575,7 @@ func _get_tool_definitions() -> Array:
 		var current_jobs := _turn_job_results.values().filter(func(job): return _isolated_job_inputs_current(job["inputs"]))
 		if not current_jobs.is_empty():
 			definitions.append(IsolatedJob.inspect_definition(_turn_job_scope["previews"]))
-			if current_jobs.any(func(job): return job["report"].has("preview") \
+			if _turn_allows_project_files() and current_jobs.any(func(job): return job["report"].has("preview") \
 					and not job.get("import_offered", false)) and not _asset_helper_executable().is_empty():
 				definitions.append(IsolatedJob.import_definition())
 	if _isolated_documentation_allowed(_active_turn_id) and not _turn_resource_status.has(IsolatedResource.DOCUMENTATION):
@@ -4697,6 +4713,15 @@ func file_reference_profile_key() -> String:
 	return _file_reference_profile_key(_capture_provider_config())
 
 
+func can_freeze_file_references() -> bool:
+	var profile := _capture_provider_config()
+	return _mode == AgentMode.BUILD and not _file_reference_profile_key(profile).is_empty() and _profile_allows_analysis(profile)
+
+
+func _profile_allows_analysis(profile: Dictionary) -> bool:
+	return profile.get("provider") != "orca_cloud" or CloudProvider.supports_isolated_analysis(profile)
+
+
 func file_reference_snapshots_lost(index: int = -1) -> void:
 	# Keep the admitted metadata and paging order; retire only snapshot authority.
 	if index == -1:
@@ -4721,10 +4746,18 @@ func revoke_changed_file_reference_profile() -> void:
 
 func _file_reference_profile_key(profile: Dictionary) -> String:
 	var provider := str(profile.get("provider", ""))
-	if not _session_allows_auto_apply or provider in ["", "orca_cloud"] or not _profile_allows_tools(profile) \
+	if not _session_allows_auto_apply or provider.is_empty() or not _profile_allows_tools(profile) \
 			or _connection_setup_for_profile(profile).get("status") != "ready" \
 			or not EndpointPolicy.authorize_profile(provider, profile).get("success", false):
 		return ""
+	if provider == "orca_cloud":
+		if not CloudProvider.supports_file_references(profile):
+			return ""
+		# Bind managed grants to the verified account and catalog revision.
+		# A refresh token is neither stable identity nor execution permission.
+		return JSON.stringify([provider, profile["model"], profile["hosted_identity"], profile["capability_version"],
+			profile.get("continuation_style"), _profile_allows_analysis(profile), profile.get("hosted_project_files"),
+			profile.get("hosted_image_input")]).sha256_text()
 	return JSON.stringify([provider, profile.get("model"), profile.get("base_url"), profile.get("api_mode"),
 		profile.get("continuation_style"), profile.get("reasoning_effort"), profile.get("api_key")]).sha256_text()
 
@@ -4734,7 +4767,7 @@ func _file_inventory_allowed(turn_id: int, allow_finalization: bool = false) -> 
 		revoke_changed_file_reference_profile()
 	return _owns_turn(turn_id) and not _cancel_requested and (allow_finalization or not _loop_final_request) and _turn_allows_tools() \
 		and not _turn_file_inventory.is_empty() and _turn_file_project == ProjectSettings.globalize_path("res://") \
-		and not _turn_file_profile.is_empty()
+		and not _turn_file_profile.is_empty() and _turn_file_profile == _file_reference_profile_key(_turn_provider_config)
 
 
 func _listed_file_references(turn_id: int) -> Array:

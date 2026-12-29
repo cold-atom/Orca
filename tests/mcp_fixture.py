@@ -1,14 +1,20 @@
 """Project-free stdio MCP peer for deterministic transport/permission tests."""
 
+import configparser
 import json
 import sys
 import time
+from pathlib import Path
 
 
 MODE = sys.argv[1] if len(sys.argv) > 1 else "normal"
 LAB = MODE == "lab" or MODE.startswith("lab_")
 if LAB:
     MODE = MODE[4:] if MODE.startswith("lab_") else "normal"
+PLUGIN_CONFIG = Path(__file__).resolve().parents[1] / "addons/orca/plugin.cfg"
+plugin = configparser.ConfigParser(interpolation=None)
+plugin.read(PLUGIN_CONFIG, encoding="utf-8")
+CLIENT_INFO = {"name": "Orca", "version": plugin["plugin"]["version"].strip('"')}
 initialized = False
 
 
@@ -34,6 +40,7 @@ for line in sys.stdin:
     if method == "initialize":
         assert params["capabilities"] == {}
         assert set(params) == {"protocolVersion", "capabilities", "clientInfo"}
+        assert params["clientInfo"] == CLIENT_INFO
         if MODE == "malformed":
             sys.stdout.write("not json\n")
             sys.stdout.flush()
