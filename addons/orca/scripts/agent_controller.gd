@@ -1726,7 +1726,7 @@ func _review_isolated_job(arguments: Dictionary, activity_id: String, turn_id: i
 	var launch := {
 		"job": job, "runner": scope["runner"], "turn_id": turn_id,
 		"input_broker": input["broker"], "input_revision": input["revision"],
-		"input_path": IsolatedJob.INPUT_PATH, "working_directory": IsolatedJob.WORK_DIRECTORY,
+		"input_path": IsolatedJob.INPUT_PATH, "working_directory": "/" if scope["portable"] else IsolatedJob.WORK_DIRECTORY,
 		"output_path": IsolatedJob.OUTPUT_PATH, "limits": scope["limits"],
 	}
 	if revisions.size() > 1:
@@ -4350,9 +4350,9 @@ func _send_current_request(user_message: Dictionary = {}) -> bool:
 		message_history[_context_message_index]["content"] = _turn_context_without_optional
 		_turn_context_without_optional = ""
 		prepared = ContextBudget.prepare(history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
-	# Local mixed-file turns can exhaust 32K listing the inputs. Before
+	# Mixed-file turns can exhaust 32K listing the inputs. Before
 	# finalizing, try one smaller tool set without dropping any evidence,
-	# conversation boundaries or output reserves. Never change Cloud vocabulary.
+	# conversation boundaries or output reserves. Subset the already authorized schemas.
 	if not prepared.get("success", false) and not _evidence_only and not _turn_file_inventory.is_empty() \
 			and (attachments.available(_active_turn_id) or not _turn_job_inputs.is_empty()) \
 			and _context_message_index >= 0 and _context_message_index < message_history.size() \

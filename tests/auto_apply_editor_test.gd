@@ -323,7 +323,10 @@ func _layout() -> void:
 	var action_fonts := []
 	for action in dialog_buttons: action_fonts.append(action.get_theme_font_size("font_size"))
 	check(view.header.get_child_count() == 2, "edit permission does not reserve a third header row")
-	check(view.composer_content.get_child_count() == 2 and not view.composer_content.has_node("EditPermissionRow"), "composer contains only prompt and its original actions")
+	var freeze_multiple: Button = view._reference_freeze_multiple_button
+	check(view.composer_content.get_children() == [freeze_multiple, view.prompt_input, view.composer_actions]
+		and not view.composer_content.has_node("EditPermissionRow"), "composer keeps batch Freeze, the prompt, and the original actions without an edit-permission row")
+	check(is_instance_valid(freeze_multiple) and not freeze_multiple.visible, "batch Freeze stays hidden without eligible file references")
 	check(overlay.mouse_filter == Control.MOUSE_FILTER_IGNORE and overlay.get_combined_minimum_size() == Vector2.ZERO, "transparent overlay passes input through and contributes no layout minimum")
 	check(button.icon != null and button.accessibility_name.contains("Project edit permission"), "floating chip has an edit icon and accessible project state")
 	var original_layout := _chat_layout_snapshot()

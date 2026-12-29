@@ -39,6 +39,11 @@ closed levels receive text-preserving insertion. Position is included in the rev
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 
+**1.14.0 — Agent File Analysis** (candidate) targets Godot 4.7.2 and 4.8.
+An optional local companion lets the Agent write and refine short Python
+programs against selected files and combine reviewed evidence with existing
+Godot tools. See the [candidate changelog](CHANGELOG.md#1140).
+
 **1.13.0 — Asset Workflows & Reviewed Saves** targets Godot 4.7.2 and 4.8.
 It adds reviewed asset imports, open-scene Sprite2D texture assignment, external
 text saves, project file operations and configured development commands. See the
@@ -192,8 +197,8 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
 8. **File attachments** ([user guide](addons/orca/README.md#file-attachments))
     - Use the paperclip or drag project files from Godot's FileSystem to attach UTF-8 files or PDFs in Plan and Work. Files share four slots with project scripts. Text up to 64 KiB is inline and previewable in History. Compatible Agent models can inspect larger text snapshots up to 1 MiB each using one-turn search and paging. BYOK/local Agents can retrieve PDF page counts, metadata and selected text, or render selected pages with confirmed vision. There is no local OCR. Reattach large text and PDFs to inspect again.
     - Attach up to four bounded PNG/JPEG/WebP still images with floating previews, removal, and larger preview actions. Vision capability is model/endpoint-specific and independent of Agent-tool support.
-     - Select unfamiliar file formats as references. Compatible local and bring-your-own-key Agents can list names, sizes and readiness for one turn. Plan is metadata-only. Work can explicitly freeze a private temporary copy on supported Linux systems. Freeze alone grants no inspection.
-     - In a [verified Linux x86-64 environment](addons/orca/README.md#isolated-file-analysis-experimental), opt into experimental Python analysis for one Work session. Review the exact program and up to four frozen inputs before each run. The runtime includes read-only standalone SQLite and XML tools. Sharing bounded evidence, preparing an optional library, looking up reference material and copying a validated PNG into the project each have separate decisions.
+      - Select unfamiliar file formats as references. Compatible Agents can list names, sizes and readiness for one turn. Plan is metadata-only. Work can explicitly freeze a private temporary copy on a supported local filesystem. Freeze alone grants no inspection.
+      - Opt into [experimental Python analysis](addons/orca/README.md#isolated-file-analysis-experimental) for one Work session. Companion targets: Linux/Windows x86-64 and macOS Intel/Apple Silicon. Review the exact program and up to four frozen inputs before each run. The runtime includes standalone SQLite and XML tools. Sharing bounded evidence, preparing an optional library, looking up reference material and copying a validated PNG into the project each have separate decisions. Cloud requires the corresponding [authenticated capabilities](docs/CLOUD_PARITY.md#reviewed-file-analysis).
      - Unreleased local media inspection uses a separately provisioned experimental Linux worker for selected frames and measured audio levels. Direct input is a separate, explicitly confirmed PCM WAV route on `gpt-audio-1.5`. GLB/glTF, fonts and ZIPs offer bounded structural inspection without resource loading or extraction.
      - Generated execution, Share, artifact import, dependency preparation and documentation lookup are developer fixtures. The ordinary addon has no such routes.
     - Paste screenshot pixels into the prompt or use the paperclip for external files. Godot imports desktop files dropped onto the editor, including the Orca dock.

@@ -176,6 +176,50 @@ with open('/work/summary.json', 'w') as out:
         self.process.stdin.close()
         self.assertEqual(self.process.wait(timeout=3), 0)
 
+    def test_large_input_and_frame(self):
+        source = self.root / "run.recording"
+        size = 100 << 20
+        with source.open("wb") as stream:
+            stream.seek(size - 4)
+            stream.write(b"LAST")
+        self.probe()
+        inputs = self.freeze(source)
+        source.unlink()
+        program = """import json, struct, zlib
+def chunk(tag, data):
+    return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data))
+with open('/inputs/0', 'rb') as src:
+    src.seek(-4, 2)
+    label = src.read(4).decode('ascii')
+with open('/work/summary.json', 'w') as dest:
+    json.dump({'coverage':'partial', 'data':label}, dest)
+with open('/work/preview.png', 'wb') as dest:
+    dest.write(b'\\x89PNG\\r\\n\\x1a\\n')
+    dest.write(chunk(b'IHDR', struct.pack('>IIBBBBB', 180, 180, 8, 2, 0, 0, 0)))
+    dest.write(chunk(b'IDAT', zlib.compress((b'\\0' + b'\\x00\\x7f\\xff' * 180) * 180, 0)))
+    dest.write(chunk(b'IEND', b''))
+"""
+        result = self.run_job(program, inputs, output_kind="png")
+        self.assertEqual(result["status"], "completed", base64.b64decode(result.get("log_tail", "")))
+        self.assertEqual(result["summary"], {"coverage": "partial", "data": "LAST"})
+        png = base64.b64decode(result["preview_png"], validate=True)
+        self.assertGreater(len(png), 95 << 10)
+        self.assertEqual(result["preview_sha256"], hashlib.sha256(png).hexdigest())
+
+    def test_paths_quota_and_no_runtime_residue(self):
+        candidate = self.root / "stable.data"
+        candidate.write_bytes(b"ready")
+        token = "a" * 32
+        entry = {"token": token, "path": candidate.as_posix(), "project": False, "bytes": 5}
+        self.assertEqual(self.request("select", entries=[entry | {"bytes": (128 << 20) + 1}])["status"], "quota")
+        self.assertEqual(self.request("select", entries=[entry | {"project": True}])["status"], "file")
+        self.assertEqual(self.request("select", entries=[entry])["status"], "ok")
+        replacement = self.root / "replacement.data"
+        replacement.write_bytes(b"other")
+        replacement.replace(candidate)
+        self.assertEqual(self.request("freeze", token=token)["status"], "changed")
+        self.assertEqual({path.name for path in self.root.iterdir()}, {"stable.data", "game"})
+
     def test_notices(self):
         reply = subprocess.run([WORKER, "--licenses"], timeout=5, capture_output=True, check=True)
         self.assertEqual(reply.stderr, b"")

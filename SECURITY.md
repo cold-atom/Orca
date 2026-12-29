@@ -149,12 +149,13 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
 - Model-switch adaptation preserves original history and projects earlier images into fixed text placeholders for non-vision requests. Prior text/descriptions are still sent, but attachment pixels are omitted. Canonical records are validated before projection; current/new images remain capability-gated, and turn-bound image policy is private request metadata rather than provider payload or durable session state.
 - Image intake is explicit (picker, Paste, or drop), checks format/dimension/count/size limits, and prepares normalized PNG data. Vision support is checked separately from Agent-tool compatibility; an explicit unknown-profile setting is a user assertion, not a vision-quality probe. Godot decodes clipboard pixels before Orca can check the returned dimensions.
 - The paperclip accepts text files in Plan and Work, including with text-only models. Text snapshots (up to 64 KiB each; four shared slots with project scripts) contain normalized UTF-8 content plus the project path or external basename. Review the preview for sensitive content. On Send these are shared with the selected provider as untrusted user context and saved in plaintext session history, including for later turns that may use another provider. Attachments grant no tool, import or edit permissions. File contents, including SVG, scripts and Godot scene text, are never executed or loaded as resources for preview.
-- An unfamiliar format selected through the current paperclip or an internal project drop can be a reference. Plan reads metadata only. An eligible local/BYOK Agent can list the selected sanitized basenames, byte counts and readiness for one turn; it receives fresh opaque IDs and no source bytes, digests, paths or file access. Cloud and Chat-only cannot list references. History retains non-actionable names/sizes and activity outcomes, without paging results, readiness or IDs. An ordinary reply can still quote the details the model saw. Existing inspection and direct-input routes have their own disclosures.
-- **Freeze** requires explicit Work confirmation of a selection made in Work on a supported Linux system. The fixed SHA-256-verified broker uses the existing OS interpreter, link-free directory-relative opens, regular single-link files, inode/size/change checks, change watches and read leases. No source payload is read before confirmation. File data is copied privately in the background, capped at 128 MiB/file and 160 MiB/draft (320 MiB across an active submission and next draft); it never becomes a named file. The broker holds a read-only anonymous descriptor outside the project after successful verification. Removal, expiry, Stop, turn settlement, profile revocation, unload or process loss release the applicable descriptors. Snapshots cannot be restored or used in another turn. Freeze grants no model inspection, upload, import or execution. On systems without the verified local file and storage primitives the inventory remains metadata-only.
-  The caps count logical source bytes; allow filesystem allocation overhead. The privacy boundary is the OS account and process permissions. Orca does not encrypt or securely erase the copy.
+- An unfamiliar format selected through the current paperclip or an internal project drop can be a reference. Plan reads metadata only. An eligible Agent can list the selected sanitized basenames, byte counts and readiness for one turn; it receives fresh opaque IDs and no source bytes, digests, paths or file access. Chat-only cannot list references. Managed models require the authenticated turn-bound `file_references` capability. History retains non-actionable names/sizes and activity outcomes, without paging results, readiness or IDs. An ordinary reply can still quote the details the model saw. Existing inspection and direct-input routes have their own disclosures.
+- **Freeze** requires explicit Work confirmation of a selection made in Work. The verified worker opens each component without following links or reparse points, accepts only regular single-link files on supported local volumes and compares the entire directory chain and file identity before and after copying. No source payload is read before confirmation. Linux uses inotify and a read lease; Windows uses NTFS file IDs and excludes writers during the copy. Apple platforms use APFS identity, vnode change notifications, an advisory read lock and a second byte comparison. These checks detect observed changes; macOS cannot guarantee exclusion of hostile writable mappings.
+  Copies are private worker memory (anonymous disk files for the legacy Linux broker), up to 128 MiB/file and 160 MiB/draft (320 MiB across an active submission and next draft). Removal, expiry, Stop, turn settlement, profile revocation, unload or process loss retire the applicable copies. Snapshots cannot be restored or used in another turn. Freeze grants no upload, import or execution. Unsupported filesystems remain metadata-only. The privacy boundary is the OS account and process permissions. Orca does not encrypt or securely erase the copy.
 - **Isolated Python analysis** is experimental and off by default. Only a
-  supported local/BYOK Agent in a resumable Work session can opt in. The
-  [Linux preflight](addons/orca/native/README.md#isolated-python-analysis)
+  supported Agent in a resumable Work session can opt in. Cloud additionally
+  requires `isolated_analysis` and, for preview publication, `project_files`.
+  The [local preflight](addons/orca/native/README.md#isolated-python-analysis)
   uses synthetic data and returns only a local, coarse failure class. Each
   **Run once** decision covers the displayed program, arguments, ordered
   frozen revisions (up to four, 128 MiB combined), exact runtime and bounded
@@ -163,22 +164,29 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
   Expiry or retirement of any input invalidates the job's evidence. A missing
   preflight result after possible dispatch pauses analysis for that dock.
   Copies expire separately at turn end or 15 minutes after selection.
-  Plan, view-only sessions, Auto apply, Cloud and Chat-only cannot grant
+  Plan, view-only sessions, Auto apply, capability flags and Chat-only cannot grant
   permission. Stop, profile changes, Plan, reload and session changes
   remove the grant.
-- A verified read-only Python runtime, private namespaces, syscall filter,
-  scratch limits and dedicated cgroup apply to the guest. It receives the
-  selected read-only inputs, reviewed program and any reviewed module without
-  networking, host working tree or editor descriptors. The system kernel,
-  installed addon and supervisor are trusted. This isolation does not apply
+- The portable analysis worker is a separate optional download. Its version,
+  size, platform header and SHA-256 must match the installed addon catalog.
+  Each job runs the embedded CPython module with new WebAssembly memory and a
+  virtual filesystem. The guest has a 256 MiB linear-memory limit, 32 MiB of
+  private scratch, one thread, a 10 s deadline and a 1 MiB combined log cap.
+  These are guest limits, not a cap on total host memory. Only selected bytes,
+  the reviewed program, the standard library and an optional reviewed module
+  are mapped. No guest network, host mounts, host environment, subprocesses or
+  editor descriptors are provided. The older Linux-only source configuration
+  uses namespaces, seccomp and a dedicated cgroup. An invalid or unavailable
+  catalogued worker never authorizes host execution. The system kernel,
+  installed addon, companion and WASM engine are trusted. This isolation does not apply
   to the editor, other helpers or user-configured commands. The standalone
   BusyBox and loopback tests use a different test-only runtime.
 - **Prepare once** fetches the reviewed commit-pinned module from
   `raw.githubusercontent.com`. Verify its size and hash, keep it only in
   memory for this turn and show the module again at Run review. Optional
   **Look up once** requires a separate opt-in and sends one of six reviewed
-  topic requests to `docs.python.org`. The resource subprocess receives a
-  fixed resource ID only, no selection or provider credentials, and uses
+  topic requests to `docs.python.org`. The worker's retrieval routine receives
+  only a catalog selection, never file content or provider credentials, and uses
   direct HTTPS without a proxy or redirects. The source body is capped at
   64 KiB; documentation returns up to 1 KiB of untrusted text to the selected
   model. A sent GET cannot be recalled. Neither download authorizes execution.

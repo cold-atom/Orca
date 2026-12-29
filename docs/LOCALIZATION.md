@@ -114,9 +114,9 @@ English tool receipts, Japanese/Korean tool continuations and cancellation.
 Linux/X11/OpenGL acceptance and synthetic Chinese/Spanish/Japanese/Korean Settings
 renders are verified. Translations have not had independent native-speaker review. Other
 platforms, themes and real-model response-language adherence remain manual.
-Unreleased isolated analysis settings and review cards use the same bundled
+Isolated analysis settings and review cards use the same bundled
 catalogs. Code, literal arguments, filenames, hashes, URLs and evidence keep
-their original identity. The Linux runtime check governs availability.
+their original identity. Companion availability and local preflight govern setup.
 Unknown messages fall back to English; raw engine/provider/process diagnostics,
 external browser pages and platform-native dialogs retain their original language.
 No translation downloads, screenshot intake or automatic transcript translation

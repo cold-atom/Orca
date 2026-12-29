@@ -35,9 +35,9 @@ Orca is an MIT-licensed AI agent built directly into the Godot editor. It combin
 
 Connect an **Orca Cloud account**, bring your own provider API key, or use a local model through **Ollama**, **LM Studio**, or another OpenAI-compatible server. Orca keeps the workflow visible: it shows what it is inspecting, validates supported edits, and applies changes under your chosen edit permissions.
 
-**1.13.0 — Asset Workflows & Reviewed Saves** adds reviewed asset imports,
-Sprite2D texture assignment in open scenes, external text saves, and reviewed
-file operations and development commands. See the [1.13.0 changelog](CHANGELOG.md#1130)
+**1.14.0 candidate — Agent File Analysis** lets an Agent combine Godot inspection
+with short Python programs for unfamiliar files. Review the program, run it
+locally and choose which results to share. See the [candidate changelog](CHANGELOG.md#1140)
 or [download the latest published release](https://github.com/cold-atom/Orca/releases/latest).
 
 > Orca is not a general chatbot placed beside Godot. It is a Godot development tool designed around scenes, scripts, resources, project settings, editor state, and safe project changes.
@@ -62,7 +62,7 @@ Connect Orca Cloud, a hosted provider, or a compatible local model server. See [
 
 ### More Godot workflows
 
-- Attach screenshots and GDScript references. The [unreleased file-attachment guide](addons/orca/README.md#file-attachments) covers text, PDFs, selected media, structured assets and unfamiliar files. On a verified Linux x86-64 setup you can opt into [reviewed Python analysis](addons/orca/README.md#isolated-file-analysis-experimental) for up to four frozen files per run.
+- Attach screenshots, GDScript, text, PDFs, selected media, structured assets and [unfamiliar files](addons/orca/README.md#file-attachments). The optional [Python analysis worker](addons/orca/README.md#isolated-file-analysis-experimental) targets Linux and Windows x86-64 and both Intel and Apple Silicon Macs. It can inspect up to four frozen files per run without a system Python installation.
 - Inspect scene structure, animation data, APIs, project settings, and resource dependencies.
 - Create and review Blender assets through the optional [Blender Asset Studio](docs/BLENDER.md).
 - Browse prior project conversations and maintain a checklist for multi-step work.
@@ -135,7 +135,7 @@ the selected provider. Project History stores submitted images, inline text
 and script references in local plaintext JSON. On-demand inspection keeps
 original file bytes in memory and sends file details and selected evidence.
 Unfamiliar references disclose file details by default. **Freeze** holds a
-private temporary disk copy on supported Linux systems. Experimental analysis
+private temporary copy in the local worker. Experimental analysis
 requires separate approval to run each program and to share its result. Replies
 can quote previously sent material. BYOK keys are saved in Godot Editor
 Settings; Orca Cloud refresh credentials use the OS vault and access tokens

@@ -2,10 +2,9 @@
 
 Orca is a safety-first AI development assistant integrated into the Godot editor.
 
-This addon targets **Godot 4.7.2 and 4.8**. Orca **1.13.0 — Asset Workflows & Reviewed Saves**
-adds reviewed asset imports, open-scene Sprite2D texture assignment with Godot
-Undo, text saves outside the project, project file operations and configured
-development commands. See the [1.13.0 changelog](https://github.com/cold-atom/Orca/blob/v1.13.0/CHANGELOG.md#1130).
+This addon targets **Godot 4.7.2 and 4.8**. The **1.14.0 — Agent File Analysis**
+candidate adds [file attachments](#file-attachments) and opt-in, local
+analysis of unfamiliar files. See the [changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md).
 Disk edits, asset imports, external text saves and configured commands need the
 matching verified native helper, including with BYOK and local providers.
 
@@ -253,7 +252,7 @@ or the beginning of a large file. Use × to remove an item. If any selected file
 whole selection is rejected and the existing draft stays intact.
 
 - Choose up to **four non-image files and project scripts combined** per message. Text files must be nonempty UTF-8. Project `.gd` scripts use the separate [script snapshot rules](#script-references).
-- **Unfamiliar formats:** Choose **All Files** or drag individual project files from the **FileSystem** dock. A compatible local or bring-your-own-key (BYOK) Agent in Plan or Work can list the selected names, sizes and readiness for one turn. Cloud and Chat-only profiles cannot list references. A recognized file that fails validation will be rejected.
+- **Unfamiliar formats:** Choose **All Files** or drag individual project files from the **FileSystem** dock. A compatible Agent in Plan or Work can list the selected names, sizes and readiness for one turn. Cloud needs a matching catalog. Chat-only profiles cannot list references. A recognized file that fails validation will be rejected.
 - **Up to 64 KiB:** Orca sends the complete text, even in Chat-only mode. You can preview the submitted copy in History.
 - **Over 64 KiB, up to 1 MiB:** use an Agent model with attachment tools. Vision is optional. The model gets file details and can search for literal text and read numbered excerpts during that turn. Try attaching a log and asking “Find `E347`, read the surrounding lines and tell me where it first appears.” A search may cover only part of the file. Limits: 2 MiB of text per message, 131,072 lines per large file, 16,384 characters per line. If the model lacks these tools, Send keeps the draft so you can change models or remove the file. Orca Cloud needs an updated service catalog.
 - Supported text includes TXT, Markdown, logs, CSV, TSV, JSON, JSONL, XML, YAML, TOML, INI, CFG, GDScript, shaders, text scenes/resources, `project.godot`, C#, Python, JavaScript, TypeScript, HTML, CSS, SVG source, C/C++, Lua, Rust, Java and SQL. Save pending changes to project files before attaching them, except for supported active GDScript buffers.
@@ -263,14 +262,15 @@ whole selection is rejected and the existing draft stays intact.
 
 ### File references and Freeze (unreleased)
 
-In Work on supported Linux systems, select the file in Work, click its chip and
-confirm **Freeze** to keep a private temporary disk copy of that revision.
+In Work, set up the [analysis companion](#isolated-file-analysis-experimental),
+select the file, click its chip and confirm **Freeze** to keep a private
+temporary copy of that revision in the worker's memory.
 When two or more drafts are eligible, **Freeze multiple files…** lets you
 choose and review two to four exact paths together. Copies finish in order;
 cancelling or failing partway keeps the completed copies.
-Orca uses the existing `/usr/bin/python3` (3.9+) and a compatible local
-filesystem. Other platforms, Plan and systems without those prerequisites use
-metadata only. To Freeze a Plan selection, remove the chip and reselect in Work.
+The selected file must be on a compatible local filesystem. Plan and systems
+without the required companion or filesystem support use metadata only.
+For a selection made in Plan or before setup, remove the chip and reselect in Work.
 The lock icon means the copy is held locally. It remains **uninspected**.
 By default the Agent can only list file details. Freeze does not enable
 analysis or upload the file.
@@ -278,7 +278,7 @@ analysis or upload the file.
 There are **24 separate reference slots**, with ceilings of **128 MiB per
 file** and **160 MiB per draft**. One confirmed copy runs at a time, for up to
 30 seconds. A sending turn and a separate next draft can hold nearly **320 MiB
-of snapshot data** together, plus filesystem overhead. Each copy expires
+of snapshot data** together, in addition to runtime memory. Each copy expires
 15 minutes after selection or when its turn ends, whichever comes first.
 An expired in-turn row still shows file details. Remove a draft chip to
 release its copy early. Reattach to use one again. History can show
@@ -302,14 +302,14 @@ For example, attach a custom binary telemetry file and a text note explaining
 its record layout. Ask: “Which checkpoint took longest? Show the timestamps
 you used and say whether the recording was complete.”
 
-1. Choose **Work** with a compatible local or bring-your-own-key Agent.
-   Under **Settings → System → Isolated file analysis**, choose **Check and
-   enable for this session**. This runs a local self-test using synthetic data.
-   The first supported configuration requires specific verified Ubuntu 24.04
-   x86-64 Python 3.12.3, bubblewrap and library builds, user namespaces, seccomp
-   and delegated cgroup limits. See [runtime requirements](native/README.md#isolated-python-analysis).
-   A different package build can leave analysis unavailable. Orca does not
-   install a runtime or run the program on the host instead.
+1. Choose **Work** with a compatible Agent. Open **Settings → System →
+   Isolated file analysis**. On first use, choose **Download and enable for
+   this session** to obtain the verified companion for this Orca release.
+   With the companion cached, choose **Check and enable for this session**.
+   The check runs offline using sample data. The portable worker contains its
+   own Python interpreter and targets Linux and Windows x86-64, and macOS 13+
+   on Intel and Apple Silicon. See [runtime requirements](native/README.md#isolated-python-analysis)
+   for source builds and [offline setup](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#optional-analysis-worker).
 2. Use the paperclip to select the unfamiliar files. Confirm **Freeze** and
    send your question. The Agent can list the verified Python modules and
    propose a short program. Check the frozen files, their order, the code and
@@ -345,7 +345,9 @@ checks; an oversized MP4 cannot be processed as an unfamiliar reference.
 
 Choose **Disable isolated analysis** to turn it off. Stop, a new or restored
 session, switching to Plan, or changing the profile also clears permission.
-This feature is unavailable to Chat-only profiles and Orca Cloud.
+Chat-only profiles cannot enable analysis. Orca Cloud needs an updated service
+and a refreshed model catalog supporting file references and isolated analysis.
+The program still runs locally when using Cloud.
 
 ### PDF documents (unreleased)
 

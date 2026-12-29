@@ -365,11 +365,18 @@ func _write_pending(pipe: FileAccess) -> bool:
 	# Preserve framing: send complete earlier commands (including drops)
 	# before a commit. Keep each write small for nonblocking editor pipes.
 	if not _out.is_empty():
-		var size := mini(1024, _out.size())
-		if pipe.store_buffer(_out.slice(0, size)):
-			_out = _out.slice(size)
+		var written := 0
+		for chunk in 8:
+			var end := mini(written + 1024, _out.size())
+			if not pipe.store_buffer(_out.slice(written, end)):
+				break
+			written = end
+			if written == _out.size():
+				break
+		if written > 0:
+			_out = _out.slice(written)
 			if _operation == "probe" and _probe_bytes_pending > 0:
-				_probe_bytes_pending = maxi(0, _probe_bytes_pending - size)
+				_probe_bytes_pending = maxi(0, _probe_bytes_pending - written)
 		return true
 	if reviewing and _pending_gate != 0 and Time.get_ticks_msec() < _deadline:
 		# Keep the commit out of the byte queue. Retry a full pipe only after

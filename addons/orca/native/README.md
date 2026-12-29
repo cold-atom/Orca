@@ -153,7 +153,53 @@ decoder binary and does not download one.
 
 ## Isolated Python analysis
 
-This experimental Work capability uses existing Linux x86-64 system packages.
+The portable companion targets Linux and Windows x86-64 and macOS 13+ on
+Apple Silicon and Intel. It includes a pinned CPython 3.12.16 WebAssembly
+interpreter, SQLite 3.55.0, zlib 1.4, Expat and a subset of the standard
+library. The build replaces the CPython CLI entry point with isolated startup
+and a fixed import path. It needs no installed Python, bubblewrap or cgroup
+configuration on the user's computer.
+
+Build the guest once on Linux x86-64 with CPython 3.12, GNU make and the
+normal CPython build prerequisites. The build downloads and checks the
+exact source archives, WASI SDK 21 and notices in `scripts/build_analysis_guest.py`.
+`--downloads DIR` reads the same pinned inputs from a local directory.
+
+```sh
+python3 scripts/build_analysis_guest.py --output .ci/analysis-guest
+```
+
+Transfer those three outputs together, retaining their digests. With the
+same Go toolchain as the PDF worker, build the corresponding native target:
+
+```sh
+python3 scripts/build_analysis_worker.py --guest-dir .ci/analysis-guest
+python3 tests/analysis_worker_test.py --worker .ci/analysis-worker/analysis_worker_linux.x86_64
+```
+
+Use `analysis_worker_windows.x86_64.exe`, `analysis_worker_macos.arm64` or
+`analysis_worker_macos.x86_64` on the corresponding host. Keep
+`ANALYSIS-WORKER-NOTICES.txt` with all distributed workers. `--licenses` prints
+the embedded copy. The notices cover [CPython](https://www.python.org/),
+[SQLite](https://sqlite.org/), [zlib](https://zlib.net/), WASI SDK runtime
+components, Go and the pinned modules, including Apache-2.0
+[wazero](https://github.com/tetratelabs/wazero). Neither attachment payloads
+nor downloaded reader code are compiled into the worker.
+
+The verified companion handles metadata selection, explicit Freeze, private
+memory snapshots, approval handshakes and result validation. It supports
+eligible local Linux ext4/XFS/Btrfs/tmpfs mounts, Windows NTFS fixed drives
+and macOS APFS. See [snapshot qualifications](../../../SECURITY.md) for the
+platform-specific checks. Each job has a fresh WASI instance. Only virtual
+files exist in the guest. Its single mutable directory `/work` is private
+memory, not a host directory. The release catalog pins the entire executable
+including the embedded guest. A failed check never switches implementations.
+Installation instructions are in [Updates](../../../docs/UPDATES.md#optional-analysis-worker).
+
+### Legacy Linux system runtime
+
+Source installations without an analysis catalog entry can use the older
+experimental Work capability with existing Linux x86-64 system packages.
 It is opt-in and has a narrower support matrix than metadata listing or Freeze.
 The tested manifest in `isolated_runtime.py` pins the actual binaries, loader,
 shared libraries and standard-library files, including Ubuntu 24.04 Python
@@ -182,7 +228,7 @@ requiring a new Orca parser or an installation script. It is not bundled or
 installed globally. The separate Python documentation action requests a
 reviewed Python 3.12 standard-library reference page as text.
 
-### Verified platform matrix
+### Legacy platform qualification (before the portable worker)
 
 The 2026-12-29 offline checks used existing tools on Linux Mint 22.3 x86-64 (kernel
 7.0.0-44, ext4), with disposable editor state and no runtime installation.
@@ -210,7 +256,7 @@ Linux with `python3 -B -m unittest discover -s tests -p isolated_platform_test.p
 It needs no pinned runtime packages or cgroup delegation. Credential helpers
 and configured commands have their own platform and lifecycle tests.
 
-### Requirements for another platform
+### Requirements for porting the legacy native execution path
 
 - **Windows:** An AppContainer with no network capabilities and a dedicated
   Job Object are candidates for separate access and lifetime controls.
@@ -244,14 +290,5 @@ publication approvals separate. Test the exact installed package and rollback
 on each native target. See the runtime limits in `DEVELOPMENT.md` and the
 acceptance commands in `tests/README.md`.
 
-The PDF worker is a useful portability precedent: the Go host runs the
-same pinned WASM with a closed set of imports, a memory ceiling and a
-deadline. A small offline Linux check with the same interpreter rejected
-unprovided WASI file and socket imports, denied growth beyond one memory page
-and interrupted a guest loop at its deadline. A future analysis guest could
-use explicit reads and bounded output through a similar host. It would need
-a separately reviewed guest runtime, import interface, aggregate quotas and
-distribution notices. The PDF worker handles fixed PDF requests; the media
-worker uses Linux-specific seccomp and process limits for compressed media.
-Keep isolated Python experimental on the verified Linux profile and retain
-both workers.
+The portable path instead uses a dedicated WASI worker. Keep it separate
+from the fixed PDF parser and the Linux-specific compressed media decoder.

@@ -20,9 +20,33 @@ automatically. For component cases, provision the built helper with
 in the imported disposable copy, with `XDG_DATA_HOME` set to
 `isolated_state/data`. CI does this in its import step.
 
+## Portable analysis worker
+
+Build the guest and native companion as described in the
+[native guide](../addons/orca/native/README.md#isolated-python-analysis).
+The native tests require a temporary directory on a supported local filesystem
+and no provider, installed host Python for the worker, or system package setup.
+
+```bash
+go -C addons/orca/native/analysis test -mod=readonly ./...
+python3 -B tests/analysis_worker_test.py --worker .ci/analysis-worker/analysis_worker_linux.x86_64
+python3 -B tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker .ci/analysis-worker/analysis_worker_linux.x86_64
+python3 -B tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker .ci/analysis-worker/analysis_worker_linux.x86_64 --missing-runtime
+```
+
+Adjust the native test executable name on Windows/macOS. The packaged editor
+case needs the matching credential helper and `ANALYSIS-WORKER-NOTICES.txt`
+beside the worker. The editor runner uses disposable Linux XDG state or
+the Windows/macOS GitHub-hosted CI matrix for this specific case. It verifies
+the actual companion digest, approval/denial paths, pending-Run invalidation,
+multi-input order, previews, import/revert, Stop and managed request projection
+with a synthetic account. `--missing-runtime` omits the cached portable worker
+and checks the suppressed download fails closed. Run both 4.7.2 and 4.8.
+
 ## Installed Python analysis (experimental Linux x86-64)
 
-Use an unprivileged session with the exact [pinned local packages and
+Without `--analysis-worker`, the legacy Linux source case uses an
+unprivileged session with the exact [pinned local packages and
 controls](../addons/orca/native/README.md#isolated-python-analysis).
 These checks do not install system components or enable cgroup controllers.
 Use a fresh, private `TMPDIR` on a compatible filesystem. The runtime must
@@ -79,6 +103,11 @@ an eligible local capture peer or authorized Agent, and synthetic inputs.
 Obtain authorization for direct DNS and HTTPS first. Keep the first-address
 check, certificate verification, fixed URLs, bounds and two broker checks.
 Use a separate decision for each card. Record outcomes and counts only.
+`--live-resources` on the positive portable editor command explicitly
+approves the two catalog requests below using a synthetic provider. The
+**Native credential helpers** manual dispatch has a separate, default-off
+`live_resources` input for this test on both Linux editors. Push and pull
+request checks use the offline fixtures.
 
 1. Enable analysis in Work. Select and Freeze a two-byte `.orcarec` file
    containing hex `47 00`. Ask for `kaitaistruct` 0.11 from the offered
