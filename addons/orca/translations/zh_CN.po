@@ -2055,14 +2055,17 @@ msgstr "%s · 已就绪"
 msgid "%s · Reference"
 msgstr "%s · 引用"
 
-msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
-msgstr "文件引用需要支持代理工具的本地或自带密钥配置。请移除引用或切换模型。"
+msgid "File references require an Agent profile that supports them. Remove them or switch models."
+msgstr "文件引用需要支持此功能的智能体配置。请移除引用或切换模型。"
 
 msgid "Switch to Work and select this file again to enable Freeze."
 msgstr "切换到工作模式并重新选择此文件，即可冻结副本。"
 
 msgid "Remove and select this file again in Work to enable Freeze."
 msgstr "请移除此文件并在工作模式中重新选择，即可冻结副本。"
+
+msgid "Enable file analysis in Settings → System, then remove and select this file again in Work."
+msgstr "请在「设置 → 系统」中启用文件分析，然后在工作模式中移除此文件并重新选择。"
 
 msgid "Local Freeze is unavailable on this system. You can still list file details."
 msgstr "此系统不支持冻结本地副本。仍可列出文件信息。"
@@ -2136,11 +2139,14 @@ msgstr "此文件以 PDF 文件头开头。请使用 .pdf 扩展名添加附件�
 msgid "Isolated file analysis (experimental)"
 msgstr "隔离文件分析（实验性）"
 
-msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
-msgstr "检查本地 Python 沙盒，允许此智能体为工作模式下冻结的文件提出分析程序。每次运行、下载和共享结果都需分别审核。停止请求或更换会话、模式或配置后将关闭此功能。"
+msgid "Let the Agent propose Python programs for files you Freeze in Work. Each Run, dependency download, documentation lookup, and Share requires its own approval. Stop or a session, mode or profile change turns analysis off."
+msgstr "允许智能体为在工作模式中冻结的文件提出 Python 分析程序。每次运行、下载依赖项、查询文档和共享结果都需要单独批准。停止请求或更换会话、模式或配置后，分析功能将关闭。"
 
-msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
-msgstr "需要 Linux x86-64 和内容匹配的软件包文件（已在 Ubuntu 24.04 的 Python 3.12.3 和 bubblewrap 0.9.0 上测试），且需要非特权命名空间、seccomp 和已委派的 cgroup v2 控制。"
+msgid "The portable sandbox runs locally and may be slower than native Python. Jobs on large files may need targeted reads."
+msgstr "可移植沙盒在本地运行，速度可能低于原生 Python。分析大文件时，可能需要只读取相关部分。"
+
+msgid "The bundled Linux fallback requires matching system packages and verified sandbox controls."
+msgstr "随附的 Linux 备用方案需要内容匹配的系统软件包和经过验证的沙盒控制。"
 
 msgid "Offer reviewed Python documentation lookups"
 msgstr "允许经审核的 Python 文档查询"
@@ -2151,6 +2157,15 @@ msgstr "关闭隔离分析"
 msgid "Check and enable for this session"
 msgstr "检查并在本次会话中启用"
 
+msgid "Download and enable for this session"
+msgstr "下载并在本次会话中启用"
+
+msgid "Downloading and verifying the analysis companion, then checking the sandbox…"
+msgstr "正在下载并验证分析组件，随后将检查沙盒…"
+
+msgid "Download required (%s) · Orca downloads the companion from the official release for this version and verifies its SHA-256 hash. The sandbox check uses sample data and does not open your selected files."
+msgstr "需要下载（%s）· Orca 从当前版本的官方发布中下载分析组件，并验证其 SHA-256 哈希值。沙盒检查使用示例数据，不会打开你选择的文件。"
+
 msgid "Checking the local sandbox…"
 msgstr "正在检查本地沙盒…"
 
@@ -2160,14 +2175,29 @@ msgstr "\n\n上下文空间不足，本轮仅可使用证据检查工具。如�
 msgid "Enabled · Python %s\nAvailable: %s"
 msgstr "已启用 · Python %s\n可用：%s"
 
-msgid "Unavailable. Requires a supported Linux x86-64 environment."
-msgstr "不可用。需要受支持的 Linux x86-64 环境。"
+msgid "Unavailable · This Orca release does not include a matching analysis companion for this platform."
+msgstr "不可用 · 此 Orca 版本不包含适用于当前平台的分析组件。"
 
-msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
-msgstr "请在可继续的会话中使用工作模式，并为本地或自带密钥的模型启用智能体工具。"
+msgid "Unavailable · Portable analysis supports Linux and Windows (x86-64) and macOS (Intel and Apple silicon)."
+msgstr "不可用 · 可移植分析支持 Linux 和 Windows（x86-64），以及 macOS（Intel 和 Apple 芯片）。"
+
+msgid "Wait for the current operation to finish before checking isolated analysis."
+msgstr "请等待当前操作完成，再检查隔离分析。"
+
+msgid "Use Work in a resumable session with an Agent profile that supports file analysis."
+msgstr "请在可继续的会话中使用工作模式，并选择支持文件分析的智能体配置。"
 
 msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
 msgstr "已关闭 · 检查使用示例数据离线运行，不会打开所选文件，也不会安装任何组件。"
+
+msgid "Isolated analysis is off."
+msgstr "隔离分析已关闭。"
+
+msgid "Orca could not download the analysis companion. Check your internet connection and try again."
+msgstr "Orca 无法下载分析组件。请检查网络连接后重试。"
+
+msgid "Orca could not verify or start the analysis companion. Isolated analysis remains off."
+msgstr "Orca 无法验证或启动分析组件。隔离分析仍处于关闭状态。"
 
 msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
 msgstr "先前的结果或清理状态无法验证，分析已暂停。请重新打开 Orca 后再检查。"
@@ -2249,6 +2279,9 @@ msgstr "私有工作区：%s · 网络：关闭\n声明的输出：%s（%s，最
 
 msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
 msgstr "实际耗时：%d 秒 · CPU：每 100 ms 可用 %d ms（突发：%d ms） · 内存：%d MiB（交换空间：%d MiB） · 任务数：%d\n"
+
+msgid "WebAssembly · Wall time: %d s · Guest memory: %d MiB · Single thread\n"
+msgstr "WebAssembly · 实际耗时：%d 秒 · 沙盒内存：%d MiB · 单线程\n"
 
 msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
 msgstr "临时空间：%d MiB / %d 个 inode · 合并日志：总计 %d KiB，保留 %d KiB · 清理目标：%d 秒\n"

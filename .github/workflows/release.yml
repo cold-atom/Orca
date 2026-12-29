@@ -4,11 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing stable tag matching plugin.cfg (e.g. v1.13.0)
+        description: Stable version name matching plugin.cfg (e.g. v1.14.0)
         required: true
         type: string
       publish:
         description: Publish a GitHub Release after checks (otherwise artifact only)
+        default: false
+        type: boolean
+      qualification:
+        description: Stage the selected branch commit without a tag or publication
         default: false
         type: boolean
 
@@ -19,16 +23,19 @@ jobs:
   native-helpers:
     uses: ./.github/workflows/native_helpers.yml
     with:
-      ref: refs/tags/${{ inputs.tag }}
+      ref: ${{ inputs.qualification && github.sha || format('refs/tags/{0}', inputs.tag) }}
 
   package:
     needs: native-helpers
     outputs:
       commit: ${{ steps.stable_tag.outputs.commit }}
+      analysis_workers: ${{ needs.native-helpers.outputs.analysis_workers }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
       RELEASE_TAG: ${{ inputs.tag }}
+      QUALIFICATION: ${{ inputs.qualification }}
+      PUBLISH: ${{ inputs.publish }}
       ORCA_DISABLE_ACCOUNT_RESTORE: "1"
       ORCA_DISABLE_UPDATE_CHECKS: "1"
       ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS: "1"
@@ -37,11 +44,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: refs/tags/${{ inputs.tag }}
+          ref: ${{ needs.native-helpers.outputs.source_commit }}
       - name: Validate stable tag and prepare release notes
         id: stable_tag
         run: |
           python3 -c 'import os,re; assert re.fullmatch(r"v(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})", os.environ["RELEASE_TAG"])'
+          if [[ "$QUALIFICATION" == true && "$PUBLISH" == true ]]; then
+            echo "::error::Branch qualification can only produce artifacts"
+            exit 1
+          fi
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           notes="docs/releases/${RELEASE_TAG}.md"
           if ! test -s "$notes"; then
@@ -59,6 +70,12 @@ jobs:
         if: ${{ hashFiles('scripts/build_pdf_worker.py') != '' }}
         with:
           pattern: orca-pdf-*
+          merge-multiple: true
+          path: addons/orca/native
+      - uses: actions/download-artifact@v4
+        if: needs.native-helpers.outputs.analysis_workers == 'true'
+        with:
+          pattern: orca-analysis-worker-*
           merge-multiple: true
           path: addons/orca/native
       - name: Install Godot and restore helper permissions
@@ -97,9 +114,107 @@ jobs:
           name: orca-release
           path: dist/*
 
-  publish:
-    if: inputs.publish
+  analysis-release-baseline:
     needs: package
+    if: needs.package.outputs.analysis_workers == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Fetch and verify the published 1.13.0 archive
+        run: |
+          gh release download v1.13.0 --pattern orca-v1.13.0.zip --dir .ci/prior
+          printf '%s  %s\n' ad6f50283885a0f3aadee191448a3d304d2ce22378e926f57915d40f92069459 .ci/prior/orca-v1.13.0.zip | sha256sum -c -
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orca-analysis-prior
+          path: .ci/prior/orca-v1.13.0.zip
+          include-hidden-files: true
+          if-no-files-found: error
+
+  analysis-release-acceptance:
+    needs: [package, analysis-release-baseline]
+    if: needs.package.outputs.analysis_workers == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: linux.x86_64
+          - runner: windows-2022
+            target: windows.x86_64.exe
+          - runner: macos-15
+            target: macos.arm64
+          - runner: macos-15-intel
+            target: macos.x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+      PRIOR_TAG: v1.13.0
+      PRIOR_SHA256: ad6f50283885a0f3aadee191448a3d304d2ce22378e926f57915d40f92069459
+      WORKER_TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.package.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-release
+          path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: orca-analysis-prior
+          path: .ci/prior
+      - name: Verify the candidate and prior archives
+        shell: bash
+        run: |
+          python - <<'PY'
+          import hashlib
+          import os
+          from pathlib import Path
+
+          prior = Path(".ci/prior") / f"orca-{os.environ['PRIOR_TAG']}.zip"
+          candidate = Path("dist") / f"orca-{os.environ['RELEASE_TAG']}.zip"
+          expected = candidate.with_suffix(".zip.sha256").read_text(encoding="ascii").split()
+          if hashlib.sha256(prior.read_bytes()).hexdigest() != os.environ["PRIOR_SHA256"]:
+              raise SystemExit("Prior release digest did not match the published baseline")
+          if (not 1 <= len(expected) <= 2 or expected[0] != hashlib.sha256(candidate.read_bytes()).hexdigest()
+                  or len(expected) == 2 and expected[1] != candidate.name):
+              raise SystemExit("Candidate archive and digest disagree")
+          PY
+      - name: Install Godot 4.7.2
+        run: python scripts/install_ci_godot.py
+      - name: Upgrade from the published release and roll back on Godot 4.7.2
+        shell: bash
+        run: |
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then options+=(--manual-prior); fi
+          python tests/analysis_release_roundtrip.py --prior ".ci/prior/orca-${PRIOR_TAG}.zip" \
+            --candidate "dist/orca-${RELEASE_TAG}.zip" --analysis-worker "dist/analysis_worker_${WORKER_TARGET}" "${options[@]}"
+      - name: Install Godot 4.8
+        env:
+          ORCA_CI_GODOT_VERSION: "4.8"
+        run: python scripts/install_ci_godot.py
+      - name: Upgrade from the published release and roll back on Godot 4.8
+        shell: bash
+        run: |
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then options+=(--manual-prior); fi
+          python tests/analysis_release_roundtrip.py --prior ".ci/prior/orca-${PRIOR_TAG}.zip" \
+            --candidate "dist/orca-${RELEASE_TAG}.zip" --analysis-worker "dist/analysis_worker_${WORKER_TARGET}" "${options[@]}"
+
+  publish:
+    if: >-
+      ${{ !cancelled() && inputs.publish && !inputs.qualification && needs.package.result == 'success' &&
+      (needs.package.outputs.analysis_workers == 'false' || needs.analysis-release-acceptance.result == 'success') }}
+    needs: [package, analysis-release-acceptance]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -109,6 +224,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ inputs.tag }}
       PACKAGE_COMMIT: ${{ needs.package.outputs.commit }}
+      ANALYSIS_WORKERS_REQUIRED: ${{ needs.package.outputs.analysis_workers }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,4 +247,27 @@ jobs:
             fi
             pdf_assets+=("$notices")
           fi
-          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* "${pdf_assets[@]}" --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md
+          analysis_assets=()
+          case "$ANALYSIS_WORKERS_REQUIRED" in
+            true)
+              analysis_assets=(
+                dist/analysis_worker_linux.x86_64
+                dist/analysis_worker_macos.arm64
+                dist/analysis_worker_macos.x86_64
+                dist/analysis_worker_windows.x86_64.exe
+                dist/ANALYSIS-WORKER-NOTICES.txt
+              )
+              for asset in "${analysis_assets[@]}"; do
+                if [[ ! -f "$asset" || ! -s "$asset" ]]; then
+                  echo "::error::Missing or empty analysis worker release asset: $asset" >&2
+                  exit 1
+                fi
+              done
+              ;;
+            false) ;;
+            *)
+              echo "::error::Missing analysis worker requirement from the package job" >&2
+              exit 1
+              ;;
+          esac
+          gh release create "$RELEASE_TAG" "dist/orca-${RELEASE_TAG}.zip" "dist/orca-${RELEASE_TAG}.zip.sha256" dist/credential_helper_* "${pdf_assets[@]}" "${analysis_assets[@]}" --verify-tag --title "Orca ${RELEASE_TAG}" --notes-file dist/release-notes.md

@@ -29,7 +29,9 @@ class HelperDownloadTests(unittest.TestCase):
         if not binary:
             self.skipTest("Set GODOT_BIN for helper download acceptance")
         with tempfile.TemporaryDirectory(prefix="orca-helper-download-", dir=os.environ.get("ORCA_TEST_TMPDIR")) as temporary:
-            for kind in ("background", "success", "redirect", "checksum", "oversized", "disconnect", "bad_redirect", "duplicate_redirect", "cancel", "shutdown", "teardown", "cancel_before_download", "cancel_before_auth", "lock", "cached", "symlink", "retry", "retry_exhausted", "retry_signin", "restore", "restore_missing", "startup_cancelled", "suppressed", "pdf"):
+            for kind in ("background", "success", "redirect", "checksum", "oversized", "disconnect", "bad_redirect", "duplicate_redirect", "cancel", "shutdown", "teardown", "cancel_before_download", "cancel_before_auth", "lock", "cached", "symlink", "retry", "retry_exhausted", "retry_signin", "restore", "restore_missing", "startup_cancelled", "suppressed", "pdf",
+                         "analysis", "analysis_bad_arch", "analysis_suppressed", "analysis_cached", "analysis_occupied",
+                         "analysis_revoked"):
                 if os.environ.get("ORCA_TEST_HELPER_KIND") and kind != os.environ["ORCA_TEST_HELPER_KIND"]:
                     continue
                 with self.subTest(kind=kind):
@@ -38,17 +40,26 @@ class HelperDownloadTests(unittest.TestCase):
                     if kind == "pdf":
                         name = "pdf_worker_linux.x86_64"
                         data += bytes(8 * 1024 * 1024)  # Above the credential-only cap; never executed.
+                    if kind.startswith("analysis"):
+                        name = "analysis_worker_linux.x86_64"
+                        data += bytes(12 * 1024 * 1024)  # Above the PDF cap; never executed.
+                        if kind == "analysis_bad_arch":
+                            data = data[:18] + struct.pack("<H", 183) + data[20:]
                     entry = {"platform": "linux", "architecture": "x86_64", "asset": name,
                              "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
                     catalog = {"format": "orca-native-helpers-v1", "version": "1.4.0", "helpers": [entry]}
                     root = Path(temporary) / kind
                     root.mkdir()
                     cache = root / "cache"
-                    if kind == "cached":
+                    if kind in ("cached", "analysis_cached"):
                         target = cache / entry["sha256"] / entry["asset"]
                         target.parent.mkdir(parents=True)
                         target.write_bytes(data)
                         target.chmod(0o700)
+                    if kind == "analysis_occupied":
+                        target = cache / entry["sha256"] / entry["asset"]
+                        target.parent.mkdir(parents=True)
+                        os.mkfifo(target)
                     if kind == "symlink":
                         outside = root / "outside"
                         outside.mkdir()
@@ -95,8 +106,12 @@ class HelperDownloadTests(unittest.TestCase):
                     worker.start()
                     try:
                         setup = {"kind": kind, "cache": str(cache), "catalog": catalog, "server": f"http://127.0.0.1:{server.server_port}"}
+                        env = {**os.environ, "ORCA_DISABLE_ACCOUNT_RESTORE": "1", "ORCA_DISABLE_UPDATE_CHECKS": "1",
+                               "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS": "1", "ORCA_DISABLE_ANALYTICS": "1",
+                               "XDG_CONFIG_HOME": str(root / "config"), "XDG_DATA_HOME": str(root / "data"),
+                               "XDG_CACHE_HOME": str(root / "xdg-cache")}
                         try:
-                            result = subprocess.run([binary, "--headless", "--path", str(ROOT), "--script", "res://tests/native_helper_fixture.gd"], input=json.dumps(setup) + "\n", text=True, capture_output=True, timeout=20, env={**os.environ, "ORCA_DISABLE_ACCOUNT_RESTORE": "1", "ORCA_DISABLE_UPDATE_CHECKS": "1", "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS": "1"})
+                            result = subprocess.run([binary, "--headless", "--path", str(ROOT), "--script", "res://tests/native_helper_fixture.gd"], input=json.dumps(setup) + "\n", text=True, capture_output=True, timeout=20, env=env)
                         except subprocess.TimeoutExpired as error:
                             self.fail(f"Helper fixture timed out: {error.stdout!r} {error.stderr!r}")
                         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -105,12 +120,16 @@ class HelperDownloadTests(unittest.TestCase):
                         if kind == "disconnect":
                             self.assertTrue(1 <= len(requests) <= 3)
                         else:
-                            expected = 0 if kind in ("cached", "symlink", "cancel_before_download", "suppressed") else 2 if kind in ("redirect", "retry") else 3 if kind == "retry_exhausted" else 4 if kind == "retry_signin" else 1
+                            expected = 0 if kind in ("cached", "symlink", "cancel_before_download", "suppressed", "analysis_suppressed", "analysis_cached", "analysis_occupied", "analysis_revoked") else 2 if kind in ("redirect", "retry") else 3 if kind == "retry_exhausted" else 4 if kind == "retry_signin" else 1
                             self.assertEqual(len(requests), expected)
-                        for _, headers in requests:
+                        for path, headers in requests:
+                            if kind.startswith("analysis"):
+                                self.assertEqual(path, f"/v1.4.0/{name}")
                             self.assertFalse(any(name.lower() in ("authorization", "cookie", "api-key") for name in headers))
                         if kind == "symlink":
                             self.assertEqual(list(outside.iterdir()), [])
+                        if kind == "analysis_occupied":
+                            self.assertTrue(target.is_fifo())
                     finally:
                         server.shutdown()
                         server.server_close()

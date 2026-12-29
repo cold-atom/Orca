@@ -2055,14 +2055,17 @@ msgstr "%s · 固定済み"
 msgid "%s · Reference"
 msgstr "%s · 参照"
 
-msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
-msgstr "ファイル参照には、ローカルまたは自分のキーを使うエージェントプロファイルが必要です。参照を取り除くか、モデルを切り替えてください。"
+msgid "File references require an Agent profile that supports them. Remove them or switch models."
+msgstr "ファイル参照に対応したエージェントプロファイルが必要です。参照を取り除くか、モデルを切り替えてください。"
 
 msgid "Switch to Work and select this file again to enable Freeze."
 msgstr "作業モードに切り替え、このファイルを選択し直すとコピーを固定できます。"
 
 msgid "Remove and select this file again in Work to enable Freeze."
 msgstr "コピーを固定するには、参照を取り除き、作業モードでこのファイルを選択し直してください。"
+
+msgid "Enable file analysis in Settings → System, then remove and select this file again in Work."
+msgstr "「設定 → システム」でファイル分析を有効にし、作業モードでこのファイルをいったん外して選択し直してください。"
 
 msgid "Local Freeze is unavailable on this system. You can still list file details."
 msgstr "このシステムではローカルコピーを固定できません。ファイル情報の一覧表示はできます。"
@@ -2136,11 +2139,14 @@ msgstr "このファイルは PDF ヘッダーで始まっています。拡張�
 msgid "Isolated file analysis (experimental)"
 msgstr "隔離環境でのファイル分析（試験機能）"
 
-msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
-msgstr "ローカルの Python 隔離環境を確認し、作業モードで固定したファイルに対するプログラムの提案をこのエージェントに許可します。実行、ダウンロード、結果の共有は個別に確認できます。停止またはセッション、モード、プロファイルの変更で無効になります。"
+msgid "Let the Agent propose Python programs for files you Freeze in Work. Each Run, dependency download, documentation lookup, and Share requires its own approval. Stop or a session, mode or profile change turns analysis off."
+msgstr "作業モードで固定したファイルについて、エージェントが Python プログラムを提案できるようにします。実行、依存関係のダウンロード、ドキュメントの参照、結果の共有にはそれぞれ承認が必要です。停止するか、セッション、モード、プロファイルを変更すると分析は無効になります。"
 
-msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
-msgstr "Linux x86-64 で、指定どおりのパッケージファイル（検証環境: Ubuntu 24.04 の Python 3.12.3 と bubblewrap 0.9.0）、非特権の名前空間、seccomp、委譲済みの cgroup v2 制御が必要です。"
+msgid "The portable sandbox runs locally and may be slower than native Python. Jobs on large files may need targeted reads."
+msgstr "ポータブル版の隔離環境はローカルで動作します。ネイティブの Python より遅くなる場合があり、大きいファイルでは必要な箇所だけを読み取る必要があります。"
+
+msgid "The bundled Linux fallback requires matching system packages and verified sandbox controls."
+msgstr "同梱の Linux 向け代替機能には、指定どおりのシステムパッケージと、検証済みの隔離機能が必要です。"
 
 msgid "Offer reviewed Python documentation lookups"
 msgstr "承認制で Python ドキュメントの参照を許可"
@@ -2151,6 +2157,15 @@ msgstr "隔離環境での分析を無効にする"
 msgid "Check and enable for this session"
 msgstr "確認してこのセッションで有効にする"
 
+msgid "Download and enable for this session"
+msgstr "ダウンロードしてこのセッションで有効にする"
+
+msgid "Downloading and verifying the analysis companion, then checking the sandbox…"
+msgstr "分析用コンポーネントをダウンロードして検証し、その後に隔離環境を確認します…"
+
+msgid "Download required (%s) · Orca downloads the companion from the official release for this version and verifies its SHA-256 hash. The sandbox check uses sample data and does not open your selected files."
+msgstr "ダウンロードが必要です（%s）· Orca はこのバージョンの公式リリースから分析用コンポーネントをダウンロードし、SHA-256 ハッシュを検証します。隔離環境の確認にはサンプルデータを使い、選択したファイルは開きません。"
+
 msgid "Checking the local sandbox…"
 msgstr "ローカルの隔離環境を確認中…"
 
@@ -2160,14 +2175,29 @@ msgstr "\n\nコンテキストの空きが少ないため、このターンで�
 msgid "Enabled · Python %s\nAvailable: %s"
 msgstr "有効 · Python %s\n利用可能: %s"
 
-msgid "Unavailable. Requires a supported Linux x86-64 environment."
-msgstr "利用できません。対応する Linux x86-64 環境が必要です。"
+msgid "Unavailable · This Orca release does not include a matching analysis companion for this platform."
+msgstr "利用不可 · この Orca リリースには、お使いのプラットフォームに対応する分析用コンポーネントが含まれていません。"
 
-msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
-msgstr "再開可能なセッションを作業モードにし、ローカルまたは独自の API キーを使うモデルでエージェントツールを有効にしてください。"
+msgid "Unavailable · Portable analysis supports Linux and Windows (x86-64) and macOS (Intel and Apple silicon)."
+msgstr "利用不可 · ポータブル版の分析は Linux と Windows（x86-64）、macOS（Intel と Apple シリコン）に対応しています。"
+
+msgid "Wait for the current operation to finish before checking isolated analysis."
+msgstr "進行中の処理が終わってから、隔離環境での分析を確認してください。"
+
+msgid "Use Work in a resumable session with an Agent profile that supports file analysis."
+msgstr "再開可能なセッションを作業モードにし、ファイル分析に対応したエージェントプロファイルを使ってください。"
 
 msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
 msgstr "無効 · 確認はサンプルデータでオフライン実行します。選択したファイルを開いたり、何かをインストールしたりすることはありません。"
+
+msgid "Isolated analysis is off."
+msgstr "隔離環境での分析は無効です。"
+
+msgid "Orca could not download the analysis companion. Check your internet connection and try again."
+msgstr "Orca は分析用コンポーネントをダウンロードできませんでした。インターネット接続を確認して、もう一度試してください。"
+
+msgid "Orca could not verify or start the analysis companion. Isolated analysis remains off."
+msgstr "Orca は分析用コンポーネントを検証または起動できませんでした。隔離環境での分析は無効のままです。"
 
 msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
 msgstr "前回の結果または後処理を確認できなかったため、分析を一時停止しています。再確認する前に Orca を開き直してください。"
@@ -2249,6 +2279,9 @@ msgstr "専用作業領域: %s · ネットワーク: 無効\n宣言された出
 
 msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
 msgstr "実時間: %d 秒 · CPU: 100 ms あたり %d ms (バースト: %d ms) · メモリ: %d MiB (スワップ: %d MiB) · タスク数: %d\n"
+
+msgid "WebAssembly · Wall time: %d s · Guest memory: %d MiB · Single thread\n"
+msgstr "WebAssembly · 実時間: %d 秒 · 隔離環境のメモリ: %d MiB · シングルスレッド\n"
 
 msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
 msgstr "一時領域: %d MiB / %d inode · ログ合計: %d KiB、保持: %d KiB · 後処理の目標: %d 秒\n"

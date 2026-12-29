@@ -10,6 +10,7 @@ const ContextBudget = preload("res://addons/orca/scripts/context_budget.gd")
 const AnalyticsSummary = preload("res://addons/orca/scripts/analytics_summary.gd")
 const ApiClient = preload("res://addons/orca/scripts/api_client.gd")
 const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
+const CloudProvider = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
 
 var _failures := PackedStringArray()
 
@@ -26,6 +27,7 @@ func _init() -> void:
 	_test_trustedrouter_provider()
 	_test_martllm_provider()
 	_test_martllm_continuation()
+	_test_managed_file_analysis_history()
 	_test_metadata_mapping()
 	if _failures.is_empty():
 		print("provider_test: PASS")
@@ -381,6 +383,45 @@ func _test_martllm_continuation() -> void:
 		wire = ApiClient.build_request_body(messages, [], config.merged(change, true), true, 0)["body"]["messages"]
 		_expect(not wire[1].has("reasoning_content") and not wire[1].has("reasoning_details")
 			and not wire[1]["tool_calls"][0].has("extra_content"), "a changed profile or turn must not replay private state")
+
+
+func _test_managed_file_analysis_history() -> void:
+	var config := {"provider": "orca_cloud", "base_url": CloudProvider.BASE_URL, "model": "fixture",
+		"continuation_style": "reasoning_content", "hosted_identity": "fixture-account", "capability_version": "fixture-v1",
+		"hosted_verified_capability": "fixture-v1", "hosted_context_policy": {"version": "utf8-conservative-v2"},
+		"hosted_tools": true, "hosted_agent_ready": true, "hosted_allowed": true, "hosted_available": true,
+		"hosted_file_references": true, "hosted_isolated_analysis": true, "hosted_project_files": true}
+	var provider := CloudProvider.new()
+	var history := [{"role": "user", "content": "An earlier analysis."}]
+	for name in [CloudProvider.FILE_REFERENCE_TOOL] + ApiClient.IsolatedJob.TOOL_NAMES:
+		var old_call := {"id": "reused", "type": "function",
+			"function": {"name": name, "arguments": "{\"program\":\"OLD_PRIVATE_ANALYSIS\"}"}}
+		history.append({"role": "assistant", "content": "", "tool_calls": [old_call], "reasoning_content": "OLD_PRIVATE_STATE"})
+		history.append({"role": "tool", "tool_call_id": "reused", "content": "OLD_PRIVATE_RESULT"})
+	history.append({"role": "assistant", "content": "An earlier report remains visible."})
+	var original_user := history.size()
+	var call := {"id": "reused", "type": "function",
+		"function": {"name": "inspect_isolated_job", "arguments": "{\"action\":\"share\"}"}}
+	var active := [
+		{"role": "user", "content": "Review the current result."},
+		{"role": "assistant", "content": "", "tool_calls": [call], "reasoning_content": "current private packet"},
+		{"role": "tool", "tool_call_id": "reused", "content": "Current share receipt"},
+		{"role": "user", "content": "Synthetic preview after the matched result"},
+	]
+	history.append_array(active)
+	var original := history.duplicate(true)
+	var projected := provider.prepare_messages(history, config, original_user)
+	var wire := JSON.stringify(projected)
+	_expect(projected.slice(-active.size()) == active and not wire.contains("OLD_PRIVATE")
+		and wire.contains("An earlier report remains visible."),
+		"managed projection retires all prior private tool exchanges but preserves active pairs and their opaque continuation")
+	_expect(history == original, "projecting a managed preview does not mutate canonical history")
+	var read := {"id": "ordinary", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var read_pair := [{"role": "assistant", "content": "", "tool_calls": [read]},
+		{"role": "tool", "tool_call_id": "ordinary", "content": "Ordinary result"}]
+	var legacy := {"provider": "orca_cloud"}
+	_expect(provider.prepare_messages([history[0]] + read_pair, legacy) == [history[0]] + read_pair,
+		"old Cloud catalogs retain their ordinary tool continuation")
 
 
 func _test_metadata_mapping() -> void:

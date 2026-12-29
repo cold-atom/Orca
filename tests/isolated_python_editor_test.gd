@@ -34,6 +34,16 @@ with open('/work/summary.json', 'w') as summary:
     json.dump({'coverage': 'partial', 'data': result}, summary)
 """
 var _import_id := ""
+var _portable_pin := OS.get_environment("ORCA_TEST_ANALYSIS_WORKER")
+var _released := false
+
+
+class ManagedAccount extends "res://addons/orca/scripts/account_service.gd":
+	func _ready() -> void: pass
+	func connected() -> bool: return true
+	func identity() -> String: return "analysis-fixture-session".sha256_text()
+	func authorization(_expected: String = "") -> Dictionary: return {"success": true, "token": "fixture-token"}
+	func refresh_account() -> void: pass
 
 
 func _exercise() -> void:
@@ -52,23 +62,36 @@ func _exercise() -> void:
 	_open_system()
 	if not _check(not panel._toggle.disabled and _controller.isolated_tools_status().is_empty(), "Work starts disabled"):
 		return
+	if not _portable_pin.is_empty():
+		var missing := "--missing-runtime" in OS.get_cmdline_user_args()
+		_check(_view._reference_snapshots.portable_available() and panel._download_notice.visible == missing,
+			"the download decision matches the installed worker")
 	panel._toggle.pressed.emit()
 	await _wait_until(func(): return not panel._checking)
 	if "--missing-runtime" in OS.get_cmdline_user_args():
-		await _missing_runtime(panel)
+		if _portable_pin.is_empty():
+			await _missing_runtime(panel)
+		else:
+			_check(_controller.isolated_tools_status().is_empty() and _view._reference_snapshots._pipes.is_empty() \
+				and _view._reference_snapshots.runtime_issue() == "download",
+				"suppressed download cannot enable analysis or fall back to system Python")
 		return
 	if not _check(not _controller.isolated_tools_status().is_empty(), "runtime proof required: " + panel._status.text):
 		return
 	_check(panel._documentation.visible and not panel._documentation.button_pressed, "documentation starts off")
 	panel._documentation.button_pressed = true
 	_view._on_settings_done()
-	var input_id := await _begin()
+	var input_id := await _begin("initial Run")
 	if input_id.is_empty():
 		return
 	var jobs := _tools()
 	_check(Jobs.Resources.DOCUMENTATION in jobs and Jobs.Resources.PREPARE in jobs, "approved catalog routes offered")
 	_answer_calls([_call("tools", Jobs.LIST)])
 	var environment: Dictionary = JSON.parse_string(_tool_result("tools"))
+	if not _portable_pin.is_empty():
+		_check(environment.get("platform") == "wasm32-wasi" \
+			and _controller._isolated_job_runner_binding().get("sha256") == _portable_pin,
+			"the installed companion proves its catalog identity and advertises WASI")
 	_check(environment["runtime_id"] == "python3" and "struct" in environment["utilities"]
 		and environment["input"] == "/inputs/0" and "sqlite3" in environment["utilities"] \
 		and environment.get("sqlite3_usage", "").contains("mode=ro&immutable=1"),
@@ -79,6 +102,9 @@ func _exercise() -> void:
 		and "struct" in resources.get("documentation_topics", []), "discover the fixed resource catalog without guessing an ID")
 	_answer_calls([_call("package", Jobs.LIST, {"utility": "kaitaistruct", "version": "0.11"})])
 	_check(_tool_result("package").contains("review_required"), "exact optional dependency discovery")
+	if "--live-resources" in OS.get_cmdline_user_args():
+		await _live_resources(input_id)
+		return
 	await _decide("docs", Jobs.Resources.DOCUMENTATION, {"topic": "struct"}, false)
 	await _decide("library", Jobs.Resources.PREPARE, {"dependency_id": "kaitaistruct", "version": "0.11"}, false)
 	_check(_tool_result("docs").contains("rejected") and _tool_result("library").contains("rejected"),
@@ -118,51 +144,83 @@ func _exercise() -> void:
 	var history := _read_history()
 	_check(not JSON.stringify(history).contains("SHIP") and not JSON.stringify(history).contains("/inputs/0"),
 		"no program or evidence in History")
-	input_id = await _begin()
+	input_id = await _begin("PNG preview")
 	if input_id.is_empty():
 		return
 	_check(not _client.requests.back().contains("SHIP"), "no output in next turn")
-	await _decide("image", Jobs.NAME, _job(input_id, PREVIEW_PROGRAM, "png"), true)
+	var preview_program := PREVIEW_PROGRAM
+	if not _portable_pin.is_empty():
+		# Exercise a near-96 KiB image through the real nonblocking pipe.
+		preview_program = preview_program.replace("range(192)", "range(540)").replace("range(64)", "range(180)") \
+			.replace("64, 64, 8, 2", "180, 180, 8, 2")
+	await _decide("image", Jobs.NAME, _job(input_id, preview_program, "png"), true)
 	report = _status("image")
 	if report.is_empty():
 		return
+	if not _portable_pin.is_empty():
+		var preview: Dictionary = _controller._turn_job_results[report["job_id"]]["report"]["preview"]
+		_check(Marshalls.base64_to_raw(preview["data"]).size() > 95 * 1024, "the maximum-sized preview path was exercised")
 	_check(not _client.requests.back().contains("data:image/png"), "unshared preview stays local")
 	await _decide("pixels", Jobs.INSPECT, {"job_id": report["job_id"], "action": "share"}, true)
 	_check(_client.requests.back().contains("data:image/png;base64,") and _client.requests.back().contains("One sample visualized"),
 		"approved preview crosses the private pipe and vision projection")
 	await _import_preview(report["job_id"])
 	_client.answer({"content": "Partial sample."})
-	await _wait_until(func(): return _snapshot_fds().is_empty())
+	var filesystem := EditorInterface.get_resource_filesystem()
+	if not await _wait_until(func(): return not _controller.is_busy() and not _view._request_active \
+			and _view._submitted_draft.is_empty() and _view._active_file_references.is_empty() \
+			and _snapshot_fds().is_empty() and not _view._reference_snapshots.busy() \
+			and not filesystem.is_scanning() and not filesystem.is_importing(),
+			"PNG Revert: the preview turn and editor import settled"):
+		return
 	if not _import_id.is_empty():
-		_view._change_cards[_import_id]._revert.pressed.emit()
-		_check(not FileAccess.file_exists(_preview_path()) and not FileAccess.file_exists(_preview_path() + ".import"),
-			"guarded Revert removes the exact copied preview and sidecar")
-	input_id = await _begin()
+		var revert: Button = _view._change_cards[_import_id]._revert
+		if not _check(revert.is_visible_in_tree() and not revert.disabled, "PNG Revert: the reviewed action is available"):
+			return
+		revert.pressed.emit()
+		if not _check(not FileAccess.file_exists(_preview_path()) and not FileAccess.file_exists(_preview_path() + ".import"),
+				"PNG Revert: guarded Revert removes the exact copied preview and sidecar"):
+			return
+		# Disk removal is synchronous; the editor's index and reimport work settle later.
+		if not await _wait_until(func(): return not filesystem.is_scanning() and not filesystem.is_importing() \
+				and filesystem.get_file_type(_preview_path()).is_empty(),
+				"PNG Revert: the editor index no longer contains the removed preview"):
+			return
+	input_id = await _begin("Stop after PNG Revert")
 	if input_id.is_empty():
 		return
 	_answer_calls([_call("wait", Jobs.NAME, _job(input_id, "while True: pass"))])
+	if not _portable_pin.is_empty():
+		_check(_view._turn_isolated_cards.back()._details.text.contains("WebAssembly"),
+			"portable review discloses the guest resource limits")
+		_controller.isolated_job_progress.connect(_on_progress)
 	_view._turn_isolated_cards.back()._run.pressed.emit()
 	var domain := ""
 	var release_deadline := Time.get_ticks_msec() + Snapshots.REVIEW_TIMEOUT_MS
-	while domain.is_empty() and _controller.is_busy() and Time.get_ticks_msec() < release_deadline:
-		domain = _running_guest_cgroup()
-		if domain.is_empty():
+	while not _released and _controller.is_busy() and Time.get_ticks_msec() < release_deadline:
+		if _portable_pin.is_empty():
+			domain = _running_guest_cgroup()
+			_released = not domain.is_empty()
+		if not _released:
 			await process_frame
-	_check(not domain.is_empty(), "Stop is exercised after the owned Python guest actually starts")
+	_check(_released, "Stop is exercised after the reviewed Python job is released")
 	var stop_at := Time.get_ticks_msec()
 	_controller.cancel_current_request()
 	await _wait_until(func(): return not _controller.is_busy() and _snapshot_fds().is_empty())
 	_check(_controller.isolated_tools_status().is_empty() and _controller._turn_job_results.is_empty(),
 		"Stop discards the session grant and jobs")
-	_check(not domain.is_empty() and not DirAccess.dir_exists_absolute(domain) \
+	_check(_released and (not _portable_pin.is_empty() or not DirAccess.dir_exists_absolute(domain)) \
 		and not _controller.isolated_runtime_needs_restart() and Time.get_ticks_msec() - stop_at < 2500,
 		"Stop reaps the observed guest without waiting for the wall limit")
 	_check(_view._restore_session(history) and _controller.isolated_tools_status().is_empty(), "History never re-enables jobs")
 	_open_system()
 	panel._toggle.pressed.emit()
-	await _wait_until(func(): return not panel._checking)
+	if not await _wait_until(func(): return not panel._checking, "History restore: runtime check settled") \
+			or not _check(not _controller.isolated_tools_status().is_empty(),
+				"History restore: fresh opt-in requires a runtime proof (" + _view._reference_snapshots.runtime_issue() + ")"):
+		return
 	_view._on_settings_done()
-	input_id = await _begin()
+	input_id = await _begin("Run after History restore")
 	if input_id.is_empty():
 		return
 	await _decide("declined", Jobs.NAME, _job(input_id, READ_PROGRAM), false)
@@ -173,6 +231,112 @@ func _exercise() -> void:
 	_client.answer({"content": "Inspection declined."})
 	await _wait_until(func(): return _snapshot_fds().is_empty())
 	await _compare_two_inputs()
+	await _managed_analysis()
+
+
+func _live_resources(input_id: String) -> void:
+	# Only the explicit --live-resources fixture permits these two public GETs.
+	await _decide("docs", Jobs.Resources.DOCUMENTATION, {"topic": "struct"}, true)
+	var docs_text := _tool_result("docs")
+	var documentation := _dictionary(docs_text)
+	var retrieved := _check(documentation.get("status") == "retrieved" and documentation.get("untrusted") == true \
+		and documentation.get("source") == "https://docs.python.org/3.12/_sources/library/struct.rst.txt" \
+		and Jobs.Resources.checked_excerpt(documentation.get("excerpt"), 1024),
+		"approved Python documentation was retrieved from its catalog URL: " + str(documentation.get("status", "")))
+	if retrieved:
+		print("Portable resource acceptance: approved Python struct reference retrieved.")
+	await _decide("library", Jobs.Resources.PREPARE, {"dependency_id": "kaitaistruct", "version": "0.11"}, true)
+	var library_text := _tool_result("library")
+	var library := _dictionary(library_text)
+	if _check(library.get("status") == "prepared",
+			"approved Kaitai Struct matched the catalog pin: " + str(library.get("status", ""))):
+		var program := """import json, sys
+sys.path.insert(0, '/fixture')
+from dependency import KaitaiStream
+with open('/inputs/0', 'rb') as data:
+    reader = KaitaiStream(data)
+    value = reader.read_u2le()
+    assert reader.is_eof()
+with open('/work/summary.json', 'w') as output:
+    json.dump({'coverage': 'complete', 'data': {'value': value}}, output)
+"""
+		var proposal := _job(input_id, program)
+		proposal["dependency_id"] = "kaitaistruct"
+		await _decide("read", Jobs.NAME, proposal, true)
+		var result := _status("read")
+		if not result.is_empty():
+			var report: Dictionary = _controller._turn_job_results[result["job_id"]]["report"]
+			var measured := _check(JSON.parse_string(report["excerpt"]) == {"coverage": "complete", "data": {"value": 71.0}},
+				"the separately approved program used the prepared reader on the frozen file")
+			await _decide("decline", Jobs.INSPECT, {"job_id": result["job_id"], "action": "share"}, false)
+			_check(_tool_result("decline") == Jobs.SHARE_DECLINED_MODEL_CONTENT, "Run did not authorize Share")
+			if measured:
+				print("Portable resource acceptance: reviewed Kaitai Run measured 71.")
+	_client.answer({"content": "Resource checks finished."})
+	await _wait_until(func(): return not _controller.is_busy())
+	_check(_controller._turn_dependency.is_empty() and not _controller._turn_document_shared,
+		"settlement retires the prepared dependency and the disclosure")
+
+
+func _dictionary(text: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(text) if text.begins_with("{") else null
+	return parsed if parsed is Dictionary else {}
+
+
+func _managed_analysis() -> void:
+	var account := ManagedAccount.new()
+	root.add_child(account)
+	account.models = [{"id": "analysis-managed", "availability": "available", "allowed": true,
+		"tools": true, "agent_ready": true, "image_input": true, "context_window": 65536,
+		"max_output_tokens": 4096, "capability_version": "analysis-1", "verified_capability": "analysis-1",
+		"context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3}}]
+	_controller.account_service = account
+	_client.account_service = account
+	_settings.set_setting("orca/providers/orca_cloud/model", "analysis-managed")
+	_settings.set_setting(Config.SETTING_PROVIDER, "orca_cloud")
+	_controller.revoke_changed_file_reference_profile()
+	_view._expire_file_references()
+	_check(_controller.file_reference_profile_key().is_empty() and _controller.isolated_tools_status().is_empty(),
+		"an older managed catalog cannot inherit the local grant")
+	account.models[0]["file_references"] = true
+	for invalid in [false, 1, "true"]:
+		account.models[0]["isolated_analysis"] = invalid
+		_check(not _controller.file_reference_profile_key().is_empty() and not _controller.can_check_isolated_runtime() \
+			and not _controller.can_freeze_file_references(), "metadata alone cannot enable analysis")
+	account.models[0]["isolated_analysis"] = true
+	var broker := _view._reference_snapshots
+	var enabled := await _controller.check_and_enable_isolated_runtime(broker, func(): return true)
+	if _check(enabled, "a supported managed Agent can obtain its own local runtime proof: " + broker.runtime_issue()):
+		var input_id := await _begin("managed Run")
+		if not input_id.is_empty():
+			await _decide("managed-run", Jobs.NAME, _job(input_id, PREVIEW_PROGRAM, "png"), true)
+			var report := _status("managed-run")
+			_check(Jobs.IMPORT not in _tools(), "managed preview import independently requires project_files")
+			if not report.is_empty():
+				await _decide("managed-share", Jobs.INSPECT, {"job_id": report["job_id"], "action": "share"}, true)
+				_check(_client.requests.back().contains("data:image/png;base64,") and not _client.requests.back().contains(_source),
+					"approved isolated preview reaches only the synthetic vision profile")
+			_client.answer({"content": "Shared a sample."})
+		account.models[0]["isolated_analysis"] = false
+		_controller.revoke_changed_file_reference_profile()
+		_check(_controller.isolated_tools_status().is_empty(), "removing the catalog capability revokes the session grant")
+	_controller.account_service = _view.account_service
+	_client.account_service = _view.account_service
+	_settings.set_setting(Config.SETTING_PROVIDER, "local_openai")
+	account.queue_free()
+
+
+func _on_progress(_turn_id: int, _id: String, stage: int) -> void:
+	if stage == 2:
+		_released = true
+
+
+func _snapshot_fds() -> Array:
+	# Portable snapshots are held in memory. The native protocol test checks
+	# actual retirement; the editor must also forget the corresponding tokens.
+	if not _portable_pin.is_empty():
+		return _view._reference_snapshots._frozen.keys()
+	return super._snapshot_fds()
 
 
 func _missing_runtime(panel: ToolsPanel) -> void:
@@ -347,20 +511,53 @@ func _open_system() -> void:
 	_view.settings_view.system_tab_button.pressed.emit()
 
 
-func _begin() -> String:
+func _begin(phase: String) -> String:
+	var broker := _view._reference_snapshots
+	if not await _wait_until(func(): return not _controller.is_busy() and not _view._request_active \
+			and not broker.probing() and _view._attachment_input_available(), phase + ": chat ready for a new selection"):
+		return ""
+	_view.last_intake_error = ""
 	await _pick([_source])
-	await _freeze(_source)
+	var record: Dictionary = _view._draft_file_references.get(_source, {})
+	if record.is_empty() or not _view._reference_freeze_reason(_source, record, _view._current_reference_profile()).is_empty():
+		_check(false, _freeze_diagnostic(phase, "fresh selection is eligible for Freeze"))
+		return ""
+	var token: String = record["selection"]
+	if not _open_freeze(_source):
+		_check(false, _freeze_diagnostic(phase, "explicit Freeze confirmation"))
+		return ""
+	_view._reference_freeze_dialog.get_ok_button().pressed.emit()
+	if not await _wait_until(func(): return not _view._reference_copying and not broker.busy(), phase + ": Freeze settled"):
+		return ""
+	if _state(_source) != "ready" or not broker.has_frozen_revision(token):
+		_check(false, _freeze_diagnostic(phase, "Freeze retains the exact selected revision"))
+		return ""
 	_view.prompt_input.text = "Inspect the selected recording."
+	var previous := _client.requests.size()
 	_view._on_send_button_pressed()
-	if not _check(Jobs.NAME in _tools(), "fresh frozen selection can be reviewed"):
+	if _client.requests.size() != previous + 1 or Jobs.NAME not in _tools():
+		_check(false, _freeze_diagnostic(phase, "fresh frozen selection can be reviewed"))
 		return ""
 	_answer_calls([_call("list", References.TOOL)])
-	var page: Variant = JSON.parse_string(_tool_result("list"))
-	if not _check(page is Dictionary and not page.get("entries", []).is_empty(), "matching inventory returned a row"):
+	var raw := _tool_result("list")
+	var page: Variant = JSON.parse_string(raw) if raw.begins_with("{") else null
+	if not _check(page is Dictionary and not page.get("entries", []).is_empty(), phase + ": matching inventory returned a row"):
 		return ""
 	var row: Dictionary = page["entries"][0]
 	_check(Jobs.NAME in row["ops"] and row["coverage"] == "uninspected", "inventory reports available operation without assuming coverage")
 	return row["id"]
+
+
+func _freeze_diagnostic(phase: String, expected: String) -> String:
+	var record: Dictionary = _view._draft_file_references.get(_source, {})
+	var reason := _view.last_intake_error
+	if not record.is_empty() and reason.is_empty():
+		reason = _view._reference_freeze_reason(_source, record, _view._current_reference_profile())
+	var broker := _view._reference_snapshots
+	return "%s: %s (draft=%s, anchored=%s, intake=%s, broker=%s, analysis_enabled=%s, runtime=%s, reason=%s)" % [
+		phase, expected, record.get("state", "missing" if record.is_empty() else "metadata_only"), record.has("selection"),
+		_view._attachment_input_available(), "closed" if broker._pipes.is_empty() else broker._operation,
+		not _controller._isolated_job_opt_in.is_empty(), broker.runtime_issue(), reason.left(160) if not reason.is_empty() else "none"]
 
 
 func _job(input: String, program: String, kind: String = "json") -> Dictionary:
@@ -419,8 +616,8 @@ func _import_preview(job_id: String) -> void:
 		"exact generated PNG bytes copied and imported")
 
 
-func _wait_until(done: Callable) -> void:
+func _wait_until(done: Callable, description: String = "bounded probe, review or cleanup") -> bool:
 	var deadline := Time.get_ticks_msec() + Snapshots.REVIEW_TIMEOUT_MS + 1000
 	while not done.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
-	_check(done.call(), "bounded probe, review or cleanup")
+	return _check(done.call(), description)

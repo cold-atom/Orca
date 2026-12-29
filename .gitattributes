@@ -8,3 +8,4 @@
 /addons/** !export-ignore
 # Native source is public; compiled helpers are separate Release assets.
 /addons/orca/native/credential_helper_* export-ignore
+/addons/orca/native/analysis_worker_* export-ignore

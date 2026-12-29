@@ -34,7 +34,7 @@ ISOLATED_PYTHON_FILES = ("native/file_reference_snapshots.py",) + tuple(
 )
 
 
-def headers() -> dict[str, bytes]:
+def headers(prefix: str = "credential_helper") -> dict[str, bytes]:
     linux = bytearray(64)
     linux[:6] = b"\x7fELF\x02\x01"
     struct.pack_into("<HH", linux, 16, 3, 62)
@@ -43,13 +43,13 @@ def headers() -> dict[str, bytes]:
     struct.pack_into("<I", windows, 60, 64)
     windows[64:68] = b"PE\0\0"
     struct.pack_into("<H", windows, 68, 0x8664)
-    result = {"native/credential_helper_linux.x86_64": bytes(linux), "native/credential_helper_windows.x86_64.exe": bytes(windows)}
+    result = {f"native/{prefix}_linux.x86_64": bytes(linux), f"native/{prefix}_windows.x86_64.exe": bytes(windows)}
     for architecture, cpu in (("arm64", 0x100000C), ("x86_64", 0x1000007)):
         macos = bytearray(64)
         macos[:4] = b"\xcf\xfa\xed\xfe"
         struct.pack_into("<I", macos, 4, cpu)
         struct.pack_into("<I", macos, 12, 2)
-        result[f"native/credential_helper_macos.{architecture}"] = bytes(macos)
+        result[f"native/{prefix}_macos.{architecture}"] = bytes(macos)
     return result
 
 
@@ -62,12 +62,25 @@ class NativePackagingTests(unittest.TestCase):
         (self.source / "native").mkdir(parents=True)
         (self.source / "plugin.cfg").write_text('[plugin]\nname="Orca"\nversion="1.4.0"\nscript="orca.gd"\n')
         (self.source / "orca.gd").write_text("@tool\nextends EditorPlugin\n")
-        for name, data in headers().items():
+        self.helpers = {**headers(), **headers("analysis_worker")}
+        for name, data in self.helpers.items():
             (self.source / name).write_bytes(data)
+        self.analysis_notices = b"Fixture notices for separate analysis worker distribution."
+        (self.source / packaging.ANALYSIS_NOTICES).write_bytes(self.analysis_notices)
 
     def test_binary_free_zip_pins_separately_published_assets(self) -> None:
         archive = self.root / "complete.zip"
         assets = self.root / "assets"
+        analysis_sources = {
+            "native/analysis/main.go": b"package main\n",
+            "native/analysis/go.mod": b"module fixture\n",
+            "native/analysis/go.sum": b"fixture example\n",
+            "native/analysis/guest/probe.py": b'print("WASI fixture")\n',
+        }
+        for name, data in analysis_sources.items():
+            path = self.source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(data)
         packaging.build(self.source, archive, require_platform_helpers=True, write_manifest=True, helper_assets=assets)
         with zipfile.ZipFile(archive) as reader:
             manifest = reader.read("addons/orca/update_manifest.json")
@@ -79,15 +92,21 @@ class NativePackagingTests(unittest.TestCase):
             self.assertEqual(catalog["format"], "orca-native-helpers-v1")
             self.assertEqual(catalog["version"], "1.4.0")
             descriptors = {item["asset"]: item for item in catalog["helpers"]}
-            for name, data in headers().items():
+            self.assertEqual(len(descriptors), 8)
+            for name, data in self.helpers.items():
                 self.assertNotIn("addons/orca/" + name, reader.namelist())
                 self.assertNotIn(name, entries)
                 descriptor = descriptors[Path(name).name]
-                platform, architecture = Path(name).name.removeprefix("credential_helper_").removesuffix(".exe").split(".")
+                platform, architecture = Path(name).name.split("_", 2)[2].removesuffix(".exe").split(".")
                 self.assertEqual((descriptor["platform"], descriptor["architecture"]), (platform, architecture))
                 self.assertEqual((assets / descriptor["asset"]).read_bytes(), data)
                 self.assertEqual(descriptor["sha256"], hashlib.sha256(data).hexdigest())
                 self.assertEqual(descriptor["size"], len(data))
+            for name, data in analysis_sources.items():
+                self.assertEqual(reader.read("addons/orca/" + name), data)
+                self.assertEqual(entries[name]["sha256"], hashlib.sha256(data).hexdigest())
+            self.assertEqual(reader.read("addons/orca/" + packaging.ANALYSIS_NOTICES), self.analysis_notices)
+            self.assertEqual((assets / Path(packaging.ANALYSIS_NOTICES).name).read_bytes(), self.analysis_notices)
             for item in reader.infolist():
                 self.assertEqual(stat.S_IMODE(item.external_attr >> 16), 0o644)
                 self.assertFalse(packaging.native_binary(reader.read(item)))
@@ -99,15 +118,20 @@ class NativePackagingTests(unittest.TestCase):
         self.assertNotEqual(manifest, (self.source / packaging.MANIFEST).read_bytes())
 
     def test_every_missing_platform_blocks_release_without_writing_manifest(self) -> None:
-        for missing, data in headers().items():
+        for missing, data in self.helpers.items():
             with self.subTest(missing=missing):
                 (self.source / missing).unlink()
                 archive = self.root / "missing.zip"
-                with self.assertRaisesRegex(ValueError, "Missing required platform helpers"):
+                error = "Incomplete analysis worker platform set" if missing in packaging.ANALYSIS_WORKERS else "Missing required platform helpers"
+                with self.assertRaisesRegex(ValueError, error):
                     packaging.build(self.source, archive, require_platform_helpers=True, write_manifest=True, helper_assets=self.root / "assets")
                 self.assertFalse(archive.exists())
                 self.assertFalse((self.source / packaging.MANIFEST).exists())
                 (self.source / missing).write_bytes(data)
+        for name in packaging.ANALYSIS_WORKERS:
+            (self.source / name).unlink()
+        with self.assertRaisesRegex(ValueError, "Incomplete analysis worker platform set"):
+            packaging.build(self.source, self.root / "no-analysis.zip", require_platform_helpers=True, helper_assets=self.root / "no-analysis")
 
     def copy_isolated_components(self) -> None:
         for name in ISOLATED_EDITOR_FILES + ISOLATED_PYTHON_FILES:
@@ -208,12 +232,12 @@ class NativePackagingTests(unittest.TestCase):
         self.assert_isolated_build_rejected("Isolated Python runtime version")
 
     def test_wrong_native_format_architecture_and_truncated_pe_are_rejected(self) -> None:
-        good = headers()
+        good = self.helpers
         for name in good:
             bad = {**good, name: b"not a native executable"}
             with self.subTest(name=name), self.assertRaises(ValueError):
                 packaging.validate_platform_helpers(bad)
-        bad = {**good, "native/credential_helper_macos.arm64": good["native/credential_helper_macos.x86_64"]}
+        bad = {**good, "native/analysis_worker_macos.arm64": good["native/analysis_worker_macos.x86_64"]}
         with self.assertRaises(ValueError):
             packaging.validate_platform_helpers(bad)
         for offset in (0, 127, 0xFFFFFFFF):
@@ -223,9 +247,13 @@ class NativePackagingTests(unittest.TestCase):
                 packaging.validate_platform_helpers({**good, "native/credential_helper_windows.x86_64.exe": bytes(broken)})
 
     def test_unknown_helper_names_and_in_addon_output_are_rejected(self) -> None:
-        (self.source / "native/credential_helper_macos.aarch64").write_bytes(b"wrong filename")
-        with self.assertRaisesRegex(ValueError, "Unknown credential helper filename"):
-            packaging.build(self.source, self.root / "wrong.zip")
+        for component, name in (("credential helper", "credential_helper_macos.aarch64"),
+                                ("analysis worker", "analysis_worker_linux.arm64")):
+            path = self.source / "native" / name
+            path.write_bytes(b"wrong filename")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Unknown " + component + " filename"):
+                packaging.build(self.source, self.root / "wrong.zip")
+            path.unlink()
         with self.assertRaisesRegex(ValueError, "outside the source addon"):
             packaging.build(self.source, self.source / "release.zip", write_manifest=True)
         self.assertFalse((self.source / "release.zip").exists())
@@ -237,8 +265,10 @@ class NativePackagingTests(unittest.TestCase):
             ("extra.dll", b"not text source"),
             ("native/isolated_runtime.pyc", b"Python bytecode is not source"),
             ("native/runtime.dat", b"\0asm\x01\0\0\0"),
+            ("native/analysis/guest/python.wasm", b"\0asm\x01\0\0\0"),
         ]:
             path = self.source / name
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(data)
             with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Compiled files"):
                 packaging.build(self.source, self.root / "bad.zip")
@@ -248,20 +278,22 @@ class NativePackagingTests(unittest.TestCase):
         archive = self.root / "plain.zip"
         packaging.build(self.source, archive)
         with zipfile.ZipFile(archive) as reader:
-            self.assertFalse(any("credential_helper_" in name for name in reader.namelist()))
+            for name in self.helpers:
+                self.assertNotIn("addons/orca/" + name, reader.namelist())
         with self.assertRaisesRegex(ValueError, "separate --helper-assets"):
             packaging.build(self.source, self.root / "official.zip", require_platform_helpers=True)
         with self.assertRaisesRegex(ValueError, "outside the addon"):
             packaging.build(self.source, self.root / "inside.zip", helper_assets=self.source / "assets")
 
     def test_partial_developer_catalog_and_no_overwrite(self) -> None:
-        for name in headers():
-            if "linux" not in name:
+        for name in self.helpers:
+            if name != "native/analysis_worker_linux.x86_64":
                 (self.source / name).unlink()
         assets = self.root / "assets"
         packaging.build(self.source, self.root / "local.zip", helper_assets=assets)
         with zipfile.ZipFile(self.root / "local.zip") as reader:
-            self.assertEqual(len(json.loads(reader.read("addons/orca/native_helpers.json"))["helpers"]), 1)
+            catalog = json.loads(reader.read("addons/orca/native_helpers.json"))
+            self.assertEqual([item["asset"] for item in catalog["helpers"]], ["analysis_worker_linux.x86_64"])
         with self.assertRaisesRegex(ValueError, "overwrite an existing helper"):
             packaging.build(self.source, self.root / "again.zip", helper_assets=assets)
 
@@ -274,6 +306,8 @@ class NativePackagingTests(unittest.TestCase):
         self.assertFalse((self.root / "changed.zip").exists())
 
     def test_plain_packaging_preserves_only_a_version_matched_source_catalog(self) -> None:
+        for name in packaging.ANALYSIS_WORKERS:
+            (self.source / name).unlink()
         packaging.build(self.source, self.root / "first.zip", helper_assets=self.root / "assets", write_manifest=True)
         path = self.source / packaging.HELPER_CATALOG
         original = path.read_bytes()
@@ -295,7 +329,7 @@ class NativePackagingTests(unittest.TestCase):
         self.assertFalse(archive.exists())
 
     def test_pdf_worker_assets_and_required_notices(self) -> None:
-        fixtures = {name.replace("credential_helper_", "pdf_worker_"): data for name, data in headers().items()}
+        fixtures = headers("pdf_worker")
         linux = "native/pdf_worker_linux.x86_64"
         scripts = self.source / "scripts"
         scripts.mkdir()
@@ -322,7 +356,7 @@ class NativePackagingTests(unittest.TestCase):
         with zipfile.ZipFile(archive) as reader:
             self.assertEqual(reader.read("addons/orca/" + packaging.PDF_NOTICES), notices)
             catalog = json.loads(reader.read("addons/orca/" + packaging.HELPER_CATALOG))
-            self.assertEqual(len(catalog["helpers"]), 8)
+            self.assertEqual(len(catalog["helpers"]), 12)
             descriptors = {item["asset"]: item for item in catalog["helpers"]}
             for name, data in fixtures.items():
                 self.assertNotIn("addons/orca/" + name, reader.namelist())
@@ -332,6 +366,31 @@ class NativePackagingTests(unittest.TestCase):
                 self.assertEqual(descriptor["sha256"], hashlib.sha256(data).hexdigest())
                 self.assertEqual((published / Path(name).name).read_bytes(), data)
             self.assertEqual((published / Path(packaging.PDF_NOTICES).name).read_bytes(), notices)
+
+    def test_analysis_worker_has_its_own_size_cap_and_requires_notices(self) -> None:
+        name = "native/analysis_worker_linux.x86_64"
+        worker = self.source / name
+        archive = self.root / "analysis.zip"
+        assets = self.root / "analysis-assets"
+        notices = self.source / packaging.ANALYSIS_NOTICES
+        for missing in (None, b"", b" \n"):
+            if missing is None:
+                notices.unlink()
+            else:
+                notices.write_bytes(missing)
+            with self.subTest(notices=missing), self.assertRaisesRegex(ValueError, "Analysis worker redistribution requires its third-party notices"):
+                packaging.build(self.source, archive, require_platform_helpers=True, helper_assets=assets)
+            self.assertFalse(archive.exists())
+            self.assertFalse(assets.exists())
+        notices.write_bytes(self.analysis_notices)
+        with worker.open("r+b") as stream:
+            stream.truncate(packaging.MAX_ANALYSIS_WORKER + 1)
+        with self.assertRaisesRegex(ValueError, "bounded file/count/size contract"):
+            packaging.build(self.source, archive, require_platform_helpers=True, helper_assets=assets)
+        with worker.open("r+b") as stream:
+            stream.truncate(packaging.MAX_ANALYSIS_WORKER)
+        packaging.build(self.source, archive, require_platform_helpers=True, helper_assets=assets)
+        self.assertEqual((assets / worker.name).stat().st_size, 32 * 1024 * 1024)
 
 
 if __name__ == "__main__":

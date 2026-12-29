@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
 
-const PROVIDER_IDS := ["anthropic", "azure", "custom", "deepseek", "gemini", "lmstudio", "local_openai", "martllm", "mistral", "ollama", "openai", "openrouter", "orca_cloud", "qwen", "trustedrouter", "xai", "zhipu"]
+const PROVIDER_IDS := ["anthropic", "azure", "custom", "deepseek", "gemini", "lmstudio", "local_openai", "mistral", "ollama", "openai", "openrouter", "orca_cloud", "qwen", "xai", "zhipu", "trustedrouter", "martllm"]
 
 
 static func get_provider(provider_id: String):

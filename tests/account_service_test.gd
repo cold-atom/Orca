@@ -29,9 +29,11 @@ class MemoryVault:
 class FixtureService:
 	extends AccountService
 	var calls: Array = []
+	var catalog: Array = []
+	var catalog_token := ""
 	var rotations := 0
 	var delay_refresh := false
-	func _request(path: String, _method: int, body: Dictionary = {}, _token: String = "") -> Dictionary:
+	func _request(path: String, _method: int, body: Dictionary = {}, token: String = "") -> Dictionary:
 		calls.append(path)
 		if path == "/v1/auth/token/refresh":
 			rotations += 1
@@ -41,7 +43,8 @@ class FixtureService:
 		if path == "/v1/account":
 			return {"success": true, "body": {"account": {"id": "account-a", "display_name": "Developer"}, "allowance": {"currency": "USD", "units_per_currency": 1000000, "available_units": 5000000, "reserved_units": 0}}}
 		if path == "/v1/models":
-			return {"success": true, "body": {"data": []}}
+			catalog_token = token
+			return {"success": not token.is_empty(), "body": {"data": catalog.duplicate(true)}}
 		if path == "/v1/auth/logout":
 			return {"success": true, "body": {"signed_out": true}}
 		return {"success": true, "body": {}}
@@ -93,6 +96,59 @@ func _test_full_context_catalog() -> void:
 	var bad_price := raw.duplicate(true)
 	bad_price["pricing"]["context_tiers"][0]["context_threshold"] = 922001
 	check(CloudProvider.normalize_catalog({"data": [bad_price]}).is_empty(), "unreachable context price tiers cannot silently misreport hosted costs")
+
+
+func _test_file_analysis_catalog(service: FixtureService) -> void:
+	var raw := {"context_window": 32768, "max_output_tokens": 8192,
+		"effort": {"supported_levels": ["default"]},
+		"orca": {"protocol": "chat_completions", "tools": true, "continuation_style": "standard",
+			"capability_version": "fixture-v1", "availability": "available", "access": {"allowed": true},
+			"agent": {"status": "operator_verified", "capability_version": "fixture-v1", "tool_contract": "orca-tools-v1"},
+			"context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32,
+				"tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": false}}}
+	var cases := [
+		["legacy", {}, false, false],
+		["metadata", {"file_references": true}, true, false],
+		["analysis-alone", {"isolated_analysis": true}, false, true],
+		["both", {"file_references": true, "isolated_analysis": true}, true, true],
+		["string", {"file_references": "true", "isolated_analysis": true}, false, true],
+		["number", {"file_references": true, "isolated_analysis": 1}, true, false],
+		["null", {"file_references": null, "isolated_analysis": {}}, false, false],
+		["false", {"file_references": false, "isolated_analysis": false}, false, false],
+		["bad-revision", {"capability_version": 1, "file_references": true, "isolated_analysis": true}, false, false],
+	]
+	for entry in cases:
+		var record := raw.duplicate(true)
+		record["id"] = entry[0]
+		record["orca"].merge(entry[1], true)
+		service.catalog.append(record)
+	await service.refresh_account()
+	check(not service.catalog_token.is_empty() and service.models.size() == cases.size(), "file analysis flags come from the authenticated catalog request")
+	if service.models.size() != cases.size():
+		service.catalog.clear()
+		return
+	for entry in cases:
+		var record := service.model_record(entry[0])
+		var profile := service.profile_config(entry[0])
+		check(record.get("file_references") == entry[2] and record.get("isolated_analysis") == entry[3]
+			and profile["hosted_file_references"] == entry[2] and profile["hosted_isolated_analysis"] == entry[3],
+			"only strict file analysis catalog flags reach the profile: " + entry[0])
+		check(CloudProvider.supports_file_references(profile) == entry[2]
+			and CloudProvider.supports_isolated_analysis(profile) == (entry[2] and entry[3]),
+			"isolated analysis requires both catalog flags: " + entry[0])
+	var snapshot := service.profile_config("both")
+	var disconnected := AccountService.new()
+	disconnected.models.assign(service.models)
+	check(not disconnected.profile_config("both")["hosted_file_references"]
+		and not disconnected.profile_config("both")["hosted_isolated_analysis"], "a disconnected profile does not expose cached analysis flags")
+	disconnected.free()
+	service.catalog[3]["orca"]["isolated_analysis"] = false
+	await service.refresh_account()
+	check(CloudProvider.supports_isolated_analysis(snapshot)
+		and not CloudProvider.supports_isolated_analysis(service.profile_config("both")), "catalog refresh does not mutate a captured profile")
+	service.models[3]["file_references"] = "true"
+	check(not service.profile_config("both")["hosted_file_references"], "profile projection rechecks strict flags")
+	service.catalog.clear()
 
 
 func _test_legacy_external_save_history() -> void:
@@ -253,6 +309,7 @@ func _run() -> void:
 	while results.size() < 2:
 		await process_frame
 	check(service.rotations == 3 and results["one"].get("success", false) and results["two"].get("token") == results["one"].get("token"), "simultaneous consumers share one refresh")
+	await _test_file_analysis_catalog(service)
 	service.models = CloudProvider.normalize_catalog({"data": [{"id": "model-fixture", "name": "Fixture", "context_window": 32768, "max_output_tokens": 8192, "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "tools": true, "agent": {"status": "operator_verified", "capability_version": "test-v1", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": false}, "continuation_style": "standard", "capability_version": "test-v1", "availability": "available", "access": {"allowed": true}}}]})
 	var profile := service.profile_config("model-fixture")
 	check(ImageCapability.resolve(profile) == "unsupported", "missing hosted image metadata remains text-only")

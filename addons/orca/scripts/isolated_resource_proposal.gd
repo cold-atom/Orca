@@ -28,12 +28,14 @@ const MESSAGES := {
 const EndpointPolicy = preload("res://addons/orca/scripts/endpoint_policy.gd")
 
 
-static func python_catalog(provider_endpoint: String) -> Dictionary:
+static func python_catalog(provider_endpoint: String, portable_version: String = "") -> Dictionary:
 	# These records come only from the shipped catalog. The credential-free
 	# worker accepts their IDs, never a URL, path or package name from chat.
 	var provider_origin: String = EndpointPolicy.inspect_endpoint(provider_endpoint).get("origin", "")
 	var offers := {}
 	var dependency := Catalog.dependency()
+	if not portable_version.is_empty():
+		dependency["requires_version"] = portable_version
 	var artifact := EndpointPolicy.inspect_endpoint(dependency["url"])
 	if artifact.get("success", false) and artifact["origin"] != provider_origin:
 		dependency.make_read_only()

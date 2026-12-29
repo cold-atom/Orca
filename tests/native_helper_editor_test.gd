@@ -14,7 +14,7 @@ class FixtureHelper extends Helper:
 		call_deferred("_automatic_startup")
 	func automatic_downloads_enabled() -> bool: return true
 	func executable() -> String: return "/fixture/verified-helper" if installed else ""
-	func _install_once() -> bool:
+	func _install_once(_authorized: Callable = Callable()) -> bool:
 		installs += 1
 		_set_state("downloading", "Preparing fixture helper…")
 		await get_tree().create_timer(0.4).timeout

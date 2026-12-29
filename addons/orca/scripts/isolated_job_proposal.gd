@@ -109,7 +109,7 @@ static func _python_description(previews: bool, multiple_inputs: bool) -> String
 		input_description = "Use exactly one of input_id at /inputs/0 or input_ids mapped in order to /inputs/0, /inputs/1, etc. Inputs are read-only. "
 	var description := ("Work only, alone in the response. Prefer standard inspection for supported formats. "
 		+ "Propose exact Python source for user Run review. "
-		+ "Runs with /usr/bin/python3 -I -S -B /fixture/program and literal arguments in sys.argv[1:]. "
+		+ "Runs python3 -I -S -B /fixture/program in the isolated runtime with literal arguments in sys.argv[1:]. "
 		+ "Use verified modules from list_isolated_tools or a separately prepared library; no network. "
 		+ input_description
 		+ "Write /work/summary.json (UTF-8, at most 16 KiB) with exactly coverage and data, e.g. "
@@ -155,7 +155,13 @@ static func environment(scope: Dictionary, arguments: Dictionary, prepared: Dict
 	if result["runtime_id"] == Preview.PYTHON_RUNTIME_ID:
 		result["command"] = "/usr/bin/python3"
 		result["interpreter_flags"] = ["-I", "-S", "-B"]
-		result["working_directory"] = WORK_DIRECTORY
+		if scope.get("portable", false):
+			result["platform"] = "wasm32-wasi"
+			result["command"] = "/runtime/python.wasm"
+			result["working_directory"] = "/"
+			result["scratch"] = WORK_DIRECTORY
+		else:
+			result["working_directory"] = WORK_DIRECTORY
 		if scope.get("previews", false):
 			result["preview"] = Preview.PATH
 		if arguments.is_empty() and versions.has("sqlite3"):

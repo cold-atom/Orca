@@ -15,6 +15,7 @@ const TEXT_COVERAGE_FIELDS := ["no_text_pages", "text_limit_pages", "unreadable_
 const MAX_JSON := 3584
 const MAX_EDGE := 1200
 const DEADLINE_MS := 10500
+const RENDER_DEADLINE_MS := 13500 # Allow the native 13 s watchdog plus pipe and exit observation.
 const MISSING_ERROR := "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
 const LIMIT_ERROR := "PDF attachments allow up to 8 MiB per file and 16 MiB per message."
 const FILE_ERROR := "Choose a readable PDF file. PDF attachments allow up to 8 MiB per file."
@@ -35,8 +36,9 @@ func run(source: PackedByteArray, args: Dictionary, executable: String, tree: Sc
 		return {"error": CANCELLED}
 	if executable.is_empty():
 		return {"error": MISSING_ERROR}
+	var deadline_ms := RENDER_DEADLINE_MS if args.get("action") == "render" else DEADLINE_MS
 	var reply := await exchange(source, JSON.stringify(args).to_utf8_buffer(), executable,
-		"--inspect-pdf-v1", "OPD1", MAX_JSON, Images.MAX_IMAGE_BYTES, DEADLINE_MS, tree, authorized)
+		"--inspect-pdf-v1", "OPD1", MAX_JSON, Images.MAX_IMAGE_BYTES, deadline_ms, tree, authorized)
 	if reply.has("cancelled"): return {"error": CANCELLED}
 	return _validate_reply(reply, args)
 

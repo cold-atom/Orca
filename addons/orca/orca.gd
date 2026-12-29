@@ -256,7 +256,9 @@ func _on_install_requested(operation: String) -> void:
 		update_service.show_error(str(launched.get("error", blocked if not blocked.is_empty() else "Conversation could not be saved.")))
 		_updating = false
 		return
-	update_service.hand_off()
+	if not update_service.hand_off():
+		_updating = false
+		return
 	# The independent updater waits for this exact editor process to exit. It
 	# replaces the addon only afterward and reopens the same project/binary.
 	get_tree().quit()

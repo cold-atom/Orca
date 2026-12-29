@@ -75,12 +75,13 @@ func identity() -> String:
 func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 	effort = "default" # Managed deployments use the operator-tested server default.
 	var record := model_record(model_id)
+	var principal := identity()
 	var result := {
 		"provider": "orca_cloud", "base_url": CloudProvider.BASE_URL, "model": model_id,
 		"api_key": "", "reasoning_effort": effort, "api_mode": "chat_completions",
 		"continuation_style": str(record.get("continuation_style", "standard")),
 		"agent_compatibility": {}, # Managed readiness is operator-owned, not a user toggle.
-		"hosted_identity": identity(), "capability_version": str(record.get("capability_version", "")),
+		"hosted_identity": principal, "capability_version": str(record.get("capability_version", "")),
 		"hosted_context_window": int(record.get("context_window", 0)),
 		"hosted_output_tokens": mini(8192, int(record.get("max_output_tokens", 8192))),
 		"hosted_image_input": bool(record.get("image_input", false)),
@@ -97,6 +98,8 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_local_asset_import": typeof(record.get("local_asset_import")) == TYPE_BOOL and record.get("local_asset_import") == true,
 		"hosted_asset_references": typeof(record.get("asset_references")) == TYPE_BOOL and record.get("asset_references") == true,
 		"hosted_text_attachments": typeof(record.get("text_attachments")) == TYPE_BOOL and record.get("text_attachments") == true,
+		"hosted_file_references": not principal.is_empty() and typeof(record.get("file_references")) == TYPE_BOOL and record["file_references"],
+		"hosted_isolated_analysis": not principal.is_empty() and typeof(record.get("isolated_analysis")) == TYPE_BOOL and record["isolated_analysis"],
 		"hosted_configured_commands": typeof(record.get("configured_commands")) == TYPE_BOOL and record.get("configured_commands") == true,
 		"hosted_project_files": typeof(record.get("project_files")) == TYPE_BOOL and record.get("project_files") == true,
 		"hosted_mcp_inspection": typeof(record.get("mcp_inspection")) == TYPE_BOOL and record.get("mcp_inspection") == true,

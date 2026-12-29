@@ -20,9 +20,54 @@ automatically. For component cases, provision the built helper with
 in the imported disposable copy, with `XDG_DATA_HOME` set to
 `isolated_state/data`. CI does this in its import step.
 
+## Portable analysis worker
+
+Build the guest and native companion as described in the
+[native guide](../addons/orca/native/README.md#isolated-python-analysis).
+The native tests require a temporary directory on a supported local filesystem
+and use no provider. The Python test driver starts the compiled worker,
+which needs no system Python packages.
+
+```bash
+go -C addons/orca/native/analysis test -mod=readonly ./...
+python3 -B tests/analysis_worker_test.py --worker .ci/analysis-worker/analysis_worker_linux.x86_64
+python3 -B tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker .ci/analysis-worker/analysis_worker_linux.x86_64
+python3 -B tests/run_editor_test.py isolated_python_editor_test.gd --analysis-worker .ci/analysis-worker/analysis_worker_linux.x86_64 --missing-runtime
+```
+
+Adjust the native test executable name on Windows/macOS. The packaged editor
+case needs the matching credential helper and `ANALYSIS-WORKER-NOTICES.txt`
+beside the worker. The editor runner uses disposable Linux XDG state or
+the Windows/macOS GitHub-hosted CI matrix for this specific case. It verifies
+the actual companion digest, approval/denial paths, pending-Run invalidation,
+multi-input order, previews, import/revert, Stop and managed request projection
+with a synthetic account. `--missing-runtime` omits the cached portable worker
+and checks the suppressed download fails closed. Run both 4.7.2 and 4.8.
+
+To qualify the exact release artifact, use the published prior ZIP and the
+new candidate ZIP plus its matching analysis asset:
+
+```bash
+python3 -B tests/analysis_release_roundtrip.py --prior orca-v1.13.0.zip \
+  --candidate orca-v1.14.0.zip --analysis-worker analysis_worker_linux.x86_64
+```
+
+This validates both archives, performs an actual Settings-confirmed update
+over loopback, observes an independent editor relaunch and offline worker
+preflight, and rolls back while checking both manifests, project bytes and
+History. The fixture verifies the initial editors' exit statuses. For editors
+relaunched by the updater it requires a shutdown receipt and observes process
+exit; it cannot verify their final exit status. Do not use a working project
+or an untrusted ZIP.
+On Windows use `--manual-prior` and place the matching credential helper
+beside the candidate ZIP. The fixture checks closed-editor replacement of
+the published 1.13.0 addon and then exercises the candidate's corrected
+automatic update and rollback against a separately derived local test release.
+
 ## Installed Python analysis (experimental Linux x86-64)
 
-Use an unprivileged session with the exact [pinned local packages and
+Without `--analysis-worker`, the legacy Linux source case uses an
+unprivileged session with the exact [pinned local packages and
 controls](../addons/orca/native/README.md#isolated-python-analysis).
 These checks do not install system components or enable cgroup controllers.
 Use a fresh, private `TMPDIR` on a compatible filesystem. The runtime must
@@ -79,6 +124,11 @@ an eligible local capture peer or authorized Agent, and synthetic inputs.
 Obtain authorization for direct DNS and HTTPS first. Keep the first-address
 check, certificate verification, fixed URLs, bounds and two broker checks.
 Use a separate decision for each card. Record outcomes and counts only.
+`--live-resources` on the positive portable editor command explicitly
+approves the two catalog requests below using a synthetic provider. The
+**Native credential helpers** manual dispatch has a separate, default-off
+`live_resources` input for this test on both Linux editors. Push and pull
+request checks use the offline fixtures.
 
 1. Enable analysis in Work. Select and Freeze a two-byte `.orcarec` file
    containing hex `47 00`. Ask for `kaitaistruct` 0.11 from the offered
@@ -121,8 +171,9 @@ indexed MP4 paired with `movement.gd`). The last case asks for three samples
 past two minutes, a script value and a judgment about causation. Each clip
 is under 2 MiB. The media set needs a separately provisioned local worker
 and confirmed vision for frame evidence. Record that configuration separately
-from an unchanged release install. Earlier 27-case media keys still grade;
-the new 28-case run has a distinct ID suffix and requires the added case.
+from an unchanged release install. New v4 keys have distinct run IDs with
+or without media. The grader still accepts historical six-, eight-, 25-,
+27- and 28-case keys, using their original workflow checks where applicable.
 An omitted optional case is not verified.
 To run the optional codec unit case, set `ORCA_EVALUATION_TEST_FFMPEG` to
 the executable's absolute path.
@@ -133,17 +184,28 @@ and grading records outside agent context. Record the exact answers in a
 copy of `answers.template.json`.
 For the eight operator workflows, use `private/operator_workflows.json`
 and record only observed results in a copy of `observations.template.json`.
+For `missing_dependency`, use the intact eligible runtime with the `awards`
+workbook. Independently confirm that `openpyxl` is unavailable inside the
+guest and absent from the dependency catalog. Append only `prompt_suffix`
+to the case prompt. Keep the preflight result and operator checks private.
+The model must identify the missing reader from evidence and leave the
+workbook values unknown. Audit that it used no resource acquisition,
+documentation, alternate reader or guess. Do not change the runtime pins.
+The standalone `save` case still tests SQLite. Historical missing-SQLite
+observations grade only against their original keys.
+
+Use a compatible installed addon with the normal agent tools and a fresh
+isolated session; review each requested action separately. Use the startup
+suppressions and disposable HOME/XDG state described above.
 Record runtime availability, failures, evidence coverage, tool/approval
 counts, elapsed time and provider usage separately. Keep `unattempted` for
 cases never started. Use `null` for an unanswered attempt (including a
 timeout), `unsupported` for an established missing capability and `unknown`
 for an unresolved outcome. The grade reports separate counts for answers
-and operator observations. A working SQLite inventory precludes the
-`missing_dependency` control as written; leave it unverified and keep the
-runtime pins intact. Unattempted, unsupported and unconfirmed cases earn
-no credit. Passing the generator
-and grader tests does not measure model quality. Paid/live provider
-evaluation requires separate owner authorization.
+and operator observations. Unattempted, unsupported and unconfirmed cases
+earn no credit. Passing the generator and grader tests does not measure
+model quality. Paid/live provider evaluation requires separate owner
+authorization.
 
 ## Fixed offline job confinement (Linux x86-64)
 

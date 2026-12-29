@@ -581,10 +581,10 @@ func _apply_scaled_geometry() -> void:
 	model_label.custom_minimum_size = UiMetrics.scaled_vector(Vector2(82, 24))
 	image_button.show()
 	image_button.custom_minimum_size = UiMetrics.scaled_vector(Vector2(28, 28))
-	image_icon_view.offset_left = -UiMetrics.scaled(11)
-	image_icon_view.offset_top = -UiMetrics.scaled(11)
-	image_icon_view.offset_right = UiMetrics.scaled(11)
-	image_icon_view.offset_bottom = UiMetrics.scaled(11)
+	image_icon_view.offset_left = -UiMetrics.scaled(10)
+	image_icon_view.offset_top = -UiMetrics.scaled(10)
+	image_icon_view.offset_right = UiMetrics.scaled(10)
+	image_icon_view.offset_bottom = UiMetrics.scaled(10)
 	for button in [new_session_button, history_button, settings_button]:
 		button.custom_minimum_size = UiMetrics.scaled_vector(Vector2(28, 28))
 	send_button.custom_minimum_size = UiMetrics.scaled_vector(Vector2(42, 34))
@@ -882,8 +882,8 @@ func _attach_files(paths, from_picker: bool = false) -> bool:
 	var file_references := _draft_file_references.duplicate()
 	var observations: Array = []
 	var profile := _current_reference_profile()
-	var anchor_sources: bool = not profile.is_empty() and agent_controller.get_mode() == AgentController.AgentMode.BUILD \
-		and ReferenceSnapshots.supported()
+	var anchor_sources: bool = not profile.is_empty() and agent_controller.can_freeze_file_references() \
+		and ReferenceSnapshots.supported() and not _reference_snapshots.portable_needs_download()
 	for path in batch["reference_paths"]:
 		if file_references.has(path):
 			continue
@@ -1253,10 +1253,12 @@ func _reference_freeze_reason(path: String, record: Dictionary, profile: String)
 		return FileReferences.WORK_ERROR
 	if record.get("state") == "ready":
 		return ""
+	if not agent_controller.can_freeze_file_references() or not ReferenceSnapshots.supported():
+		return FileReferences.UNAVAILABLE_ERROR
+	if _reference_snapshots.portable_needs_download():
+		return FileReferences.DOWNLOAD_ERROR
 	if record.has("freeze_error"):
 		return record["freeze_error"]
-	if not ReferenceSnapshots.supported():
-		return FileReferences.UNAVAILABLE_ERROR
 	if not record.has("selection") or _reference_profile != profile:
 		return FileReferences.RESELECT_ERROR
 	if path.begins_with("res://") and EditorContext.has_unsaved_file(path):

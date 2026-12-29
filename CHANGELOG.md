@@ -2,13 +2,18 @@
 
 All notable changes to Orca are documented in this file.
 
-## Unreleased
+## 1.14.0
 
-- **Experimental isolated file analysis** for eligible local/BYOK Work sessions on verified Linux x86-64 installations. Review Python programs that inspect up to four frozen files (128 MiB combined), then choose whether to share structured evidence or a PNG preview. Includes read-only standalone SQLite, XML and local setup diagnostics. Optional library and documentation requests use a fixed, discoverable catalog. Off by default.
+**Agent File Analysis** · Release candidate for Godot 4.7.2 and 4.8.
+
+- **Experimental isolated file analysis** for eligible Work sessions. The optional verified companion runs Python locally in WebAssembly on Linux/Windows x86-64 and macOS Intel/Apple Silicon. Review programs that inspect up to four frozen files (128 MiB combined), then choose whether to share structured evidence or a PNG preview. Includes standalone SQLite, XML and setup diagnostics. Library and documentation requests use a fixed, discoverable catalog. Off by default.
+- Managed models require a matching Cloud deployment and refreshed catalog. File listing, isolated analysis and project publication have separate capability checks.
+- Added TrustedRouter and MartLLM provider support.
+- Corrected updater lock cleanup after a successful rollback.
 - Improved compressed audio timing, late indexed video sampling and portrait H.264 decoding. Mislabeled PDFs are rejected at text intake. OpenAI model discovery filters eligible IDs before applying its result cap.
 - File copies expire independently. Attachment cards show their routes and operation labels; History checks private attachment fields consistently and retires echoed tool handles. Mixed file investigations can retain evidence reads under context pressure, and read-only batches save History once.
 - History fits large conversations with less repeated validation and serialization, preserving the existing storage cap and recovery checkpoints.
-- Attach unfamiliar formats as file references. Eligible local or bring-your-own-key Agents can list bounded file details for one turn. In Work on supported Linux systems, **Freeze** keeps the selected revision in a private temporary copy; file contents stay on the computer.
+- Attach unfamiliar formats as file references. Eligible Agents can list bounded file details for one turn. In Work, **Freeze** keeps the selected revision in a private temporary copy; file contents stay on the computer until you share evidence.
 - Choose **Freeze multiple files…** in Work to review up to four exact selections at once. Completed copies stay ready if a subsequent copy is cancelled or fails.
 - Attach PDFs in Plan or Work with a compatible BYOK or local Agent. Ask for metadata, page counts, text ranges and literal search. Vision-capable models can inspect selected rendered pages. PDFs are processed locally for one turn, with no raw upload or local OCR.
 - Inspect selected frames in indexed MP4 and WebM up to five minutes long (16 MiB per file), and bounded audio levels, with the separately provisioned experimental Linux x86-64 media worker. A distinct, confirmed direct-input route sends one eligible PCM WAV to OpenAI `gpt-audio-1.5` for a text reply.

@@ -9,7 +9,6 @@ class FixtureService:
 	var project := ""
 	var origin := ""
 	func _project_root() -> String: return project
-	func _runner_root(_project: String) -> String: return project.path_join("runner")
 	func _transport_url(url: String) -> String:
 		if url == RELEASE_API: return origin + "/latest"
 		if url.begins_with(DOWNLOAD_ROOT): return origin + "/download"
@@ -31,6 +30,16 @@ func _run() -> void:
 		quit(1)
 		return
 	var project: String = setup["project"]
+	if setup.get("operation") == "leave-lock":
+		check((await Package.acquire_lock(project, OS.get_process_id())).get("success", false), "owned lock recorded before fixture exits")
+		print("Left fixture lock")
+		quit(0 if failures == 0 else 1)
+		return
+	if setup.get("operation") == "process-probe":
+		await _test_process_probe(project, int(setup["live_pid"]))
+		print("Update process verification: " + ("PASS" if failures == 0 else "FAIL"))
+		quit(0 if failures == 0 else 1)
+		return
 	if setup.get("operation") == "inspect-trees":
 		for item in setup["cases"]:
 			var inspected := Package.inspect_tree(item["tree"], item.get("hash", ""))
@@ -61,7 +70,22 @@ func _run() -> void:
 		print("Repository update package: " + ("PASS" if failures == 0 else str(result)))
 		quit(0 if failures == 0 else 1)
 		return
-	if setup.get("operation") in ["roundtrip", "download-failure", "cancel-download"]:
+	if setup.get("operation") == "unavailable-windows-helper":
+		var service := FixtureService.new()
+		service.project = project
+		root.add_child(service)
+		service.installed_version = "1.3.0"
+		service.release = {"version": "1.4.0"}
+		var before := Package.inspect_tree(project.path_join("addons/orca"))
+		var rejected := await service.prepare_update()
+		check("verified Windows update helper is unavailable" in rejected.get("error", ""), "unverified helper is denied before contacting transport")
+		check(service._installer.is_empty() and not DirAccess.dir_exists_absolute(project.path_join(Package.WORKSPACE)), "no lock or installer with an unverified helper")
+		check(Package.inspect_tree(project.path_join("addons/orca"), before["hash"]).get("success", false), "unverified helper leaves addon bytes intact")
+		service.free()
+		print("Unavailable Windows helper: " + ("PASS" if failures == 0 else "FAIL"))
+		quit(0 if failures == 0 else 1)
+		return
+	if setup.get("operation") in ["roundtrip", "download-failure", "cancel-download", "abandon-handoff"]:
 		var service := FixtureService.new()
 		service.project = project
 		service.origin = setup["origin"]
@@ -97,11 +121,19 @@ func _run() -> void:
 		if prepared.get("success", false):
 			var launch: Dictionary = await service.launch_installer(prepared)
 			check(launch.get("success", false), "independent installer verified READY")
-			check(Package.inspect_tree(project.path_join("addons/orca"))["manifest"]["version"] == "1.3.0", "installer does not mutate while owner process is alive")
-			if launch.get("success", false) and failures == 0:
-				service.hand_off()
-				quit(0)
-				return
+			if launch.get("success", false) and setup.get("operation") == "abandon-handoff":
+				await _abandon_handoff(service, prepared)
+			elif launch.get("success", false):
+				# A same-frame check can race an installer that misidentifies a
+				# live parent as exited. Keep the confirmed parent alive.
+				await create_timer(1.0).timeout
+				var workspace := project.path_join(Package.WORKSPACE)
+				check(Package.inspect_tree(project.path_join("addons/orca"), prepared["old_hash"]).get("success", false), "installed bytes are unchanged while the editor is alive")
+				check(not DirAccess.dir_exists_absolute(workspace.path_join("backup")) and Package.read_json(workspace.path_join("worker.json")).get("state") == "waiting", "installer waits and does not start replacing files")
+				if failures == 0:
+					check(service.hand_off(), "exact editor COMMIT reaches the owned installer")
+					quit(0 if failures == 0 else 1)
+					return
 		print(service.status)
 		service.free()
 	else:
@@ -128,10 +160,11 @@ func _run() -> void:
 			check(Package.write_json(workspace["root"].path_join("transaction.json"), {"format": Package.FORMAT, "old_hash": old["hash"], "new_hash": good["hash"], "state": "prepared"}), "interrupted transaction recorded")
 			check(DirAccess.rename_absolute(target, backup) == OK, "simulated original directory move")
 			check(Package.recover(project).get("success", false) and DirAccess.dir_exists_absolute(target), "missing-addon interruption recovers the original")
-			var lock := Package.acquire_lock(project, OS.get_process_id())
+			var lock := await Package.acquire_lock(project, OS.get_process_id())
 			check(lock.get("success", false), "exclusive preparation lock")
-			check(not Package.acquire_lock(project, OS.get_process_id()).get("success", false), "second installer cannot steal a live lock")
-			Package.release_lock(workspace["root"], OS.get_process_id())
+			check(not (await Package.acquire_lock(project, OS.get_process_id())).get("success", false), "second installer cannot steal a live lock")
+			if lock.get("success", false):
+				_check_lock_release(workspace["root"])
 			var restaged := Package.extract_archive(setup["archive"], stage, "1.4.0", setup["digest"], "4.7.2")
 			check(restaged.get("success", false) and Package.install(project, old["hash"], good["hash"]).get("success", false), "prepare independent rollback-conflict controls")
 			var backup_script := backup.path_join("orca.gd")
@@ -156,6 +189,83 @@ func _run() -> void:
 		check(not Package.inspect_tree(project.path_join("addons/orca")).get("success", false), "modified installation refused")
 	print("Update package fixture: " + ("PASS" if failures == 0 else "FAIL"))
 	quit(0 if failures == 0 else 1)
+
+
+func _abandon_handoff(service: FixtureService, prepared: Dictionary) -> void:
+	# Only close the retained pipe; the installer itself must detect missing
+	# COMMIT and stop, even though the versioned stage is fully verified.
+	service.close_installer(false)
+	var workspace := service.project.path_join(Package.WORKSPACE)
+	var deadline := Time.get_ticks_msec() + 5000
+	while DirAccess.dir_exists_absolute(workspace.path_join("lock")) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	var outcome := Package.read_json(workspace.path_join("result.json"), 4096)
+	check(not outcome.get("success", true) and "did not commit" in outcome.get("error", ""), "EOF without COMMIT aborts the independent installer")
+	check(not DirAccess.dir_exists_absolute(workspace.path_join("lock")), "abandoned installer releases its exact lock")
+	check(Package.inspect_tree(service.project.path_join("addons/orca"), prepared["old_hash"]).get("success", false)
+		and not DirAccess.dir_exists_absolute(workspace.path_join("backup")), "an uncommitted handoff never replaces addon bytes")
+
+
+func _test_process_probe(project: String, live_pid: int) -> void:
+	for frame in ["READY\n", "banner\r\nREADY\r\n"]:
+		check(Service._installer_ready(frame.to_ascii_buffer()), "complete LF or CRLF READY line accepted")
+	for frame in ["READY", "NOT_READY\n", "READY\r", "READY extra\r\n"]:
+		check(not Service._installer_ready(frame.to_ascii_buffer()), "partial or unrelated READY is not authorization")
+	var workspace := project.path_join(Package.WORKSPACE)
+	var record := workspace.path_join("lock/owner.json")
+	var pid := OS.get_process_id()
+	var probe := Callable()
+	if OS.get_name() == "Windows":
+		var catalog := Package.read_json(project.path_join("fixture-catalog.json"), 8192)
+		var changed := catalog.duplicate(true)
+		for entry in changed["helpers"]:
+			if entry["asset"] == "credential_helper_windows.x86_64.exe":
+				entry["sha256"] = "0".repeat(64)
+		var before := FileAccess.get_file_as_string(record)
+		var denied := await Package.acquire_lock(project, pid, Service.WindowsGuard.state.bind(changed, "1.3.0"))
+		check("Could not verify whether" in denied.get("error", "") and FileAccess.get_file_as_string(record) == before, "unknown process state preserves the original lock")
+		var watch := await Service.WindowsGuard.watch_parent(live_pid, catalog, "1.3.0")
+		check(not watch.is_empty(), "Windows observer pins a live non-child process")
+		if not watch.is_empty():
+			OS.kill(watch.pid) # Only the fixture-owned observer.
+			check(not await Service.WindowsGuard.confirmed_exit(watch), "losing the observer is not proof of editor exit")
+		probe = Service.WindowsGuard.state.bind(catalog, "1.3.0")
+	var acquired := await Package.acquire_lock(project, live_pid, probe)
+	check(acquired.get("success", false), "verified dead owner's lock can be reclaimed")
+	if acquired.get("success", false):
+		var contested := await Package.acquire_lock(project, pid, probe)
+		check("already updating" in contested.get("error", ""), "a different live process's lock cannot be reclaimed")
+		check(Package.release_lock(workspace, live_pid).get("success", false), "exact fixture-owned lock is removed")
+
+
+func _check_lock_release(workspace: String) -> void:
+	var pid := OS.get_process_id()
+	var lock := workspace.path_join("lock")
+	var owner := lock.path_join("owner.json")
+	var original := FileAccess.get_file_as_string(owner)
+	Package.release_lock(workspace, pid + 1)
+	check(FileAccess.get_file_as_string(owner) == original, "a different PID cannot release an owned lock")
+
+	var malformed := {
+		"string PID": {"pid": str(pid)},
+		"fractional PID": {"pid": float(pid) + 0.5},
+		"extra field": {"pid": pid, "extra": true},
+	}
+	for label in malformed:
+		var text := JSON.stringify(malformed[label])
+		_write(owner, text)
+		Package.release_lock(workspace, pid)
+		check(FileAccess.get_file_as_string(owner) == text, "release preserves a malformed owner: " + label)
+
+	for invalid_pid in [0, -1, 2147483648]:
+		var text := JSON.stringify({"pid": invalid_pid})
+		_write(owner, text)
+		Package.release_lock(workspace, invalid_pid)
+		check(FileAccess.get_file_as_string(owner) == text, "release preserves an invalid process ID")
+
+	_write(owner, original)
+	Package.release_lock(workspace, pid)
+	check(not DirAccess.dir_exists_absolute(lock), "release removes the exact owner record and lock directory after JSON round-trip")
 
 
 func _metadata_roundtrip(setup: Dictionary) -> void:

@@ -28,6 +28,12 @@ const (
 	maxImageSide = 1200
 )
 
+const (
+	textDeadline   = 7 * time.Second
+	renderDeadline = 10 * time.Second
+	workerLifetime = 13 * time.Second
+)
+
 //go:embed notices.txt.gz
 var compressedNotices []byte
 
@@ -59,14 +65,19 @@ func main() {
 	}
 	// Also covers stalled editor pipes and editor exit. No worker or child
 	// survives indefinitely, even if the editor never sends the full request.
-	watchdog := time.AfterFunc(10*time.Second, func() { os.Exit(3) })
+	watchdog := time.AfterFunc(workerLifetime, func() { os.Exit(3) })
 	defer watchdog.Stop()
 	req, source, ok := readRequest(os.Stdin)
 	if !ok {
 		writeResponse(os.Stdout, failure("request"))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Second)
+	deadline := textDeadline
+	if req.Action == "render" {
+		// Rendering also pays interpreter startup and full-page rasterization on slower CPUs.
+		deadline = renderDeadline
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	defer cancel()
 	writeResponse(os.Stdout, process(ctx, req, source))
 }

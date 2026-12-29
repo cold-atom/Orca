@@ -103,15 +103,21 @@ def build(output: Path, target: str, archive: Path | None = None) -> Path:
         notices.append((f"Emscripten 3.1.72: {path}", verified(fetch(EMSCRIPTEN_URL + path, 32768), digest)))
     notices.insert(0, ("Attribution", b"This software is based in part on the work of the Independent JPEG Group.\n"
                                     b"This product includes software from the FreeType Project (www.freetype.org)."))
+    return build_worker(SOURCE, output, target, "pdf", {"pdfium.wasm": module}, notices, 12 << 20)
+
+
+def build_worker(source_dir: Path, output: Path, target: str, kind: str,
+                 payloads: dict[str, bytes], notices: list[tuple[str, bytes]], max_size: int) -> Path:
+    """Compile a Go companion in isolation and include its guest and host notices."""
     output = output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     goos, goarch = TARGETS[target]
     env = {**os.environ, "GOWORK": "off", "CGO_ENABLED": "0", "GOTOOLCHAIN": "local",
            "GOFLAGS": "", "GOOS": goos, "GOARCH": goarch}
-    name = f"pdf_worker_{target}" + (".exe" if goos == "windows" else "")
+    name = f"{kind}_worker_{target}" + (".exe" if goos == "windows" else "")
     with tempfile.TemporaryDirectory(prefix="build-", dir=output) as temp:
         work = Path(temp)
-        for source in [*SOURCE.glob("*.go"), SOURCE / "go.mod", SOURCE / "go.sum"]:
+        for source in [*source_dir.glob("*.go"), source_dir / "go.mod", source_dir / "go.sum"]:
             shutil.copyfile(source, work / source.name)
         subprocess.run(["go", "mod", "download"], cwd=work, env=env, check=True)
         goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=work, env=env, text=True).strip())
@@ -127,19 +133,24 @@ def build(output: Path, target: str, archive: Path | None = None) -> Path:
                     notices.append((f"{dependency}: {license_name}", (dep_path / license_name).read_bytes()))
         notice_bytes = b"\n".join(f"\n--- {label} ---\n\n".encode("utf-8") + data for label, data in notices)
         (work / "notices.txt").write_bytes(notice_bytes)
-        (work / "notices.txt.gz").write_bytes(gzip.compress(notice_bytes, mtime=0))
-        (work / "pdfium.wasm.gz").write_bytes(gzip.compress(module, mtime=0))
+        guest = work
+        if kind == "analysis":
+            guest = work / "guest"
+            guest.mkdir()
+            shutil.copyfile(source_dir / "guest/probe.py", guest / "probe.py")
+        for filename, data in {**payloads, "notices.txt": notice_bytes}.items():
+            (guest / (filename + ".gz")).write_bytes(gzip.compress(data, mtime=0))
         subprocess.run(["go", "build", "-mod=readonly", "-trimpath", "-buildvcs=false",
                         "-ldflags=-s -w", "-o", name, "."], cwd=work, env=env, check=True)
         if goos == "darwin" and platform.system() == "Darwin":
             subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", name], cwd=work, check=True)
             subprocess.run(["codesign", "--verify", "--strict", name], cwd=work, check=True)
         worker = work / name
-        if worker.stat().st_size > 12 * 1024 * 1024:
-            raise ValueError("PDF worker exceeds the native helper asset limit")
+        if worker.stat().st_size > max_size:
+            raise ValueError(f"{kind} worker exceeds the native helper asset limit")
         worker.chmod(0o755)
         worker.replace(output / name)
-        (work / "notices.txt").replace(output / "PDF-WORKER-NOTICES.txt")
+        (work / "notices.txt").replace(output / (kind.upper() + "-WORKER-NOTICES.txt"))
     print(f"Built {output / name} ({(output / name).stat().st_size:,} bytes)")
     return output / name
 

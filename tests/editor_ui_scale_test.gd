@@ -84,7 +84,9 @@ func _run() -> void:
 	image.fill(Color.WHITE)
 	var record: Dictionary = ImageAttachments.prepare_image(image)["image"]
 	_test_composer_mode_shortcut(view, record)
-	_expect(view.image_icon_view.size.is_equal_approx(UiMetrics.scaled_vector(Vector2(22, 22))) and view.send_icon_view.size.is_equal_approx(view.image_icon_view.size), "image and Send artwork must share 22 px editor-scaled geometry independently of action-row height")
+	_expect(view.image_icon_view.size.is_equal_approx(UiMetrics.scaled_vector(Vector2(20, 20))), "attachment artwork must use 20 px editor-scaled geometry")
+	_expect(view.image_button.custom_minimum_size.is_equal_approx(UiMetrics.scaled_vector(Vector2(28, 28))), "the attachment button must retain its 28 px editor-scaled minimum target")
+	_expect(view.send_icon_view.size.is_equal_approx(UiMetrics.scaled_vector(Vector2(22, 22))), "Send artwork must retain its 22 px editor-scaled geometry")
 	view._session_resumable = false
 	view._sync_image_button("unsupported")
 	var disabled_tint: Color = view.image_icon_view.self_modulate

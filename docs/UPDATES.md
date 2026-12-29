@@ -60,6 +60,16 @@ packages without manifests and locally modified addons use manual installation.
 Public dirty-state checks cover only the current editor; save other resource-editor
 work too. Other editors of the same project must be closed.
 
+### Windows: upgrading from 1.13.0
+
+Close all Godot editors for the project and install the verified 1.14.0 ZIP
+manually. The 1.13.0 in-editor updater cannot reliably verify the editor
+has exited on Windows. Keep a copy of the previous `addons/orca/` outside
+the project, extract the new ZIP without merging the two addon trees, and
+reopen the project. This preserves the project and local conversation
+History. The 1.14.0 updater uses the matching verified Windows helper to
+watch the editor's exact process handle for subsequent updates.
+
 ### Blank dock on the first restart
 
 If an update to **1.10.0** leaves only the Orca heading and **Review edits** button,
@@ -168,13 +178,13 @@ visibly and are separate from a missing helper.
    and a full changelog link pinned to the tag. Retain historical versions. Use a
    new release tag; do not replace older published assets with different bytes
    under an existing catalog hash.
-2. Build/test all four helpers from the selected source revision. Keep the native
+2. Build/test all four credential helpers and the PDF and analysis workers from the selected source revision. Keep the native
    compilation, real isolated vault/protocol/locking and separate-Godot-process
    acceptance jobs. Initialize Godot so required script UIDs are present.
 3. Package the binary-free addon and separate helpers together:
 
    ```bash
-   python3 scripts/package_release.py --version 1.13.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.13.0.zip
+   python3 scripts/package_release.py --version 1.14.0 --require-platform-helpers --helper-assets dist --output dist/orca-v1.14.0.zip
    ```
 
    Substitute the actual new version. The script refuses version mismatches,
@@ -193,8 +203,9 @@ visibly and are separate from a missing helper.
     The file-reference client pins its broker, which pins the four isolated
     Python modules. The packager checks the complete scripts and Godot UIDs,
     unique source pins, and the dependency catalog's Python version.
-    The existing platform helper assets are still required. Python,
-    bubblewrap and the optional fetched library are outside the ZIP.
+    Portable analysis adds four separate workers, each built with the
+    same embedded interpreter and library. The ZIP includes source, catalog
+    and notices; it contains no native executable, WASM or fetched library.
 4. Publish the exact output set under the matching stable GitHub Release:
 
    ```text
@@ -202,8 +213,18 @@ visibly and are separate from a missing helper.
    orca-v<version>.zip.sha256
    credential_helper_linux.x86_64
    credential_helper_windows.x86_64.exe
-   credential_helper_macos.arm64
-   credential_helper_macos.x86_64
+    credential_helper_macos.arm64
+    credential_helper_macos.x86_64
+    pdf_worker_linux.x86_64
+    pdf_worker_windows.x86_64.exe
+    pdf_worker_macos.arm64
+    pdf_worker_macos.x86_64
+    PDF-WORKER-NOTICES.txt
+    analysis_worker_linux.x86_64
+    analysis_worker_windows.x86_64.exe
+    analysis_worker_macos.arm64
+    analysis_worker_macos.x86_64
+    ANALYSIS-WORKER-NOTICES.txt
    ```
 
    Submit **only the plugin ZIP** to Godot. The updater selects its exact official
@@ -249,6 +270,21 @@ includes existing non-ignored untracked files but cannot detect absent runtime
 dependencies; `zip` also updates an existing archive. Test the freshly extracted
 complete addon, importing its assets before enabling the plugin as on a new install.
 
+### Optional analysis worker
+
+Only the explicit **Download and enable for this session** action in System
+Settings requests the current platform's `analysis_worker_*` from the
+version-matched official release. The verified worker can be reused offline.
+Its synthetic self-test grants no permission to run a generated program.
+Cached workers are isolated by digest, including across rollback. A damaged
+worker is refused, and a missing component cannot silently start system Python.
+
+For a local package use the [analysis build instructions](../addons/orca/native/README.md#isolated-python-analysis).
+In a disposable checkout stage the worker with `ANALYSIS-WORKER-NOTICES.txt`
+under `addons/orca/native/`, then use `package_release.py --helper-assets …`
+and copy the exact companion to the cache as above. A source checkout without
+an analysis catalog entry can still use the older pinned Linux broker.
+
 ### Optional PDF worker (unreleased)
 
 In a release with a matching PDF worker in its catalog, the first PDF
@@ -282,9 +318,9 @@ credential helpers use separate executables and independent cache entries.
 2. Disable **Orca** in **Project → Project Settings → Plugins**, close the
    project's editors, and remove only `addons/orca/`. An unreleased Work
    Freeze releases its held copies when the dock unloads. Experimental
-   analysis grants and prepared libraries are memory-only. The addon uses
-   existing system components; it does not install Python or bubblewrap.
-   Files previously
+    analysis grants and prepared libraries are memory-only. The portable
+    worker stays in the per-user cache without changing system Python.
+    Files previously
    edited or imported in your project remain ordinary project files.
 3. The per-user `Orca/native/<sha256>/` cache is separate and may serve other
    projects or a rollback. With those editors closed, remove only cache
@@ -300,13 +336,16 @@ Tests calls **Native credential helpers** automatically; it can also be dispatch
 manually. Native jobs use Linux x86_64, Windows x86_64 and Apple Silicon/Intel Mac
 runners. Ubuntu 22.04 supplies the Linux baseline, Windows uses a static CRT and
 LF-only binary pipes, and Mac targets macOS 11 with ad-hoc signing. Standard builds
-require no signing/account secret. All native jobs must pass before packaging.
+require no signing/account secret. The portable analysis workflow builds one
+WASI guest on Ubuntu 24.04, checks its transferred digests and runs native and
+packaged editor tests on each target. The Go workers require macOS 13+.
+All native jobs must pass before packaging.
 
 The aggregate artifacts are:
 
 - **orca-package**: binary-free `orca-v<version>.zip` and its checksum.
 - **orca-native-release-assets**: the four credential helpers matching that ZIP's
-  catalog and, for tags with PDF support, the four PDF workers and their notices.
+  catalog, plus the four workers and notices for each supported worker family.
 - **orca-native-helpers**: a permissions-preserving tar.gz under `addons/orca/native/`
   for local build preparation. It is not an Asset Store submission.
 
@@ -325,11 +364,20 @@ copied from `docs/releases/<tag>.md` in the selected tag. Missing or empty notes
 fail preparation. Its Publish checkbox defaults off. The updater editor case runs
 through the isolated normal-editor runner, matching Tests rather than launching a
 tool Node with `--editor --script`.
+For an analysis-enabled candidate, the native release acceptance matrix
+downloads that one `orca-release` artifact, checks its digest, and tests
+clean install and upgrade from the pinned published 1.13.0 ZIP on both
+editors. On Windows this uses the closed-editor manual migration; the
+corrected in-editor update and rollback are verified separately.
+**Qualification** uses the exact selected
+branch commit to stage this matrix without making a tag or publishing.
+Publication still requires an existing stable tag, tag-push Tests and the
+native acceptance results for the packaged artifact.
 Only explicit publication has repository write permission; jobs do
 not commit, tag, push or submit to Godot.
 
 When Publish is checked, Actions uses `release-notes.md` as the release description.
-The ZIP, checksum, credential helpers and any tested PDF worker set with notices
+The ZIP, checksum, credential helpers and tested PDF and analysis workers with notices
 are attached as GitHub release assets.
 Publication requires a successful tag-push **Tests** run for the exact packaged
 commit, with both Godot 4.7.2 and 4.8 jobs passing. A passing branch run is separate.
@@ -379,8 +427,8 @@ meet the updater's deliberately narrow archive contract.
 
 - Plugin release JSON: 128 KiB, at most 32 assets; stable numeric version triples.
 - Plugin download: at most 32 MiB; bounded request timeouts and four requests including
-  redirects. Helper catalog: 8 KiB/eight entries. Credential helper: at most 8 MiB;
-  PDF worker: at most 12 MiB. Both have a 120-second
+  redirects. Helper catalog: 8 KiB/13 entries. Credential helper: at most 8 MiB;
+  PDF worker: at most 12 MiB; analysis worker: at most 32 MiB. Each has a 120-second
   whole-download deadline and at most four requests including redirects per attempt,
   inside the 150-second shared preparation deadline.
 - Metadata never redirects. Download redirects allow only the initial official
@@ -401,9 +449,11 @@ meet the updater's deliberately narrow archive contract.
   previous addon and bounded transaction/result records. Preparation hashing and
   extraction run on a bounded background thread.
 - The installer waits at most 60 seconds for the initiating editor's exit. Unix
-  uses a fixed signal-0 retained-PID probe and positional-argument `exec` wrapper;
-  Windows uses public Godot process APIs. Relaunch retains the actual headless
-  display backend. No executable/argument/PID authority is exposed to the model.
+  uses a fixed signal-0 retained-PID probe and positional-argument `exec` wrapper.
+  Windows needs the version-matched native helper to hold the editor's process
+  handle and confirm exit. Missing or uncertain proof blocks replacement.
+  Relaunch retains the actual headless display backend. No executable/argument/PID
+  authority is exposed to the model.
 
 **Restore previous addon & restart** restores only an unchanged retained original.
 For an interrupted replacement where Orca cannot load, close this project's editors

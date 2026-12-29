@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-27
+Last updated: 2026-12-29
 
 ## Purpose
 
@@ -274,10 +274,19 @@ Managed models require strict authenticated `orca.configured_commands` alongside
 the normal turn-fixed Agent gate. Older catalogs omit this command schema.
 General-purpose shell access remains a separate feature.
 
-## Isolated job Run and Share (experimental Linux x86-64)
+## Isolated job Run and Share (experimental)
 
-The addon now has an opt-in Python route. **Settings → System → Isolated
-file analysis** checks the runtime in a resumable local/BYOK Work session.
+**Settings → System → Isolated file analysis** checks the optional runtime
+in an eligible resumable Work session. The release package targets Linux
+and Windows x86-64 and macOS Intel/Apple Silicon. It keeps the analysis
+executable outside the binary-free ZIP. When the verified cache is empty,
+the setting discloses the download before the user requests it. The
+analysis companion never downloads at startup or during attachment intake.
+The controller binds the opt-in to the current broker, provider, project
+and session; the worker must report its own executable digest matching the
+catalog. Cloud additionally binds the managed identity, capability revision
+and strict `file_references` and `isolated_analysis` flags; importing a
+preview requires `project_files`. [Managed contract](docs/CLOUD_PARITY.md#reviewed-file-analysis).
 `isolated_tools_panel.gd` keeps that user action separate from the optional
 documentation switch. No check runs on startup, from Plan, or on request
 from the model. A stale callback, hidden panel, profile/session change or
@@ -289,7 +298,28 @@ profile, live broker and controller session. Stop, Plan, disabling, profile
 change, restoration and reload clear it. Uncertain runtime cleanup blocks
 reuse. The existing command and project/Blender grants are independent.
 
-- `file_reference_snapshots.gd` executes the verified broker source. Only
+- **Portable worker:** `file_reference_snapshots.gd` exchanges bounded newline
+  JSON over one private, nonblocking pipe with `native/analysis/`. The Go
+  companion captures revisions without passing OS paths to Python. At opt-in
+  it compiles the embedded CPython 3.12.16 WASI module with wazero and runs
+  `guest/probe.py` on synthetic inputs. Subsequent jobs use fresh WebAssembly
+  instances with no inherited host streams, environment, sockets or filesystem.
+  `workspace.go` exposes the reviewed program and optional prepared library
+  under `/fixture`, selected immutable buffers at `/inputs/N`, the read-only
+  standard library at `/runtime/python.zip` and a flat in-memory `/work`.
+  A job can seek without transferring a full input into guest memory.
+  The guest is single-threaded with 256 MiB linear memory, 32 MiB scratch,
+  128 scratch files, at most 128 open virtual handles, 1 MiB combined logs
+  and a 10 s deadline. Guest memory excludes broker, compiled module and
+  snapshot overhead. The broker returns large retired allocations to the OS
+  between operations once at least 32 MiB of snapshot memory has been retired.
+  Cancellation, dropped inputs and owner loss interrupt
+  execution. If cleanup cannot be joined, the worker exits; the editor
+  discards unconfirmed output. The installed code never executes Python
+  against an unrestricted host interpreter.
+- **Legacy source setup:** Where the catalog has no analysis component,
+  `file_reference_snapshots.gd` can still execute the verified Linux broker
+  source. Only
   an explicit check loads the four fixed `native/isolated_*.py` components
   from separately pinned bytes. Packaging checks those same pins. The
   `isolated_runtime.py` manifest pins the existing Linux loader, interpreter,
@@ -313,7 +343,7 @@ reuse. The existing command and project/Blender grants are independent.
   and refinement. Declining a Run stops new Run reviews for this turn.
   Intermediate information is available to the model
   through approved evidence, not a persistent guest filesystem.
-- `isolated_bridge.py` uses the original selection descriptors and the
+- In the legacy Linux route, `isolated_bridge.py` uses the original selection descriptors and the
   reviewed source digests. The supervisor verifies and seals the selected
   inputs (128 MiB combined), mounts them in order at `/inputs/0` onward,
   stages the pinned runtime read-only and parks the child in a new
@@ -331,7 +361,7 @@ reuse. The existing command and project/Blender grants are independent.
   the write boundary. An unsent approval is discarded on revocation. A
   lost preflight reply after possible dispatch pauses analysis; a late job
   receipt cannot restore expired output or its ID.
-- `isolated_results.py` accepts only the declared regular files. Require
+- `native/analysis/results*.go` and legacy `isolated_results.py` accept only the declared regular files. Require
   `/work/summary.json` (≤16 KiB) with exactly `coverage` (`partial`,
   `complete`, `unknown`) and `data` (nonblank text or a nonempty JSON
   object/array, including tables). Reject duplicate keys, controls,
@@ -342,7 +372,8 @@ reuse. The existing command and project/Blender grants are independent.
   A PNG job also declares `/work/preview.png`, bare non-interlaced 8-bit
   RGB ≤256 × 256 and ≤96 KiB. Merge checked IDAT chunks before review.
 - `prepare_isolated_dependency` and `lookup_isolated_documentation` use
-  `isolated_resource_catalog.gd` and a separate input-free resource worker.
+  `isolated_resource_catalog.gd` and a dedicated input-free retrieval routine
+  in the portable broker (a separate process for legacy Linux).
   The model supplies only an offered ID/version or topic. Each action needs
   its own exact review. The worker uses fixed public HTTPS origins, checks
   a public IPv4 address before connecting, verifies TLS, refuses redirects
@@ -2428,9 +2459,9 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 
 - The paperclip opens a multi-select filesystem picker in Plan and Work. Up to four non-image files and project scripts combined can accompany up to four still images. Non-image filters stay available without vision. `chat_window.gd` accepts internal `res://` drops over the chat and prompt, and permits external absolute paths only through the current picker. Mixed batches validate type, capacity and image capability before decoding. Commit all chips and thumbnails together after preparation and storage checks. Hover never opens files. No project asset is created.
 - **File references:** The paperclip’s **All Files** filter and internal project drops accept individual regular files in otherwise unrecognized formats. Recognized formats keep their existing validators; a denied known input does not become a reference. Protected project paths, editor-dirty inputs, linked paths and generated sidecars stay excluded. Directories are never expanded; the approved asset-reference search only discovers filenames. `file_references.gd` separates these selections from the four shared file/script slots and the image limit. Draft references have a separate ceiling of 24 entries, 128 MiB per file and 160 MiB total, expire 15 minutes after selection, and use private paths to deduplicate repeated selections. Different files with the same basename remain distinct. The composer shows uninspected/ready state, the reason Freeze is unavailable and removable chips in a scrollable tray.
-- **Work Freeze:** Plan selection uses metadata only. To Freeze a Plan selection, remove it and select it again in Work on an eligible local/BYOK Agent. `file_reference_snapshots.gd` uses the fixed bundled Linux broker `native/file_reference_snapshots.py` with an existing system `/usr/bin/python3` (3.9+). It launches only the verified broker bytes in isolated interpreter mode and passes selected paths only through an owned private pipe. The broker opens each path component relative to the verified directory descriptor without following links, rejects hard links, special files, unsupported mounts and project aliases, and retains an `O_PATH` anchor plus a change watch. A short read lease checks for active writers/mappings at selection without reading bytes. Freeze requires a separate confirmation for the bound selection, session and profile. Before allocating and again before accepting the snapshot the broker confirms that the name and descriptor still identify the observed revision. During the copy it holds a read lease, checks the watch and inode/size/change timestamps, hashes the copied bytes in chunks of at most 1 MiB, and rejects any observed drift. A settled copy survives deletion/replacement of the original.
-- **Storage and cleanup:** On explicit Freeze, the broker reserves the entire byte count on the local filesystem using `posix_fallocate`. It creates a private Linux `O_TMPFILE|O_EXCL` inode under the existing editor user-data directory outside `res://`. No filename can be published from that descriptor. On success it keeps only a read-only descriptor; Stop, settlement, removal, expiry, mode/profile changes, New Session, History restore and unload retire applicable descriptors. Owner-pipe loss and Linux parent-death termination cover editor crashes; kernel reclamation needs no scavenger or persisted cleanup records. One copy per dock, up to 30 seconds with progress/cancellation, and at most 320 MiB across one active submission plus the next draft. Low space, drift or cancellation discard the candidate. A local preflight failure can keep the unsent draft; after admission a reference must be selected again for a new turn. If the runtime or filesystem primitives are unavailable, metadata stays available without Freeze. Other platforms are metadata-only.
-- **Concurrent selection:** The broker shares one nonblocking inotify instance. Selections of the same inode share a watch, with independent selection generations and deadlines. Watch loss invalidates affected unsealed selections. Queue overflow or a full scan budget invalidates the remaining unsealed selections; sealed snapshots stay valid. The parallel regression reproduced exhaustion of the old per-file instance quota and verified simultaneous mixed turns after the change.
+- **Work Freeze:** Plan selection uses metadata only. Reselect in Work after switching modes or installing the companion. The portable `native/analysis/snapshots*.go` implementation walks paths by native handles, rejects links, reparse points, special files, unsupported mounts and project aliases, and checks the directory chain and source identity again at Freeze. No payload read precedes confirmation. Linux uses read leases, change timestamps and inotify. Windows uses NTFS file IDs, change times and write-excluding opens. Darwin uses APFS vnode notifications, an advisory lock and a second byte comparison; a hostile writable mapping is not excluded. On confirmed Work selection the broker reads in chunks of at most 1 MiB, rejects observed drift and retains only a private memory buffer. A settled copy survives replacement of the original.
+- **Storage and cleanup:** A source installation with no portable worker entry can use `native/file_reference_snapshots.py` on Linux with `/usr/bin/python3` (3.9+). It verifies the broker bytes before dispatch, reserves disk space with `posix_fallocate` and retains a read-only anonymous `O_TMPFILE` descriptor. In both implementations Stop, settlement, removal, expiry, mode/profile changes, New Session, History restore, unload and owner loss retire copies. One copy per dock, up to 30 seconds with progress/cancellation and at most 320 MiB across an active submission and next draft. A local preflight failure can keep the unsent draft; reattach after admission. Unsupported runtime/filesystem combinations allow metadata only.
+- **Concurrent selection on Linux:** The broker shares one nonblocking inotify instance. Selections of the same inode share a watch, with independent selection generations and deadlines. Watch loss invalidates affected unsealed selections. Queue overflow or a full scan budget invalidates the remaining unsealed selections; sealed snapshots stay valid. The parallel regression reproduced exhaustion of the old per-file instance quota and verified simultaneous mixed turns after the change.
 - **Batch Freeze:** When at least two drafts are eligible, the composer can
   review two to four exact paths and byte counts together. Work/profile,
   session, selection identity and expiry are checked for each copy. Copies
@@ -2440,7 +2471,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 - Attachment chips measure caption height with their inherited editor theme
   and reserve space again when font metrics change. Route captions stay inside
   their chip across language changes and larger fonts.
-- **Disclosure:** Eligible local/BYOK Agents can list the current reference metadata in either mode using `list_file_references`; Chat-only and Cloud do not get the schema or a direct-call route. The initial request signals only the count; the tool pages untrusted sanitized basenames, byte counts, readiness, uninspected coverage and random 128-bit per-turn IDs. A ready snapshot can be proposed for a separate Run review only after explicit Work opt-in. The controller rechecks request ownership, exact profile, project, resumability, Stop and finalization at dispatch. Each selection keeps its own 15-minute deadline through admission; expiry retires only its own binding, leaving the row at the same index with metadata-only status. Settled inventory tool pairs and echoed IDs are retired from later requests. History stores display-only basename/size receipts and a coarse activity outcome; it never saves the paths, bytes, SHA-256, copy state, paging results or handles. Restoring History cannot recover access.
+- **Disclosure:** Eligible Agents can list the current reference metadata in either mode using `list_file_references`; Chat-only and Cloud without the authenticated `file_references` flag do not get the schema or a direct-call route. The initial request signals only the count; the tool pages untrusted sanitized basenames, byte counts, readiness, uninspected coverage and random 128-bit per-turn IDs. A ready snapshot can be proposed for a separate Run review only after explicit Work opt-in. The controller rechecks request ownership, exact profile, project, resumability, Stop and finalization at dispatch. Each selection keeps its own 15-minute deadline through admission; expiry retires only its own binding, leaving the row at the same index with metadata-only status. Settled inventory tool pairs and echoed IDs are retired from later requests. History stores display-only basename/size receipts and a coarse activity outcome; it never saves the paths, bytes, SHA-256, copy state, paging results or handles. Restoring History cannot recover access.
 - **Attachment integrity:** A leading `%PDF-` signature (including after a UTF-8 BOM) blocks generic text intake. OpenAI discovery applies eligibility inside the 1,000-entry scan before the 200-result limit. All inspection action labels can reach live cards without raw arguments. Settlement replaces echoed attachment handles on both sides of mixed tool pairs. Save and restoration check private PDF, video, native audio and isolated preview fields together.
 - `text_attachments.gd` defines the extension list, rejects invalid paths and symlink traversal, and reads complete nonempty UTF-8 files up to 1 MiB per file. Strip a leading BOM and normalize line endings to LF. Reject binary, malformed or oversized data. Check editor dirty state for project text. Capture at selection; previews and tool reads use that revision even after deletion. Project `.gd` files (including through the picker) retain the separate source-at-Send contract below; external `.gd` files are plain text.
 - `text_attachments` on user messages contains inline `{name, content}` up to 64 KiB or metadata-only `{name, bytes, lines}` above that source size. Count inline normalized bytes and large source bytes toward a combined 2 MiB text limit. Names retain project-relative identity or the external basename (512 characters maximum). No host path, edit hash, executable resource or filesystem access handle is stored. `SessionStore` validates event and continuation records, rejects invalid saves and marks malformed restored history truncated. The normal plaintext 16 MiB session limit, retention, draft recovery and deletion rules apply.
@@ -2481,11 +2512,14 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
   pipes (`OPD1`). The editor remains responsive during parsing/rendering. No
   input filename, extra path or command is sent. Only one owned worker per
   controller is active; Stop/unload closes or kills it and drains no raw
-  diagnostics into the editor. The subprocess watchdog (10 s) also covers orphan
-  pipes. `addons/orca/native/pdf/` limits the interpreter to 256 MiB of linear
-  memory and seven seconds per operation. The worker has no guest filesystem,
-  live descriptors, environment, network or process hooks. Guest aborts and
-  exceeded limits return explicit failure.
+  diagnostics into the editor. `addons/orca/native/pdf/` limits the interpreter
+  to 256 MiB of linear memory. Metadata, read and search have a 7 s operation
+  deadline; a single-page render has 10 s for cold interpreter startup and
+  rasterization. An unconditional 13 s process watchdog starts before pipe intake
+  and covers stalled replies and owner loss. The editor waits at most 10.5 s for
+  text operations and 13.5 s for renders, observing cancellation throughout.
+  The worker has no guest filesystem, live descriptors, environment, network
+  or process hooks. Guest aborts and exceeded limits return explicit failure.
 - Rendering is a read-only `inspect_attachment` action for a specific page.
   The controller enforces the same confirmed, turn-fixed vision policy as
   ordinary images independently of Agent readiness. Private image evidence
@@ -2731,7 +2765,7 @@ builds and runtime support.
 - Internal Godot `files`/`files_and_dirs` drags use public Control drag forwarding. During an eligible file drag a temporary hit target covers the visible conversation and composer, including nested controls and thumbnails. It leaves the header, Settings, History and modal surfaces alone. Hover checks payload shape, local extensions, profile/session and count without reading files or constructing resources. TextEdit handles ordinary text drags. Picker, Paste and drop recheck permissions, count and storage before accepting an atomic batch. A busy turn can still receive next-message drafts.
 - The Godot fallback browser can receive `files_dropped` itself when it owns a separate native window. Defer handling until the OS transfer finishes and recheck window identity, visibility and exclusive ownership. Never register on the editor window, replace callbacks, disconnect listeners or delete imported files. [Godot 4.7.2](https://github.com/godotengine/godot/blob/4.7.2-stable/editor/editor_node.cpp#L7041-L7051) and [4.8](https://github.com/godotengine/godot/blob/4.8-stable/editor/editor_node.cpp#L7236-L7246) copy desktop drops into the project from a non-cancellable window signal. [4.8 also connects floating docks](https://github.com/godotengine/godot/blob/4.8-stable/editor/gui/window_wrapper.cpp#L348). Control drag forwarding cannot prevent this copy. The tooltip directs users to choose files or paste pixels and identifies Godot's FileSystem as the source for chat drops.
 - The X11 dock fixture reproduced an overwrite of a same-named project PNG on both versions. The tooltip warns about this risk. A disposable callback experiment misrouted drops in both directions when the pointer moved before selection delivery. It also displaced other callback owners. Keep the host callback untouched. See the [proposed Godot hook](docs/NATIVE_FILE_DROPS.md) for release-time routing and ownership requirements.
-- Removable 56 px thumbnails float above the composer inside a non-container overlay host, so the dock's MarginContainer cannot stretch them across the conversation. The transparent 64 px row is sized to its thumbnails rather than the dock, with individual neutral thumbnail frames, subtle shadows, and compact close controls. It reserves no layout row: conversation, composer, and empty-state geometry remain unchanged, and conversation content scrolls behind the thumbnails. A visible task checklist shifts the overlay above the checklist without covering it. The composer image and Send actions use matching independently sized 22 px editor-scaled artwork. The image action has an explicit muted disabled tint; unavailable actions cannot open the picker or display hover feedback. Submitted and restored user messages contain clickable previews. Drafts remain editable during active turns; preflight failures preserve them, and provider failures before tools restore the submitted image draft only when no newer draft exists.
+- Removable 56 px thumbnails float above the composer inside a non-container overlay host, so the dock's MarginContainer cannot stretch them across the conversation. The transparent 64 px row is sized to its thumbnails rather than the dock, with individual neutral thumbnail frames, subtle shadows, and compact close controls. It reserves no layout row: conversation, composer, and empty-state geometry remain unchanged, and conversation content scrolls behind the thumbnails. A visible task checklist shifts the overlay above the checklist without covering it. The composer uses 20 px editor-scaled artwork for the attachment icon and 22 px for Send. The attachment button retains a 28 px editor-scaled minimum click target. The image action has an explicit muted disabled tint; unavailable actions cannot open the picker or display hover feedback. Submitted and restored user messages contain clickable previews. Drafts remain editable during active turns; preflight failures preserve them, and provider failures before tools restore the submitted image draft only when no newer draft exists.
 - `image_attachments.gd` reads at most 10 MiB per selected file, checks bounded format headers before decoding, rejects animation, and limits source images to 8192 pixels per side / 16 megapixels. Images are normalized to PNG, capped at 2048 pixels per side and 1 MiB each through bounded resizing. Up to four images are accepted atomically per selection/message. Absolute source paths and original metadata are not retained.
 - `image_capability.gd` resolves supported/unsupported/unknown input using exact endpoint/credential-aware provider discovery, canonical hosted model metadata, and known fallbacks. Unknown profiles expose an explicit Provider setting bound to provider/base endpoint/case-sensitive model; it asserts compatibility, does not probe vision, cannot override known unsupported metadata, and does not enable Agent tools.
 - DeepSeek capability is model-specific: its public [Vision guide](https://api-docs.deepseek.com/guides/vision) and [Models & Pricing](https://api-docs.deepseek.com/quick_start/pricing), checked 2026-10-12, document `deepseek-flash` and its retired Flash aliases as image-capable; `deepseek-v4-pro`, legacy `deepseek-chat`, and `deepseek-reasoner` have text-only fallbacks. Exact fallback names apply only to the canonical provider endpoint, never arbitrary aliases/servers. Available image-action tooltips name the selected model; unavailable controls retain a stronger muted tint and are tested through model-switch refresh and picker denial. This metadata check is not a live-provider vision test.
@@ -3763,6 +3797,14 @@ plugin unload. After a committed asset or text save, the helper sends its reply
 and records EOF on the private pipe. The test reads `/proc/<pid>/stat` as a
 stream to distinguish a live helper from an exited child awaiting collection.
 
+Use the [portable worker tests](tests/README.md#portable-analysis-worker)
+for the four-target Go matrix, including private-pipe lifecycle, snapshot
+identity, result validation and the compiled guest. `--analysis-worker`
+runs the installed companion through the local and synthetic managed
+workflows on both editors. The optional `--live-resources` test requests
+only the two fixed public resources on a separate authorization; ordinary
+automated runs use offline controls.
+
 `isolated_runtime_test.py --require-runtime` tests the pinned Linux Python
 backend, including missing controls, owner loss, cancellation, resource
 limits and cleanup. `isolated_python_editor_test.gd` runs the packaged
@@ -3783,7 +3825,9 @@ start with `unattempted` for both files and operator workflows. A submitted
 case without an answer is `unanswered`. Keep those counts separate from
 incorrect answers and demonstrated unsupported cases. The optional media
 set now includes an indexed 150-second MP4 with GDScript and three late
-samples. Older 6/8/25/27-case keys retain their original case sets.
+samples. Older 6/8/25/27/28-case keys retain their original case sets.
+The v4 unavailable-library control asks for `openpyxl` only; a working
+SQLite module is now expected in both runtimes.
 
 `isolated_job_review_editor_test.gd` captures the Run approval boundary in
 the normal disposable Linux editor without starting a job.
@@ -4152,7 +4196,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Add richer changed-file summaries and context-budget warnings.
 - Implement prompt enhancement and expand image context toward bounded screenshot observation; user image attachments are implemented in 1.3.0.
 - Keep bounded PDF/text and Linux media inspection on their existing routes. Expand representative compressed recording and platform testing after the local timing, indexed seek and portrait fixes.
-- **File analysis release decision (2026-12-29): hold.** Limit this release to opt-in Linux x86-64 analysis on an already provisioned, verified runtime. Pending: a second clean supported machine, approved direct Kaitai Struct and Python documentation retrieval from the installed dock, a separate reviewed job using the retrieved reader, fresh independent evaluation and exact tagged package acceptance. Keep runtime acquisition, execution on other platforms, Cloud analysis, general web/package discovery, longer jobs and larger compressed recordings outside this release.
+- **1.14.0 file analysis candidate:** qualify the portable companion on all four native targets and both editors. Keep live resource acceptance, independent agent evaluation, managed service deployment and exact tagged installation/upgrade/rollback evidence separate. General web/package access and production processing of oversized compressed recordings remain outside the supported workflow.
 - Desktop drops onto docked chat require a Godot hook that supplies the receiving window and drop position and lets the targeted control consume the drop before `EditorNode` copies files. Validate zero project changes for accepted, rejected and cancelled drops, normal import elsewhere, detached windows and plugin teardown before offering this path.
 
 ### P2: Providers And Privacy
@@ -4253,6 +4297,35 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-29 — Portable Python file analysis candidate
+
+- Built the same checksum-pinned CPython 3.12.16 guest twice byte-for-byte,
+  with SQLite 3.55.0 and zlib 1.4. The exact Linux companion passed private
+  protocol and lifecycle tests, including a four-input job, targeted reads
+  from a 100 MiB snapshot, a near-96 KiB PNG, output and wall limits,
+  cancelling a live job, and editor disconnect. Native Windows x86-64,
+  Apple Silicon, Intel macOS and a second Linux host passed the companion
+  and the packaged dock workflows on both editors in Tests run
+  [52448971584](https://github.com/cold-atom/Orca/actions/runs/52448971584).
+  That did not qualify the official update/release artifacts.
+- Exercised installed 4.7.2 and 4.8 editor workflows with opt-in,
+  Freeze, distinct Run/Share, import/Revert, missing companion and Stop
+  paths. Verified managed projection with a synthetic account. Authenticated
+  PostgreSQL settlement tests passed in the private Cloud source checkout.
+- Passed Linux loopback upgrade from 1.13.0 and rollback on both editors
+  from the SHA-256-verified published prior ZIP, with matching candidate
+  package/companion digests. Fixed updater lock removal for
+  the exact owning PID. Root guidance was shortened to restore margin for
+  existing hosted 32K Work and large-text cases without changing their budgets.
+- The installed Linux dock retrieved the two reviewed public catalog resources
+  on both editors in native CI, then used the prepared Kaitai reader in a
+  separate approved Run. Declining Share withheld that result.
+- Four alternating 32K/64K workflow turns with 320 MiB frozen across the
+  active turn and next draft verified independent retirement. Reclaiming
+  large freed regions reduced measured Linux broker peak RSS from 618 to
+  329 MiB and idle RSS with a 160 MiB draft from 618 to 169 MiB. Editor
+  frame gaps while awaiting the next reply did not increase in that test.
 
 ### 2026-12-29 — Installed file analysis qualification on one Linux host (unreleased)
 
