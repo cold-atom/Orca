@@ -6,6 +6,7 @@ signal install_requested(operation: String)
 signal _network_reply(reply: Array)
 
 const Package = preload("res://addons/orca/scripts/update_package.gd")
+const WindowsGuard = preload("windows_update_guard.gd")
 const RELEASE_API := "https://api.github.com/repos/cold-atom/Orca/releases/latest"
 const RELEASES := "https://github.com/cold-atom/Orca/releases"
 const DOWNLOAD_ROOT := "https://github.com/cold-atom/Orca/releases/download/"
@@ -178,15 +179,33 @@ func prepare_update() -> Dictionary:
 	var old := await _job(func(): return Package.inspect_tree(project.path_join("addons/orca")))
 	if generation != _generation or not old.get("success", false):
 		return _preparation_failed(old, generation)
-	var workspace := Package.acquire_lock(project, OS.get_process_id())
+	var probe := _windows_probe.bind(generation)
+	if OS.get_name() == "Windows":
+		var self_watch: Package.ProcessState = await probe.call(OS.get_process_id())
+		if _closed or generation != _generation:
+			return Package.failure("Update cancelled.")
+		if self_watch != Package.ProcessState.RUNNING:
+			return _preparation_failed(Package.failure("The verified Windows update helper is unavailable. Try again after helper preparation, or install the official ZIP manually."), generation)
+	var workspace := await Package.acquire_lock(project, OS.get_process_id(), probe)
+	if _closed or generation != _generation:
+		if workspace.get("success", false):
+			Package.release_lock(workspace["root"], OS.get_process_id())
+		return Package.failure("Update cancelled.")
 	if not workspace.get("success", false):
 		return _preparation_failed(workspace, generation)
 	var root: String = workspace["root"]
 	_lock_root = root
 	_lock_pid = OS.get_process_id()
 	var worker := Package.read_json(root.path_join("worker.json"), 4096)
-	if int(worker.get("pid", 0)) > 0 and Package.process_alive(int(worker["pid"])):
-		return _preparation_failed(Package.failure("Another editor is already updating this project."), generation)
+	if int(worker.get("pid", 0)) > 0:
+		var process_state := await Package.update_process_state(int(worker["pid"]), probe)
+		if _closed or generation != _generation:
+			return Package.failure("Update cancelled.")
+		match process_state:
+			Package.ProcessState.RUNNING:
+				return _preparation_failed(Package.failure("Another editor is already updating this project."), generation)
+			Package.ProcessState.UNKNOWN:
+				return _preparation_failed(Package.failure("Could not verify whether the previous updater has exited."), generation)
 	var transaction := Package.read_json(root.path_join("transaction.json"), 4096)
 	for pair in [["backup", "old_hash"], ["staged", "new_hash"]]:
 		var path: String = root.path_join(pair[0])
@@ -220,13 +239,28 @@ func prepare_update() -> Dictionary:
 	return {"success": true, "project": project, "old_hash": old["hash"], "new_hash": prepared["hash"]}
 
 
+func _windows_catalog() -> Dictionary:
+	return Package.read_json(_project_root().path_join("addons/orca/native_helpers.json"), 8192)
+
+
+func _windows_probe(pid: int, generation: int) -> Package.ProcessState:
+	var result := await WindowsGuard.state(pid, _windows_catalog(), installed_version)
+	return result if generation == _generation and not _closed else Package.ProcessState.UNKNOWN
+
+
 func launch_installer(prepared: Dictionary, operation: String = "install") -> Dictionary:
 	var project: String = prepared.get("project", _project_root())
 	var workspace := Package.owned_workspace(project)
 	if not workspace.get("success", false):
 		return workspace
 	if operation == "recover":
-		workspace = Package.acquire_lock(project, OS.get_process_id())
+		var generation := _generation
+		_set_state("preparing", "Checking the rollback copy…")
+		workspace = await Package.acquire_lock(project, OS.get_process_id(), _windows_probe.bind(generation))
+		if _closed or generation != _generation:
+			if workspace.get("success", false):
+				Package.release_lock(workspace["root"], OS.get_process_id())
+			return Package.failure("Update cancelled.")
 		if not workspace.get("success", false):
 			return workspace
 		_lock_root = workspace["root"]
@@ -234,7 +268,14 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 	var runner_root := _runner_root(project)
 	if not Package.no_links(runner_root) or DirAccess.make_dir_recursive_absolute(runner_root) != OK:
 		return Package.failure("Could not prepare the independent updater.")
-	for name in ["update_runner.gd", "update_package.gd"]:
+	var scripts := ["update_runner.gd", "update_package.gd"]
+	if OS.get_name() == "Windows":
+		var catalog := _windows_catalog()
+		if not WindowsGuard.Helper.normalize_catalog(catalog, installed_version).get("success", false) \
+				or not Package.write_json(runner_root.path_join("native_helpers.json"), catalog):
+			return Package.failure("The Windows update helper catalog is unavailable. Install the official ZIP manually.")
+		scripts.append_array(["windows_update_guard.gd", "native_helper_service.gd"])
+	for name in scripts:
 		var target := runner_root.path_join(name)
 		if not Package.no_links(target) or DirAccess.copy_absolute(ProjectSettings.globalize_path("res://addons/orca/scripts/" + name), target) != OK:
 			return Package.failure("Could not copy the trusted updater scripts.")
@@ -244,6 +285,8 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 	if config == null:
 		return Package.failure("Could not prepare the updater's private project.")
 	config.store_string("config_version=5\n[application]\nconfig/name=\"Orca Update Installer\"\n")
+	if OS.get_name() == "Windows": # The catalog already validated this stable version.
+		config.store_string('config/version="%s"\n' % installed_version)
 	config.close()
 	_installer = OS.execute_with_pipe(OS.get_executable_path(), PackedStringArray(["--headless", "--path", runner_root, "--script", runner_root.path_join("update_runner.gd")]), false)
 	if _installer.is_empty():
@@ -251,15 +294,20 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 	# Godot consumes --headless before exposing OS.get_cmdline_args(). Preserve
 	# the actual display backend so a display-free editor reopens display-free.
 	var intent := {"project": project, "parent_pid": OS.get_process_id(), "old_hash": str(prepared.get("old_hash", "")), "new_hash": str(prepared.get("new_hash", "")), "operation": operation, "headless": DisplayServer.get_name() == "headless"}
-	_installer["stdio"].store_string(JSON.stringify(intent) + "\n")
+	if not _installer["stdio"].store_buffer((JSON.stringify(intent) + "\n").to_utf8_buffer()):
+		close_installer(true)
+		return Package.failure("Could not send the independent updater its verified request.")
 	var output := PackedByteArray()
 	var deadline := Time.get_ticks_msec() + 30000
 	while not _closed and Time.get_ticks_msec() < deadline and OS.is_process_running(int(_installer.get("pid", 0))):
 		output.append_array(_installer["stdio"].get_buffer(4096))
 		if output.size() > 16384:
 			break
-		if "READY\n" in output.get_string_from_utf8():
-			_lock_pid = int(_installer["pid"])
+		if _installer_ready(output):
+			var pid := int(_installer["pid"])
+			if not _installer_owns_lock(pid):
+				break
+			_lock_pid = pid
 			return {"success": true}
 		await get_tree().process_frame
 	close_installer(true)
@@ -267,10 +315,30 @@ func launch_installer(prepared: Dictionary, operation: String = "install") -> Di
 	return Package.failure("The independent updater could not verify its handoff. The editor remains open.")
 
 
-func hand_off() -> void:
+static func _installer_ready(output: PackedByteArray) -> bool:
+	# Godot's Windows logger emits CRLF, even on a redirected private pipe.
+	return "\nREADY\n" in ("\n" + output.get_string_from_utf8().replace("\r\n", "\n"))
+
+
+func _installer_owns_lock(pid: int) -> bool:
+	if pid <= 0 or _lock_root.is_empty() or not OS.is_process_running(pid):
+		return false
+	var worker := Package.read_json(_lock_root.path_join("worker.json"), 4096)
+	var owner := Package.inspect_lock(_lock_root)
+	var worker_pid = worker.get("pid")
+	return owner.get("pid", -1) == pid and worker.size() == 2 and worker.get("state") == "waiting" \
+		and typeof(worker_pid) in [TYPE_INT, TYPE_FLOAT] and worker_pid == pid
+
+
+func hand_off() -> bool:
+	if _installer.is_empty() or _lock_pid != int(_installer.get("pid", 0)) or not _installer_owns_lock(_lock_pid) \
+			or not _installer["stdio"].store_buffer("COMMIT\n".to_ascii_buffer()):
+		show_error("Could not authorize the independent updater. The editor remains open.")
+		return false
 	_handed_off = true
 	_set_state("restarting", "Closing Godot; the verified updater will reopen this project.")
 	close_installer(false)
+	return true
 
 
 func close_installer(stop: bool) -> void:
@@ -296,6 +364,8 @@ func cancel() -> void:
 		_request.cancel_request()
 		_network_reply.emit([HTTPRequest.RESULT_REQUEST_FAILED, 0, PackedStringArray(), PackedByteArray()])
 	close_installer(true)
+	if _thread == null and _request == null:
+		_release_lock()
 	_set_state("available" if not release.is_empty() else "idle", "Update cancelled.")
 
 

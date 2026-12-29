@@ -39,6 +39,7 @@ Connect an **Orca Cloud account**, bring your own provider API key, or use a loc
 with short Python programs for unfamiliar files. Review the program, run it
 locally and choose which results to share. See the [candidate changelog](CHANGELOG.md#1140)
 or [download the latest published release](https://github.com/cold-atom/Orca/releases/latest).
+For Windows updates from 1.13.0, use the [manual upgrade](docs/UPDATES.md#windows-upgrading-from-1130).
 
 > Orca is not a general chatbot placed beside Godot. It is a Godot development tool designed around scenes, scripts, resources, project settings, editor state, and safe project changes.
 

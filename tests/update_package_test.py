@@ -68,10 +68,26 @@ class UpdateTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
 
-    def archives(self, marker: bool = False, *, assets: bool = False) -> tuple[Path, Path, Path, dict]:
+    def windows_helper_catalog(self) -> str:
+        # Use the tested executable from this source in a private APPDATA cache.
+        name = "credential_helper_windows.x86_64.exe"
+        binary = (ROOT / "addons/orca/native" / name).read_bytes()
+        digest = hashlib.sha256(binary).hexdigest()
+        cache = self.root / "config" / "Orca" / "native" / digest
+        cache.mkdir(parents=True, exist_ok=True)
+        (cache / name).write_bytes(binary)
+        # Both worker rows precede/follow the credential row. Only the
+        # credential binary is installed in the disposable cache.
+        fixtures = {f"native/{prefix}_windows.x86_64.exe": binary
+                    for prefix in ("analysis_worker", "credential_helper", "pdf_worker")}
+        return json.dumps(packaging.helper_catalog(fixtures, "1.3.0", False))
+
+    def archives(self, marker: bool = False, *, assets: bool = False, transport: bool = False) -> tuple[Path, Path, Path, dict]:
         old, new = self.root / "old", self.root / "new"
         addon(old, "1.3.0")
         addon(new, "1.4.0", marker)
+        if transport and os.name == "nt":
+            (old / "native_helpers.json").write_text(self.windows_helper_catalog(), encoding="utf-8")
         if assets:
             for source in (old, new):
                 (source / "assets").mkdir()
@@ -92,15 +108,18 @@ class UpdateTests(unittest.TestCase):
             self.skipTest("Set GODOT_BIN for actual Godot updater acceptance")
         env = {**os.environ, "ORCA_DISABLE_ACCOUNT_RESTORE": "1", "ORCA_DISABLE_UPDATE_CHECKS": "1", "ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS": "1",
                "XDG_CONFIG_HOME": str(self.root / "config"), "XDG_DATA_HOME": str(self.root / "data"), "XDG_CACHE_HOME": str(self.root / "cache")}
+        if os.name == "nt":
+            env.update(APPDATA=str(self.root / "config"), LOCALAPPDATA=str(self.root / "data"))
         # Match display-free CI even when these tests run on a developer desktop.
         # A mistakenly graphical relaunch must fail rather than masking the bug.
         env.pop("DISPLAY", None)
         env.pop("WAYLAND_DISPLAY", None)
         setup_path = self.root / "fixture-setup.json"
+        setup = {**setup, "project": Path(setup["project"]).as_posix()}
         setup_path.write_text(json.dumps(setup), encoding="utf-8")
         result = subprocess.run(
             [binary, "--headless", "--path", str(ROOT), "--script", "res://tests/update_package_fixture.gd"],
-            input=json.dumps({"setup_path": str(setup_path)}) + "\n", text=True, capture_output=True, timeout=120, env=env,
+            input=json.dumps({"setup_path": setup_path.as_posix()}) + "\n", text=True, capture_output=True, timeout=120, env=env,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertNotRegex(result.stdout + result.stderr, r"(?m)^(?:SCRIPT ERROR|ERROR|WARNING):")
@@ -112,6 +131,15 @@ class UpdateTests(unittest.TestCase):
     def tree_case(self, tree: Path, label: str, success: bool, **extra) -> dict:
         return {"tree": str(tree), "label": label, "success": success,
                 "hash": hashlib.sha256((tree / "update_manifest.json").read_bytes()).hexdigest(), **extra}
+
+    def test_exact_ready_line_and_external_lock_ownership(self) -> None:
+        project = self.root / "process-project"
+        project.mkdir()
+        if os.name == "nt":
+            (project / "fixture-catalog.json").write_text(self.windows_helper_catalog(), encoding="utf-8")
+        self.assertIn("Left fixture lock", self.godot({"operation": "leave-lock", "project": str(project)}).stdout)
+        result = self.godot({"operation": "process-probe", "project": str(project), "live_pid": os.getpid()})
+        self.assertIn("Update process verification: PASS", result.stdout)
 
     def test_finder_metadata_preserves_release_identity(self) -> None:
         project, _, _, _ = self.archives(assets=True)
@@ -467,11 +495,11 @@ class UpdateTests(unittest.TestCase):
 
     def test_failed_and_cancelled_downloads_preserve_installation(self) -> None:
         base = self.root
-        for kind in ("checksum", "redirect", "disconnect", "cancel"):
+        for kind in ("checksum", "redirect", "disconnect", "cancel", "handoff"):
             with self.subTest(kind=kind):
                 self.root = base / kind
                 self.root.mkdir()
-                project, _, archive, package = self.archives()
+                project, _, archive, package = self.archives(transport=True)
                 release = {
                     "draft": False, "prerelease": False, "tag_name": "v1.4.0",
                     "assets": [{"name": "orca-v1.4.0.zip", "size": package["size"], "digest": "sha256:" + ("0" * 64 if kind == "checksum" else package["sha256"]),
@@ -504,7 +532,8 @@ class UpdateTests(unittest.TestCase):
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 try:
-                    self.godot({"project": str(project), "origin": f"http://127.0.0.1:{server.server_port}", "operation": "cancel-download" if kind == "cancel" else "download-failure"})
+                    operation = {"cancel": "cancel-download", "handoff": "abandon-handoff"}.get(kind, "download-failure")
+                    self.godot({"project": str(project), "origin": f"http://127.0.0.1:{server.server_port}", "operation": operation})
                     self.assertEqual((project / "user-game.txt").read_bytes(), b"unrelated project work")
                 finally:
                     server.shutdown()
@@ -513,7 +542,16 @@ class UpdateTests(unittest.TestCase):
         self.root = base
 
     def test_real_download_handoff_wait_exit_replace_restart(self) -> None:
-        project, _, archive, package = self.archives(marker=True)
+        project, _, archive, package = self.archives(marker=True, transport=True)
+        if os.name == "nt":
+            entries = json.loads((project / "addons/orca/native_helpers.json").read_text(encoding="utf-8"))["helpers"]
+            pin = next(entry for entry in entries if entry["asset"] == "credential_helper_windows.x86_64.exe")
+            cached = self.root / "config" / "Orca" / "native" / pin["sha256"] / pin["asset"]
+            original = cached.read_bytes()
+            cached.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+            stopped = self.godot({"project": str(project), "operation": "unavailable-windows-helper"})
+            self.assertIn("Unavailable Windows helper: PASS", stopped.stdout)
+            cached.write_bytes(original)
         metadata = {".DS_Store": finder_store(), ".localized": b"", "._orca.gd": apple_double()}
         for name, data in metadata.items():
             (project / "addons/orca" / name).write_bytes(data)
@@ -574,12 +612,6 @@ class UpdateTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join()
-            worker_path = project / ".orca-update/worker.json"
-            if worker_path.exists():
-                pid = json.loads(worker_path.read_text()).get("pid", 0)
-                if pid:
-                    try: os.kill(pid, 15)
-                    except ProcessLookupError: pass
 
 
 if __name__ == "__main__":

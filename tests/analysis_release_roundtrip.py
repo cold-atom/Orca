@@ -69,7 +69,8 @@ def validator_project(state: Path) -> Path:
     # non-editor process. No script from either approved ZIP has run yet.
     project = state / "validator"
     for relative in ("tests/update_package_fixture.gd", f"{ADDON}/scripts/update_package.gd",
-                     f"{ADDON}/scripts/update_service.gd"):
+                     f"{ADDON}/scripts/update_service.gd", f"{ADDON}/scripts/windows_update_guard.gd",
+                     f"{ADDON}/scripts/native_helper_service.gd"):
         target = project / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / relative, target)
@@ -250,20 +251,38 @@ def check_editor_diagnostics(state: Path) -> None:
         raise RuntimeError("Editor emitted an unexpected diagnostic:\n" + "\n".join(diagnostics))
 
 
-def run_fresh(project: Path, state: Path, godot: str, env: dict[str, str],
-              candidate: Release, worker_hash: str) -> dict:
-    config = dict(candidate_config(state, candidate, worker_hash), fresh=True)
+def run_standalone(project: Path, state: Path, godot: str, env: dict[str, str],
+                   installed: Release, worker_hash: str, stage: str) -> dict:
+    config = dict(candidate_config(state, installed, worker_hash), standalone=stage)
     (state / "fixture.json").write_text(json.dumps(config), encoding="utf-8")
     pid = launch_editor(project, state, godot, env)
     check_editor_diagnostics(state)
-    result = state / "fresh.json"
+    result = state / f"{stage}.json"
     if not result.is_file() or not (state / f"closed-{pid}.json").is_file():
-        raise RuntimeError("The clean candidate editor did not report startup and shutdown")
+        raise RuntimeError(f"The {stage} editor did not report startup and shutdown")
     receipt = json.loads(result.read_text(encoding="utf-8"))
-    if receipt != {"pid": pid, "stage": "fresh",
-                   "detail": {"version": candidate.version, "worker_sha256": worker_hash}}:
-        raise RuntimeError(f"The clean candidate editor did not verify the expected release and worker: {receipt}")
+    if receipt["pid"] != pid or receipt["stage"] != stage or receipt["detail"].get("version") != installed.version:
+        raise RuntimeError(f"The {stage} editor did not verify the exact installed release: {receipt}")
+    if stage in ("fresh", "manual-upgraded") and receipt["detail"].get("worker_sha256") != worker_hash:
+        raise RuntimeError(f"The {stage} editor did not verify the matching portable worker")
+    if stage in ("manual-upgraded", "manual-restored") and receipt["detail"].get("history_preserved") is not True:
+        raise RuntimeError(f"The {stage} editor did not restore the saved History")
     return receipt
+
+
+def run_manual_migration(project: Path, state: Path, godot: str, env: dict[str, str],
+                         prior: Release, candidate: Release, worker_hash: str, staged_addon: Path) -> list[dict]:
+    events = [run_standalone(project, state, godot, env, prior, worker_hash, "manual-prior")]
+    target = project / ADDON
+    backup = state / "manual-backup"
+    # Each launch is directly owned and fully exited before any replacement.
+    target.rename(backup)
+    staged_addon.rename(target)
+    events.append(run_standalone(project, state, godot, env, candidate, worker_hash, "manual-upgraded"))
+    target.rename(staged_addon)
+    backup.rename(target)
+    events.append(run_standalone(project, state, godot, env, prior, worker_hash, "manual-restored"))
+    return events
 
 
 def run_roundtrip(project: Path, state: Path, godot: str, env: dict[str, str],
@@ -303,7 +322,40 @@ def prepare_editor_project(project: Path, godot: str, env: dict[str, str]) -> No
         raise RuntimeError("The verified addon could not be imported in the disposable editor")
 
 
-def exercise(state: Path, godot: str, prior_path: Path, candidate_path: Path, companion: Path) -> None:
+def derive_test_update(state: Path, candidate: Release, validated_addon: Path) -> Release:
+    """Build a strictly newer, local-only updater control from the verified candidate."""
+    major, minor, patch = map(int, candidate.version.split("."))
+    version = f"{major}.{minor}.{patch + 1}"
+    source = state / "update-control-addon"
+    shutil.copytree(validated_addon, source)
+    cfg = source / "plugin.cfg"
+    original = f'version="{candidate.version}"'.encode("ascii")
+    data = cfg.read_bytes()
+    if data.count(original) != 1:
+        raise ValueError("Cannot derive the control ZIP from ambiguous plugin version metadata")
+    cfg.write_bytes(data.replace(original, f'version="{version}"'.encode("ascii")))
+    catalog = source / packaging.HELPER_CATALOG
+    pins = json.loads(catalog.read_bytes())
+    pins["version"] = version
+    catalog.write_text(json.dumps(pins, separators=(",", ":")), encoding="utf-8")
+    minimum = json.loads((source / packaging.MANIFEST).read_bytes())["min_godot"]
+    result = state / "local-update-control.zip"
+    packaging.build(source, result, version=version, min_godot=minimum)
+    return snapshot_release(result, state / "update-target.zip")
+
+
+def verify_companions(project: Path, release: Release, companions: list[Path]) -> None:
+    data = bounded_bytes(project / ADDON / packaging.HELPER_CATALOG, packaging.MAX_HELPER_CATALOG)
+    packaging.check_source_helper_catalog(data, release.version)
+    entries = {row["asset"]: row for row in json.loads(data)["helpers"]}
+    for companion in companions:
+        entry = entries.get(companion.name, {})
+        if entry.get("sha256") != hashlib.sha256(companion.read_bytes()).hexdigest() or entry.get("size") != companion.stat().st_size:
+            raise ValueError(f"The {release.version} ZIP does not pin the exact companion: {companion.name}")
+
+
+def exercise(state: Path, godot: str, prior_path: Path, candidate_path: Path, companion: Path, *,
+             manual_prior: bool = False, update_target: Path | None = None) -> None:
     editor = tracked_editor_path(Path(godot))
     env = isolated_env(state)
     fresh_state = state / "fresh"
@@ -313,6 +365,8 @@ def exercise(state: Path, godot: str, prior_path: Path, candidate_path: Path, co
     candidate = snapshot_release(candidate_path, state / "candidate.zip")
     if tuple(map(int, prior.version.split("."))) >= tuple(map(int, candidate.version.split("."))):
         raise ValueError("Candidate must be newer than the prior release")
+    if sys.platform == "win32" and tuple(map(int, prior.version.split("."))) < (1, 14, 0) and not manual_prior:
+        raise ValueError("Published Windows versions before 1.14 cannot safely self-update; use --manual-prior")
     validator = validator_project(state)
     game = state / "project"
     fresh_project = fresh_state / "project"
@@ -324,21 +378,51 @@ def exercise(state: Path, godot: str, prior_path: Path, candidate_path: Path, co
     packaging.validate_platform_helpers({f"native/{companion.name}": worker_data}, require_all=False)
     worker = state / companion.name
     worker.write_bytes(worker_data)
-    catalog = fresh_project / ADDON / packaging.HELPER_CATALOG
     worker_hash = hashlib.sha256(worker_data).hexdigest()
-    try:
-        packaging.check_source_helper_catalog(bounded_bytes(catalog, packaging.MAX_HELPER_CATALOG), candidate.version)
-        cache_packaged_companion(fresh_project, fresh_state, worker)
-        cache_packaged_companion(fresh_project, state, worker)
-    except StopIteration as error:
-        raise ValueError("The candidate ZIP does not pin the supplied analysis worker") from error
+    companions = [worker]
+    if sys.platform == "win32":
+        name = "credential_helper_windows.x86_64.exe"
+        data = bounded_bytes(candidate_path.parent / name, packaging.MAX_FILE)
+        packaging.validate_platform_helpers({f"native/{name}": data}, require_all=False)
+        helper = state / name
+        helper.write_bytes(data)
+        companions.append(helper)
+    verify_companions(fresh_project, candidate, companions)
+    for asset in companions:
+        cache_packaged_companion(fresh_project, fresh_state, asset)
+        cache_packaged_companion(fresh_project, state, asset)
+
+    if manual_prior:
+        staged_addon = state / "manual-addon"
+        shutil.copytree(fresh_project / ADDON, staged_addon)
+        newer = snapshot_release(update_target, state / "update-target.zip") if update_target else derive_test_update(state, candidate, staged_addon)
+        if tuple(map(int, newer.version.split("."))) <= tuple(map(int, candidate.version.split("."))):
+            raise ValueError("The updater control ZIP must be strictly newer than the candidate")
+        control = state / "updater"
+        control.mkdir()
+        control_env = isolated_env(control)
+        auto_game = control / "project"
+        extract_verified(candidate, auto_game, validator, godot, control_env)
+        next_project = control / "validation"
+        extract_verified(newer, next_project, validator, godot, control_env)
+        verify_companions(next_project, newer, companions)
+        for asset in companions:
+            cache_packaged_companion(auto_game, control, asset)
+
     prepare_editor_project(fresh_project, godot, fresh_env)
-    fresh = run_fresh(fresh_project, fresh_state, str(editor), fresh_env, candidate, worker_hash)
+    fresh = run_standalone(fresh_project, fresh_state, str(editor), fresh_env, candidate, worker_hash, "fresh")
     prepare_editor_project(game, godot, env)
-    events = run_roundtrip(game, state, str(editor), env, prior, candidate, worker_hash)
-    print(json.dumps({"prior": {"version": prior.version, "sha256": prior.sha256},
-                      "candidate": {"version": candidate.version, "sha256": candidate.sha256},
-                      "fresh": fresh, "events": events}, indent=2))
+    report = {"prior": {"version": prior.version, "sha256": prior.sha256},
+              "candidate": {"version": candidate.version, "sha256": candidate.sha256}, "fresh": fresh}
+    if manual_prior:
+        manual = run_manual_migration(game, state, str(editor), env, prior, candidate, worker_hash, staged_addon)
+        prepare_editor_project(auto_game, godot, control_env)
+        report["manual_migration"] = manual
+        report["updater_control"] = {"version": newer.version, "sha256": newer.sha256, "derived": update_target is None}
+        report["events"] = run_roundtrip(auto_game, control, str(editor), control_env, candidate, newer, worker_hash)
+    else:
+        report["events"] = run_roundtrip(game, state, str(editor), env, prior, candidate, worker_hash)
+    print(json.dumps(report, indent=2))
     print("analysis_release_roundtrip: PASS")
 
 
@@ -347,9 +431,15 @@ def main() -> int:
     parser.add_argument("--prior", type=Path, required=True, help="Trusted prior updater-format release or source-test ZIP")
     parser.add_argument("--candidate", type=Path, required=True, help="Trusted exact newer updater-format ZIP")
     parser.add_argument("--analysis-worker", type=Path, required=True, help="Matching local candidate release companion")
+    parser.add_argument("--manual-prior", action="store_true",
+                        help="Qualify prior migration manually, then run the candidate's real updater against a newer test-only ZIP")
+    parser.add_argument("--update-target", type=Path,
+                        help="Newer locally packaged updater-control ZIP for --manual-prior (otherwise derive one in the fixture)")
     parser.add_argument("--godot", default=os.environ.get("GODOT_BIN"))
     parser.add_argument("--temp-parent", type=Path, default=os.environ.get("ORCA_TEST_TMPDIR"))
     args = parser.parse_args()
+    if args.update_target and not args.manual_prior:
+        parser.error("--update-target requires --manual-prior")
     if sys.platform != "linux" and not (
         sys.platform in ("darwin", "win32") and os.environ.get("GITHUB_ACTIONS") == "true"
         and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
@@ -366,14 +456,16 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="orca-rt-", dir=parent, ignore_cleanup_errors=sys.platform == "win32") as temp:
         state = Path(temp).resolve()
         try:
-            exercise(state, str(Path(godot).resolve()), args.prior, args.candidate, args.analysis_worker)
+            exercise(state, str(Path(godot).resolve()), args.prior, args.candidate, args.analysis_worker,
+                     manual_prior=args.manual_prior, update_target=args.update_target)
         except (OSError, ValueError, KeyError, RuntimeError, subprocess.TimeoutExpired, zipfile.BadZipFile) as error:
             print(f"analysis_release_roundtrip: FAIL: {error}", file=sys.stderr)
-            for name in ("fresh/fresh.json", *(f"{stage}.json" for stage in STAGES),
-                         "project/.orca-update/result.json", "project/.orca-update/worker.json"):
-                record = state / name
-                if record.is_file():
-                    print(f"{name}: {record.read_text(encoding='utf-8')}", file=sys.stderr)
+            for directory in (state, state / "fresh", state / "updater"):
+                for name in (*(f"{stage}.json" for stage in [*STAGES, "fresh", "manual-prior", "manual-upgraded", "manual-restored"]),
+                             "project/.orca-update/result.json", "project/.orca-update/worker.json"):
+                    record = directory / name
+                    if record.is_file():
+                        print(f"{record.relative_to(state)}: {record.read_text(encoding='utf-8')}", file=sys.stderr)
             return 1
     return 0
 

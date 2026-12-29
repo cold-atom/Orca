@@ -20,6 +20,14 @@ class LoopbackUpdater extends "res://addons/orca/scripts/update_service.gd":
 			return fixture["origin"] + "/cdn"
 		return ""
 
+	func launch_installer(prepared: Dictionary, operation: String = "install") -> Dictionary:
+		var launched := await super.launch_installer(prepared, operation)
+		if launched.get("success", false):
+			# Keep the owner alive beyond the READY frame. An early installer
+			# cannot pass by racing the fixture's byte/ownership checks.
+			await get_tree().create_timer(1.0).timeout
+		return launched
+
 
 class DiagnosticLog extends Logger:
 	var path := ""
@@ -161,10 +169,10 @@ func _run() -> void:
 			phase = stage
 	if not _require(phase != "baseline", "Editor reopened without an updater handoff"):
 		return
-	var fresh: bool = _fixture.get("fresh", false)
+	var standalone: String = _fixture.get("standalone", "")
 	var updated := phase == "install-handoff"
-	var version: String = _fixture["candidate"] if fresh or updated else _fixture["prior"]
-	var expected_hash: String = _fixture["candidate_manifest"] if fresh or updated else _fixture["prior_manifest"]
+	var version: String = _fixture["candidate"] if not standalone.is_empty() or updated else _fixture["prior"]
+	var expected_hash: String = _fixture["candidate_manifest"] if not standalone.is_empty() or updated else _fixture["prior_manifest"]
 	var project := ProjectSettings.globalize_path("res://").trim_suffix("/")
 	var installed := Package.inspect_tree(project.path_join("addons/orca"), expected_hash)
 	if not _require(installed.get("success", false) and plugin.update_service.installed_version == version
@@ -179,18 +187,11 @@ func _run() -> void:
 		chat.settings_view.system_tab_button.pressed.emit()
 		if not _require(panel.is_visible_in_tree(), "The installed editor must expose the actual System update panel"):
 			return
-	if fresh:
-		if not _require(phase.is_empty() and chat._session.get("events", []).is_empty()
-				and not DirAccess.dir_exists_absolute(project.path_join(Package.WORKSPACE)),
-				"Clean candidate startup must have no prior History or updater workspace"):
-			return
-		if await _probe_candidate(chat):
-			_finished = _record("fresh", {"version": version, "worker_sha256": _fixture["worker_hash"]})
-			get_tree().quit(0 if _finished else 1)
+	if not standalone.is_empty():
+		await _run_standalone(chat, project, standalone, version)
 		return
 	if phase.is_empty():
-		chat._append_session_event(chat._message_event("You", QUESTION, "user", "complete"))
-		chat._append_session_event(chat._message_event("Orca", ANSWER, "assistant", "complete"))
+		_seed_history(chat)
 		if not _record("baseline", {"version": version, "session": chat._session["id"]}):
 			return
 		var service := _loopback(plugin, panel)
@@ -226,8 +227,39 @@ func _run() -> void:
 		get_tree().quit(0 if _finished else 1)
 
 
-func _history_matches(chat) -> bool:
-	var baseline := Package.read_json(_directory.path_join("baseline.json"), 4096)
+func _run_standalone(chat, project: String, stage: String, version: String) -> void:
+	if not _require(not DirAccess.dir_exists_absolute(project.path_join(Package.WORKSPACE)),
+			"Fresh or manual installation must not start the automatic updater"):
+		return
+	var details := {"version": version}
+	if stage in ["fresh", "manual-prior"]:
+		if not _require(chat._session.get("events", []).is_empty(), "Expected empty History at the start of this project"):
+			return
+		if stage == "manual-prior":
+			_seed_history(chat)
+			if not _require(chat.save_for_update(), "Save History before manually closing the prior editor"):
+				return
+			details["session"] = chat._session["id"]
+	else:
+		if not _require(stage in ["manual-upgraded", "manual-restored"] and _history_matches(chat, "manual-prior"),
+				"Manual replacement must preserve the prior project's History"):
+			return
+		details["history_preserved"] = true
+	if stage in ["fresh", "manual-upgraded"]:
+		if not await _probe_candidate(chat):
+			return
+		details["worker_sha256"] = _fixture["worker_hash"]
+	_finished = _record(stage, details)
+	get_tree().quit(0 if _finished else 1)
+
+
+func _seed_history(chat) -> void:
+	chat._append_session_event(chat._message_event("You", QUESTION, "user", "complete"))
+	chat._append_session_event(chat._message_event("Orca", ANSWER, "assistant", "complete"))
+
+
+func _history_matches(chat, saved_stage: String = "baseline") -> bool:
+	var baseline := Package.read_json(_directory.path_join(saved_stage + ".json"), 4096)
 	var saved: Dictionary = chat.session_store.load_session(baseline.get("detail", {}).get("session", ""))
 	var events: Array = saved.get("events", [])
 	return chat._session.get("id") == saved.get("id") and chat._session.get("events") == events and events.size() == 2 \

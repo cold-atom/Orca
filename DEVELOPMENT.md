@@ -4304,8 +4304,11 @@ Decision: use a compact unified diff in the narrow dock and an expanded side-by-
   with SQLite 3.55.0 and zlib 1.4. The exact Linux companion passed private
   protocol and lifecycle tests, including a four-input job, targeted reads
   from a 100 MiB snapshot, a near-96 KiB PNG, output and wall limits,
-  cancelling a live job, and editor disconnect. The Windows and both macOS
-  companions cross-built. Native acceptance is tracked independently.
+  cancelling a live job, and editor disconnect. Native Windows x86-64,
+  Apple Silicon, Intel macOS and a second Linux host passed the companion
+  and the packaged dock workflows on both editors in Tests run
+  [52448971584](https://github.com/cold-atom/Orca/actions/runs/52448971584).
+  That did not qualify the official update/release artifacts.
 - Exercised installed 4.7.2 and 4.8 editor workflows with opt-in,
   Freeze, distinct Run/Share, import/Revert, missing companion and Stop
   paths. Verified managed projection with a synthetic account. Authenticated
@@ -4318,6 +4321,11 @@ Decision: use a compact unified diff in the narrow dock and an expanded side-by-
 - The installed Linux dock retrieved the two reviewed public catalog resources
   on both editors in native CI, then used the prepared Kaitai reader in a
   separate approved Run. Declining Share withheld that result.
+- Four alternating 32K/64K workflow turns with 320 MiB frozen across the
+  active turn and next draft verified independent retirement. Reclaiming
+  large freed regions reduced measured Linux broker peak RSS from 618 to
+  329 MiB and idle RSS with a 160 MiB draft from 618 to 169 MiB. Editor
+  frame gaps while awaiting the next reply did not increase in that test.
 
 ### 2026-12-29 — Installed file analysis qualification on one Linux host (unreleased)
 

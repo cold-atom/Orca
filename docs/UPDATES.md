@@ -60,6 +60,16 @@ packages without manifests and locally modified addons use manual installation.
 Public dirty-state checks cover only the current editor; save other resource-editor
 work too. Other editors of the same project must be closed.
 
+### Windows: upgrading from 1.13.0
+
+Close all Godot editors for the project and install the verified 1.14.0 ZIP
+manually. The 1.13.0 in-editor updater cannot reliably verify the editor
+has exited on Windows. Keep a copy of the previous `addons/orca/` outside
+the project, extract the new ZIP without merging the two addon trees, and
+reopen the project. This preserves the project and local conversation
+History. The 1.14.0 updater uses the matching verified Windows helper to
+watch the editor's exact process handle for subsequent updates.
+
 ### Blank dock on the first restart
 
 If an update to **1.10.0** leaves only the Orca heading and **Review edits** button,
@@ -356,8 +366,10 @@ through the isolated normal-editor runner, matching Tests rather than launching 
 tool Node with `--editor --script`.
 For an analysis-enabled candidate, the native release acceptance matrix
 downloads that one `orca-release` artifact, checks its digest, and tests
-clean install, actual Settings update from the pinned published 1.13.0 ZIP,
-and rollback on both editors. **Qualification** uses the exact selected
+clean install and upgrade from the pinned published 1.13.0 ZIP on both
+editors. On Windows this uses the closed-editor manual migration; the
+corrected in-editor update and rollback are verified separately.
+**Qualification** uses the exact selected
 branch commit to stage this matrix without making a tag or publishing.
 Publication still requires an existing stable tag, tag-push Tests and the
 native acceptance results for the packaged artifact.
@@ -415,8 +427,8 @@ meet the updater's deliberately narrow archive contract.
 
 - Plugin release JSON: 128 KiB, at most 32 assets; stable numeric version triples.
 - Plugin download: at most 32 MiB; bounded request timeouts and four requests including
-  redirects. Helper catalog: 8 KiB/eight entries. Credential helper: at most 8 MiB;
-  PDF worker: at most 12 MiB. Both have a 120-second
+  redirects. Helper catalog: 8 KiB/13 entries. Credential helper: at most 8 MiB;
+  PDF worker: at most 12 MiB; analysis worker: at most 32 MiB. Each has a 120-second
   whole-download deadline and at most four requests including redirects per attempt,
   inside the 150-second shared preparation deadline.
 - Metadata never redirects. Download redirects allow only the initial official
@@ -437,9 +449,11 @@ meet the updater's deliberately narrow archive contract.
   previous addon and bounded transaction/result records. Preparation hashing and
   extraction run on a bounded background thread.
 - The installer waits at most 60 seconds for the initiating editor's exit. Unix
-  uses a fixed signal-0 retained-PID probe and positional-argument `exec` wrapper;
-  Windows uses public Godot process APIs. Relaunch retains the actual headless
-  display backend. No executable/argument/PID authority is exposed to the model.
+  uses a fixed signal-0 retained-PID probe and positional-argument `exec` wrapper.
+  Windows needs the version-matched native helper to hold the editor's process
+  handle and confirm exit. Missing or uncertain proof blocks replacement.
+  Relaunch retains the actual headless display backend. No executable/argument/PID
+  authority is exposed to the model.
 
 **Restore previous addon & restart** restores only an unchanged retained original.
 For an interrupted replacement where Orca cannot load, close this project's editors

@@ -59,6 +59,10 @@ History. The fixture verifies the initial editors' exit statuses. For editors
 relaunched by the updater it requires a shutdown receipt and observes process
 exit; it cannot verify their final exit status. Do not use a working project
 or an untrusted ZIP.
+On Windows use `--manual-prior` and place the matching credential helper
+beside the candidate ZIP. The fixture checks closed-editor replacement of
+the published 1.13.0 addon and then exercises the candidate's corrected
+automatic update and rollback against a separately derived local test release.
 
 ## Installed Python analysis (experimental Linux x86-64)
 

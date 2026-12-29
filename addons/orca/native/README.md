@@ -26,6 +26,12 @@ arguments and a child working directory. The helper monitors the owner pipe,
 timeout and its process group/job, then returns a bounded local output tail and
 exit state. This entry point does not access the vault or invoke a shell.
 
+The Windows updater uses two non-vault entry points on the same verified
+helper. `--update-pid` queries one process and `--watch-update-pid` holds
+one `SYNCHRONIZE` handle for the editor's full exit wait. The helper neither
+signals nor terminates the target. Timeout, access denial and inexact
+receipts cannot prove exit.
+
 ## Native builds
 
 From the repository root, on a supported native machine:

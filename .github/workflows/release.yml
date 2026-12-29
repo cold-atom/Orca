@@ -194,8 +194,10 @@ jobs:
       - name: Upgrade from the published release and roll back on Godot 4.7.2
         shell: bash
         run: |
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then options+=(--manual-prior); fi
           python tests/analysis_release_roundtrip.py --prior ".ci/prior/orca-${PRIOR_TAG}.zip" \
-            --candidate "dist/orca-${RELEASE_TAG}.zip" --analysis-worker "dist/analysis_worker_${WORKER_TARGET}"
+            --candidate "dist/orca-${RELEASE_TAG}.zip" --analysis-worker "dist/analysis_worker_${WORKER_TARGET}" "${options[@]}"
       - name: Install Godot 4.8
         env:
           ORCA_CI_GODOT_VERSION: "4.8"
@@ -203,8 +205,10 @@ jobs:
       - name: Upgrade from the published release and roll back on Godot 4.8
         shell: bash
         run: |
+          options=()
+          if [[ "$RUNNER_OS" == Windows ]]; then options+=(--manual-prior); fi
           python tests/analysis_release_roundtrip.py --prior ".ci/prior/orca-${PRIOR_TAG}.zip" \
-            --candidate "dist/orca-${RELEASE_TAG}.zip" --analysis-worker "dist/analysis_worker_${WORKER_TARGET}"
+            --candidate "dist/orca-${RELEASE_TAG}.zip" --analysis-worker "dist/analysis_worker_${WORKER_TARGET}" "${options[@]}"
 
   publish:
     if: >-
