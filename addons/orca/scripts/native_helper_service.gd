@@ -215,10 +215,10 @@ func busy() -> bool:
 	return _preparing or state in ["downloading", "verifying"] or not _lock.is_empty() or _request != null
 
 
-func prepare() -> bool:
+func prepare(authorized: Callable = Callable()) -> bool:
 	# Coalesce concurrent preparation. Analysis requires an explicit caller;
 	# only the credential helper is prepared at startup.
-	if _closed or entry.is_empty():
+	if _closed or entry.is_empty() or (not authorized.is_null() and (not authorized.is_valid() or not authorized.call())):
 		return false
 	if _preparing:
 		var prepared: bool = await preparation_finished
@@ -238,9 +238,11 @@ func prepare() -> bool:
 	_preparation_deadline = Time.get_ticks_msec() + PREPARATION_TIMEOUT_MS
 	var attempts := 0
 	while not _closed and generation == _preparation_generation and Time.get_ticks_msec() < _preparation_deadline:
+		if not authorized.is_null() and (not authorized.is_valid() or not authorized.call()):
+			break
 		_retryable_failure = false
 		_waiting_for_install = false
-		var prepared: bool = await _install_once()
+		var prepared: bool = await _install_once(authorized)
 		if _closed or generation != _preparation_generation:
 			return false
 		if prepared:
@@ -259,6 +261,9 @@ func prepare() -> bool:
 		await get_tree().create_timer(minf(pow(2, attempts - 1), maxf(0.001, (_preparation_deadline - Time.get_ticks_msec()) / 1000.0))).timeout
 	if generation != _preparation_generation or _closed:
 		return false
+	if not authorized.is_null() and (not authorized.is_valid() or not authorized.call()):
+		_set_state("missing", "Helper installation cancelled.")
+		return _finish_preparation(generation, false)
 	if state in ["waiting", "retrying"]:
 		_set_state("error", "Preparation of the %s timed out. Try again." % _label)
 	return _finish_preparation(generation, false)
@@ -272,8 +277,9 @@ func _finish_preparation(generation: int, success: bool) -> bool:
 	return success
 
 
-func _install_once() -> bool:
-	if _closed or state in ["downloading", "verifying"] or not _lock.is_empty() or _request != null or entry.is_empty():
+func _install_once(authorized: Callable = Callable()) -> bool:
+	if _closed or state in ["downloading", "verifying"] or not _lock.is_empty() or _request != null or entry.is_empty() \
+			or (not authorized.is_null() and (not authorized.is_valid() or not authorized.call())):
 		return false
 	if not executable().is_empty():
 		_set_state("ready", READY_STATUS % _label)
@@ -296,11 +302,11 @@ func _install_once() -> bool:
 	var scratch := _lock.path_join("download.part")
 	downloaded_bytes = 0
 	_set_state("downloading", "Downloading the %s from Orca's GitHub Release…" % _label)
-	if _closed or generation != _generation:
+	if _closed or generation != _generation or (not authorized.is_null() and (not authorized.is_valid() or not authorized.call())):
 		_release_lock()
 		return false
 	var url: String = DOWNLOAD_ROOT + "v" + version + "/" + entry["asset"]
-	var result := await _download(url, scratch, int(entry["size"]))
+	var result := await _download(url, scratch, int(entry["size"]), authorized)
 	if generation != _generation or _closed:
 		_release_lock()
 		return false
@@ -309,7 +315,7 @@ func _install_once() -> bool:
 		_set_state("error", "Could not download the %s. Check your connection and try again." % _label)
 		return false
 	_set_state("verifying", "Verifying native helper size, SHA-256 and architecture…")
-	if _closed or generation != _generation:
+	if _closed or generation != _generation or (not authorized.is_null() and (not authorized.is_valid() or not authorized.call())):
 		_release_lock()
 		return false
 	if not verify_file(scratch, entry) or (OS.get_name() != "Windows" and FileAccess.set_unix_permissions(scratch, 448) != OK) or not Package.no_links(target) or _occupied_target(target) or DirAccess.rename_absolute(scratch, target) != OK:
@@ -389,13 +395,14 @@ func _release_lock() -> void:
 	_owner.clear()
 
 
-func _download(initial: String, destination: String, limit: int) -> bool:
+func _download(initial: String, destination: String, limit: int, authorized: Callable = Callable()) -> bool:
 	var url := initial
 	var deadline := Time.get_ticks_msec() + 120000
 	if _preparation_deadline > 0:
 		deadline = mini(deadline, _preparation_deadline)
 	for hop in 4:
-		if _closed or Time.get_ticks_msec() >= deadline or not allowed_download_url(url, initial) or not Package.no_links(destination):
+		if _closed or Time.get_ticks_msec() >= deadline or not allowed_download_url(url, initial) or not Package.no_links(destination) \
+				or (not authorized.is_null() and (not authorized.is_valid() or not authorized.call())):
 			return false
 		var request := HTTPRequest.new()
 		request.timeout = maxf(0.001, (deadline - Time.get_ticks_msec()) / 1000.0)

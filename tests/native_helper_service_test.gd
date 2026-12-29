@@ -7,7 +7,7 @@ class DeadlineHelper extends Helper:
 	var waiting := false
 	func _ready() -> void: entry = {"fixture": true}
 	func executable() -> String: return ""
-	func _install_once() -> bool:
+	func _install_once(_authorized: Callable = Callable()) -> bool:
 		_preparation_deadline = Time.get_ticks_msec() + 20
 		_waiting_for_install = waiting
 		_retryable_failure = not waiting

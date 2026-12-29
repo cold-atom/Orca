@@ -10,6 +10,24 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+func TestWindowsSnapshotAnchorsOrdinaryDirectory(t *testing.T) {
+	_, project := snapshotFixture(t)
+	nested := filepath.Join(project, "ordinary directory")
+	if err := os.Mkdir(nested, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path, ok := parseSnapshotPath(nested)
+	if !ok {
+		t.Fatal("could not parse the native fixture directory path")
+	}
+	// This traverses the directory independently of per-file USN availability.
+	anchor, status := walkSnapshotPath(path, true, nil)
+	if status != "ok" {
+		t.Fatalf("anchoring an ordinary NTFS directory returned %q", status)
+	}
+	anchor.close()
+}
+
 func TestWindowsSnapshotRejectsLiveWriter(t *testing.T) {
 	_, project := snapshotFixture(t)
 	entry := snapshotFile(t, filepath.Join(project, "reference.data"), []byte("selected"), true)

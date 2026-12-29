@@ -187,7 +187,7 @@ func (r *pythonRuntime) run(parent context.Context, program string, args []strin
 	space.add("runtime/python.zip", 0400, r.stdlib)
 	files := wazero.NewFSConfig().(sysfs.FSConfig).WithSysFSMount(space, "/")
 	log := &guestLog{cancel: cancel}
-	argv := []string{"/usr/bin/python3", "-I", "-S", "-B", "/fixture/program"}
+	argv := []string{"/runtime/python.wasm", "-I", "-S", "-B", "/fixture/program"}
 	// WASI defaults provide no host environment, devices, stdin or sockets.
 	// Pin all file access to the in-memory namespace, including library reads.
 	config := wazero.NewModuleConfig().WithName("").WithArgs(append(argv, args...)...).

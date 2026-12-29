@@ -63,14 +63,15 @@ func (h snapshotHandle) openRelative(name string, directory, read bool) (snapsho
 	if err != nil {
 		return invalidSnapshotHandle, "file"
 	}
-	options := uint32(windows.FILE_SYNCHRONOUS_IO_NONALERT | windows.FILE_OPEN_REPARSE_POINT | windows.FILE_OPEN_NO_RECALL)
+	options := uint32(windows.FILE_SYNCHRONOUS_IO_NONALERT | windows.FILE_OPEN_REPARSE_POINT)
 	access := uint32(windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE)
 	share := uint32(snapshotWindowsShare)
 	if directory {
 		options |= windows.FILE_DIRECTORY_FILE
 		access |= windows.FILE_TRAVERSE
 	} else {
-		options |= windows.FILE_NON_DIRECTORY_FILE
+		// NTFS rejects FILE_OPEN_NO_RECALL with FILE_DIRECTORY_FILE.
+		options |= windows.FILE_NON_DIRECTORY_FILE | windows.FILE_OPEN_NO_RECALL
 	}
 	if read {
 		// NTFS rejects this share mode if a writer, writable mapping or

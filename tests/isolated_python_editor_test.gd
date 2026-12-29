@@ -148,10 +148,18 @@ func _exercise() -> void:
 	if input_id.is_empty():
 		return
 	_check(not _client.requests.back().contains("SHIP"), "no output in next turn")
-	await _decide("image", Jobs.NAME, _job(input_id, PREVIEW_PROGRAM, "png"), true)
+	var preview_program := PREVIEW_PROGRAM
+	if not _portable_pin.is_empty():
+		# Exercise a near-96 KiB image through the real nonblocking pipe.
+		preview_program = preview_program.replace("range(192)", "range(540)").replace("range(64)", "range(180)") \
+			.replace("64, 64, 8, 2", "180, 180, 8, 2")
+	await _decide("image", Jobs.NAME, _job(input_id, preview_program, "png"), true)
 	report = _status("image")
 	if report.is_empty():
 		return
+	if not _portable_pin.is_empty():
+		var preview: Dictionary = _controller._turn_job_results[report["job_id"]]["report"]["preview"]
+		_check(Marshalls.base64_to_raw(preview["data"]).size() > 95 * 1024, "the maximum-sized preview path was exercised")
 	_check(not _client.requests.back().contains("data:image/png"), "unshared preview stays local")
 	await _decide("pixels", Jobs.INSPECT, {"job_id": report["job_id"], "action": "share"}, true)
 	_check(_client.requests.back().contains("data:image/png;base64,") and _client.requests.back().contains("One sample visualized"),
@@ -211,15 +219,19 @@ func _exercise() -> void:
 func _live_resources(input_id: String) -> void:
 	# Only the explicit --live-resources fixture permits these two public GETs.
 	await _decide("docs", Jobs.Resources.DOCUMENTATION, {"topic": "struct"}, true)
-	var documentation: Dictionary = JSON.parse_string(_tool_result("docs"))
-	_check(documentation.get("status") == "retrieved" and documentation.get("untrusted") == true \
+	var docs_text := _tool_result("docs")
+	var documentation := _dictionary(docs_text)
+	var retrieved := _check(documentation.get("status") == "retrieved" and documentation.get("untrusted") == true \
 		and documentation.get("source") == "https://docs.python.org/3.12/_sources/library/struct.rst.txt" \
 		and Jobs.Resources.checked_excerpt(documentation.get("excerpt"), 1024),
-		"approved Python documentation: " + str(documentation.get("status")))
+		"approved Python documentation was retrieved from its catalog URL: " + str(documentation.get("status", "")))
+	if retrieved:
+		print("Portable resource acceptance: approved Python struct reference retrieved.")
 	await _decide("library", Jobs.Resources.PREPARE, {"dependency_id": "kaitaistruct", "version": "0.11"}, true)
-	var library: Dictionary = JSON.parse_string(_tool_result("library"))
-	_check(library.get("status") == "prepared", "approved Kaitai Struct: " + str(library.get("status")))
-	if library.get("status") == "prepared":
+	var library_text := _tool_result("library")
+	var library := _dictionary(library_text)
+	if _check(library.get("status") == "prepared",
+			"approved Kaitai Struct matched the catalog pin: " + str(library.get("status", ""))):
 		var program := """import json, sys
 sys.path.insert(0, '/fixture')
 from dependency import KaitaiStream
@@ -236,14 +248,21 @@ with open('/work/summary.json', 'w') as output:
 		var result := _status("read")
 		if not result.is_empty():
 			var report: Dictionary = _controller._turn_job_results[result["job_id"]]["report"]
-			_check(JSON.parse_string(report["excerpt"]) == {"coverage": "complete", "data": {"value": 71}},
+			var measured := _check(JSON.parse_string(report["excerpt"]) == {"coverage": "complete", "data": {"value": 71.0}},
 				"the separately approved program used the prepared reader on the frozen file")
 			await _decide("decline", Jobs.INSPECT, {"job_id": result["job_id"], "action": "share"}, false)
 			_check(_tool_result("decline") == Jobs.SHARE_DECLINED_MODEL_CONTENT, "Run did not authorize Share")
+			if measured:
+				print("Portable resource acceptance: reviewed Kaitai Run measured 71.")
 	_client.answer({"content": "Resource checks finished."})
 	await _wait_until(func(): return not _controller.is_busy())
 	_check(_controller._turn_dependency.is_empty() and not _controller._turn_document_shared,
 		"settlement retires the prepared dependency and the disclosure")
+
+
+func _dictionary(text: String) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(text) if text.begins_with("{") else null
+	return parsed if parsed is Dictionary else {}
 
 
 func _managed_analysis() -> void:

@@ -76,7 +76,7 @@ func download_worker(authorized: Callable) -> bool:
 		return false
 	_download_guard = authorized
 	set_process(true)
-	var installed := await _helper.prepare()
+	var installed := await _helper.prepare(authorized)
 	_download_guard = Callable()
 	set_process(false)
 	return installed

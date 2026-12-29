@@ -525,7 +525,11 @@ def main() -> int:
             os.environ.get("ORCA_ISOLATED_WORKFLOW") and os.environ.get("ORCA_ISOLATED_PEER")):
         mode = "--workflow" if args.case == "isolated_workflow_editor_test.gd" else "--project-results"
         parser.error(f"Use tests/isolated_runner_test.py {mode} to supply the offline prerequisites and peer")
-    with tempfile.TemporaryDirectory(prefix="orca-editor-", dir=args.temp_parent) as folder:
+    temp_parent = args.temp_parent
+    if sys.platform == "win32" and temp_parent is None:
+        # Keep the full verified-cache and package paths well below MAX_PATH.
+        temp_parent = Path(os.environ["RUNNER_TEMP"])
+    with tempfile.TemporaryDirectory(prefix="orca-editor-", dir=temp_parent) as folder:
         state = Path(folder).resolve(strict=True)
         if args.case == "disk_helper_editor_test.gd":
             return 0 if run_disk_helper_packages(state, binary) else 1

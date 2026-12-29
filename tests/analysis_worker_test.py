@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import errno
 import hashlib
 import json
 import os
@@ -216,7 +217,15 @@ with open('/work/preview.png', 'wb') as dest:
         self.assertEqual(self.request("select", entries=[entry])["status"], "ok")
         replacement = self.root / "replacement.data"
         replacement.write_bytes(b"other")
-        replacement.replace(candidate)
+        try:
+            replacement.replace(candidate)
+        except PermissionError as error:
+            if os.name != "nt" or error.errno != errno.EACCES:
+                raise
+            # A live metadata handle may disallow replacement on NTFS.
+            # Change the contents and prove that selection is invalidated.
+            candidate.write_bytes(b"other")
+            replacement.unlink()
         self.assertEqual(self.request("freeze", token=token)["status"], "changed")
         self.assertEqual({path.name for path in self.root.iterdir()}, {"stable.data", "game"})
 

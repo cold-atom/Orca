@@ -284,7 +284,7 @@ func TestBrokerOperationCancellation(t *testing.T) {
 }
 
 func TestBrokerFreezeAndQuota(t *testing.T) {
-	project := t.TempDir()
+	_, project := snapshotFixture(t)
 	path := filepath.Join(project, "selected.bin")
 	if err := os.WriteFile(path, []byte("frozen"), 0600); err != nil {
 		t.Fatal(err)

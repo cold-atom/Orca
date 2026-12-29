@@ -256,10 +256,13 @@ jobs:
           --analysis-worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}"
           ${{ inputs.live_resources && '--live-resources' || '' }}
       - name: Install pinned Godot 4.8
+        id: godot48
+        if: ${{ success() || (failure() && inputs.live_resources) }}
         env:
           ORCA_CI_GODOT_VERSION: "4.8"
         run: python scripts/install_ci_godot.py
       - name: Test the installed analysis worker on Godot 4.8
+        if: ${{ !cancelled() && steps.godot48.outcome == 'success' }}
         run: >-
           python tests/run_editor_test.py isolated_python_editor_test.gd
           --analysis-worker ".ci/analysis-worker/analysis_worker_${{ matrix.target }}"
