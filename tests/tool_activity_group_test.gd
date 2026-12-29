@@ -1,6 +1,9 @@
 extends SceneTree
 
 const ToolActivityGroup = preload("res://addons/orca/scripts/tool_activity_group.gd")
+const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
+const Manager = preload("res://addons/orca/scripts/attachment_manager.gd")
+const Localization = preload("res://addons/orca/scripts/localization.gd")
 
 var _failures := PackedStringArray()
 
@@ -97,7 +100,55 @@ func _run() -> void:
 	await process_frame
 	await _test_code_navigation()
 	await _test_search_navigation()
+	await _test_attachment_actions()
 	_finish()
+
+
+func _test_attachment_actions() -> void:
+	var controller := Controller.new()
+	root.add_child(controller)
+	var group = ToolActivityGroup.new()
+	root.add_child(group)
+	group.set_expanded(true)
+	var started := {}
+	controller.tool_execution_started.connect(func(_turn: int, id: String, tool_name: String, arguments: Dictionary):
+		started["arguments"] = arguments
+		started["card"] = group.add_tool(id, tool_name, arguments))
+	controller.tool_execution_completed.connect(func(_turn: int, id: String, _tool_name: String, execution: Dictionary, duration: int):
+		group.complete_tool(id, execution, duration))
+	var actions := {
+		"frame": {"arguments": {"stream_index": 0, "time_ms": 30}, "en": "Sample video frame", "es": "Extraer fotograma"},
+		"levels": {"arguments": {"stream_index": 0, "start_ms": 0, "end_ms": 80}, "en": "Measure audio levels", "es": "Medir niveles de audio"},
+		"asset_items": {"arguments": {"section": "meshes"}, "en": "List asset structure", "es": "Listar estructura del recurso"},
+		"archive_entry": {"arguments": {"entry_index": 0}, "en": "Inspect ZIP entry", "es": "Examinar entrada ZIP"},
+	}
+	var cards := {}
+	for action in actions:
+		var arguments := {"action": action, "id": "a".repeat(24)}
+		arguments.merge(actions[action]["arguments"])
+		# Exercise the real controller signal without a native worker or provider.
+		await controller._execute_tool_call({"id": action, "function": {"name": Manager.NAME, "arguments": JSON.stringify(arguments)}})
+		_expect(started.get("arguments") == {"action": action}, "live activity emits only the allowed %s action" % action)
+		var card = started["card"]
+		card._toggle_details()
+		_expect(card._details.visible and card._header_button.text == actions[action]["en"] and not card._open_button.visible,
+			"expanded %s activity shows its specific title without navigation" % action)
+		cards[action] = card
+	await controller._execute_tool_call({"id": "invalid", "function": {"name": Manager.NAME, "arguments": "{\"action\":\"private query\"}"}})
+	_expect(started.get("arguments") == {}, "unrecognized operations do not enter live activity arguments")
+
+	# EditorSettings are unavailable to component tests; exercise the same
+	# translation-domain update and binding refresh used on language selection.
+	var domain := TranslationServer.get_or_add_domain(Localization.DOMAIN)
+	domain.set_locale_override("es")
+	Localization._refresh_bindings(group)
+	for action in actions:
+		var card = cards[action]
+		_expect(card._details.visible and card._header_button.text == actions[action]["es"],
+			"expanded %s activity stays open and refreshes its title on a language switch" % action)
+	controller.queue_free()
+	group.queue_free()
+	await process_frame
 
 
 func _test_code_navigation() -> void:

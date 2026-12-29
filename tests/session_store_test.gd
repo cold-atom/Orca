@@ -2,6 +2,9 @@ extends SceneTree
 
 const SessionStore = preload("res://addons/orca/scripts/session_store.gd")
 const AgentController = preload("res://addons/orca/scripts/agent_controller.gd")
+const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
+const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
+const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
 
 var _failures := PackedStringArray()
 var _test_root := ""
@@ -155,6 +158,10 @@ func _run() -> void:
 	controller.queue_free()
 	await process_frame
 
+	await _test_private_attachment_fields(store)
+	_test_validation_before_fitting(store)
+	_test_private_tool_activity(store)
+	_test_rereads_checkpoints_after_same_size_replacement(store)
 	var orphan_path := ProjectSettings.globalize_path(store.storage_root() + "/session_orphan.json.backup")
 	var orphan := FileAccess.open(orphan_path, FileAccess.WRITE)
 	if orphan != null:
@@ -166,6 +173,159 @@ func _run() -> void:
 	_expect(not FileAccess.file_exists(orphan_path), "Delete All should remove orphaned session artifacts")
 	_remove_tree(ProjectSettings.globalize_path(_test_root))
 	_finish()
+
+
+func _test_private_attachment_fields(store: SessionStore) -> void:
+	var view = ChatScene.instantiate()
+	root.add_child(view)
+	view._setup_image_attachments()
+	view.agent_controller = AgentController.new()
+	view.add_child(view.agent_controller)
+	view.session_store = store
+	var session := store.create_session(0, "openai", "gpt-4o")
+	session["events"] = [{"type": "message", "kind": "user", "text": "Inspect my file."}]
+	session["continuation"] = [{"role": "user", "content": "Inspect my file."}]
+	var path := store._session_path(session["id"])
+	_expect(store.save_session(session, false).get("success", false), "clean private-field control must save")
+	_expect(view._restore_session(store.load_session(session["id"])) and view._session_resumable,
+		"the equivalent clean History stays resumable")
+	for field in [AttachmentManager.PAGE_FIELD, AttachmentManager.FRAME_FIELD, NativeAudio.FIELD]:
+		for collection in ["events", "continuation"]:
+			var context := "%s in %s" % [field, collection]
+			var invalid := session.duplicate(true)
+			invalid[collection][0][field] = {"fixture": "PRIVATE_ATTACHMENT_PAYLOAD"}
+			var before := FileAccess.get_file_as_bytes(path)
+			_expect(not store.save_session(invalid, false).get("success", false) and FileAccess.get_file_as_bytes(path) == before,
+				"save refuses %s and preserves the prior bytes" % context)
+			# Bypass save validation to simulate already corrupt History on disk.
+			_expect(store._atomic_write_json(path, invalid).is_empty(), "write the corrupt History fixture")
+			var loaded := store.load_session(session["id"])
+			_expect(loaded.get("truncated", false), "load detects %s and flags it as truncated" % context)
+			_expect(loaded.get("continuation") == session["continuation"] and not JSON.stringify(loaded).contains(field)
+				and not JSON.stringify(loaded).contains("PRIVATE_ATTACHMENT_PAYLOAD"),
+				"load omits %s while preserving ordinary message text" % context)
+			_expect(view._restore_session(loaded) and not view._session_resumable and view.send_button.disabled,
+				"History opens view-only for %s" % context)
+			_expect(store.save_session(session, false).get("success", false), "restore the clean fixture for the next case")
+	view.queue_free()
+	await process_frame
+
+
+func _test_validation_before_fitting(store: SessionStore) -> void:
+	var session := store.create_session(1, "local_openai", "fixture")
+	var handle := "ORca_ReF_" + "a".repeat(32)
+	var job := "orCA_JoB_" + "b".repeat(32)
+	var text := "Keep this: %s / %s" % [handle, job]
+	session["events"] = [{"type": "message", "kind": "assistant", "text": text}]
+	session["continuation"] = [{"role": "assistant", "content": text}]
+	var saved := store.save_session(session, false)
+	_expect(saved.get("success"), "mixed-case private handles do not prevent saving visible text")
+	var path := store._session_path(session["id"])
+	var before := FileAccess.get_file_as_bytes(path)
+	var serialized := before.get_string_from_utf8()
+	_expect(not serialized.contains(handle) and not serialized.contains(job)
+		and serialized.count("Keep this: [expired reference] / [expired job]") == 2,
+		"both persisted forms must redact private handles regardless of case")
+
+	for collection in ["events", "continuation"]:
+		var invalid := session.duplicate(true)
+		var limit := SessionStore.MAX_EVENTS if collection == "events" else SessionStore.MAX_CONTINUATION_MESSAGES
+		var rows: Array = invalid[collection]
+		rows.resize(limit)
+		rows.fill(session[collection][0])
+		var files := [{"name": "fixture.txt", "content": "public text", "snapshot": "PRIVATE_ATTACHMENT_PAYLOAD"}]
+		rows.push_front({"type": "message", "kind": "user", "text": "Older input", "text_attachments": files}
+			if collection == "events" else {"role": "user", "content": "Older input", "text_attachments": files})
+		_expect(not store.save_session(invalid, false).get("success", true)
+			and FileAccess.get_file_as_bytes(path) == before,
+			"validation must reject an invalid private attachment even in a %s entry that would be trimmed" % collection)
+
+	var invalid := session.duplicate(true)
+	invalid["events"].append({"type": "message", "kind": "user", "text": "First attachment",
+		"text_attachments": [{"name": "fixture.txt", "content": "safe!"}]})
+	invalid["events"].append({"type": "message", "kind": "user", "text": "Second attachment",
+		"text_attachments": [{"name": "fixture.txt", "content": "safe\u0001"}]})
+	_expect(not store.save_session(invalid, false).get("success", true)
+		and FileAccess.get_file_as_bytes(path) == before,
+		"a validated name and byte count must not stand in for exact inline attachment contents")
+
+
+func _test_private_tool_activity(store: SessionStore) -> void:
+	var session := store.create_session(1, "local_openai", "fixture")
+	var reference := "OrCa_ReF_" + "a".repeat(32)
+	var job := "ORca_JoB_" + "b".repeat(32)
+	var malformed_names := ["legacy_" + reference, job, {"name": job}, "", "invalid name", "unknown"]
+	for name in malformed_names:
+		session["events"].append({"type": "tool", "id": "call_unknown", "name": name, "outcome": "completed",
+			"summary": "UNTRUSTED_ACTIVITY_SUMMARY", "arguments": {"query": "UNTRUSTED_ACTIVITY_ARGUMENT"},
+			"open_path": "res://wrong.gd", "help_topic": "class_name:Node"})
+	session["events"].append({"type": "tool", "id": "x".repeat(130) + job, "name": "search_files",
+		"outcome": "status " + reference, "summary": "Found %s and %s" % [job, reference],
+		"arguments": {"query": job, "pattern": "x".repeat(480) + reference, "file_glob": "*.gd"},
+		"open_path": "res://" + job + ".gd", "help_topic": "class_name:" + reference})
+	session["events"].append({"type": "tool", "id": "call_regular", "name": "search_files", "outcome": "completed",
+		"summary": "Two matches", "arguments": {"query": "current_scene"}, "open_path": "res://main.gd"})
+
+	var path := store._session_path(session["id"])
+	_expect(store._atomic_write_json(path, session).is_empty(), "write activity as it appeared in legacy History")
+	var restored_legacy := store.load_session(session["id"])
+	var saved := store.save_session(session, false)
+	_expect(saved.get("success", false), "sanitized tool activity should save")
+	var serialized := FileAccess.get_file_as_string(path)
+	_expect(not serialized.containsn("orca_job_") and not serialized.containsn("orca_ref_") and not serialized.contains("UNTRUSTED_ACTIVITY_"),
+		"no retired handle, clipped handle prefix, or untrusted unknown-tool payload may reach the file")
+
+	for restored in [restored_legacy, store.load_session(session["id"])]:
+		var events: Array = restored.get("events", [])
+		_expect(events.size() == malformed_names.size() + 2, "malformed activity stays visible with a safe name")
+		if events.size() != malformed_names.size() + 2:
+			continue
+		for index in malformed_names.size():
+			var activity: Dictionary = events[index]
+			_expect(activity["name"] == "unknown" and activity["outcome"] == "failed" and activity["summary"].is_empty()
+				and activity["arguments"].is_empty() and not activity.has("open_path") and not activity.has("help_topic"),
+				"malformed tool names must restore without any original payload or navigation")
+		var redacted: Dictionary = events[-2]
+		_expect(AttachmentManager.valid_activity_id(redacted["id"]) and redacted["name"] == "search_files"
+			and redacted["summary"] == "Found [expired job] and [expired reference]" and redacted["outcome"] == "failed"
+			and redacted["arguments"] == {"file_glob": "*.gd"} and redacted["open_path"].is_empty() and not redacted.has("help_topic"),
+			"recognized activity preserves safe metadata without retaining private handles")
+		var regular: Dictionary = events[-1]
+		_expect(regular["name"] == "search_files" and regular["id"] == "call_regular" and regular["outcome"] == "completed"
+			and regular["summary"] == "Two matches" and regular["arguments"] == {"query": "current_scene"}
+			and regular["open_path"] == "res://main.gd", "ordinary tool activity must be unchanged")
+
+
+func _test_rereads_checkpoints_after_same_size_replacement(store: SessionStore) -> void:
+	var stale := store.create_session(1, "local_openai", "fixture")
+	stale["events"] = [{"type": "message", "kind": "user", "text": "Edit my project."}]
+	var updated := stale.duplicate(true)
+	var source := "extends Node\n"
+	var script := {"version": 1, "id": "script_change_" + "0".repeat(32), "filepath": "res://fixture.gd",
+		"old_content": "", "new_content": source, "old_hash": "".sha256_text(), "new_hash": source.sha256_text(),
+		"status": "prepared", "existed": false, "additions": 1, "deletions": 0}
+	var project := script.merged({"id": "project_change_" + "1".repeat(32), "kind": "file_patch",
+		"filepath": "res://fixture.txt", "sync_paths": [], "observed_hash": ""}, true)
+	updated["script_changes"] = [script]
+	updated["project_changes"] = [project]
+	var extra_bytes := JSON.stringify(store._sanitize_session(updated), "  ").length() \
+		- JSON.stringify(store._sanitize_session(stale), "  ").length()
+	stale["events"][0]["text"] += "x".repeat(extra_bytes)
+	var path := store._session_path(stale["id"])
+	_expect(store.save_session(stale, false).get("success"), "the first verified write has empty recovery journals")
+	var original := FileAccess.get_file_as_bytes(path)
+	var other := SessionStore.new(store.storage_root())
+	_expect(other.save_session(updated, false).get("success"), "another store can publish the latest checkpoints")
+	var replacement := FileAccess.get_file_as_bytes(path)
+	_expect(replacement.size() == original.size() and replacement != original, "fixture replaces the file without changing its size")
+	var latest := other.load_session(stale["id"])
+	_expect(latest.get("script_changes", []).size() == 1 and latest.get("project_changes", []).size() == 1,
+		"both journals must be present in the replacement")
+	var saved := store.save_session(stale, false)
+	var loaded := other.load_session(stale["id"])
+	_expect(saved.get("success") and loaded.get("script_changes") == latest.get("script_changes")
+		and loaded.get("project_changes") == latest.get("project_changes"),
+		"an ordinary stale save must keep both journals from the latest on-disk bytes")
 
 
 func _remove_tree(path: String) -> void:

@@ -2,8 +2,9 @@
 
 Set `ORCA_DISABLE_ACCOUNT_RESTORE=1`, `ORCA_DISABLE_UPDATE_CHECKS=1`,
 `ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1` and `ORCA_DISABLE_ANALYTICS=1` for ordinary
-editor tests. Use disposable editor configuration/data/cache for all preference
-fixtures. The permanent runner supplies this isolation and startup suppression.
+editor tests. Start tests with disposable HOME/XDG runtime state and a private
+test vault when required. The normal-editor runner additionally isolates the
+project, editor configuration/data/cache and supplies the startup suppressions.
 
 For direct GDScript cases in a disposable, imported project, use
 `GODOT_BIN=… python3 tests/run_component_test.py tools_test.gd`. This checks the
@@ -19,7 +20,377 @@ automatically. For component cases, provision the built helper with
 in the imported disposable copy, with `XDG_DATA_HOME` set to
 `isolated_state/data`. CI does this in its import step.
 
+## Installed Python analysis (experimental Linux x86-64)
+
+Use an unprivileged session with the exact [pinned local packages and
+controls](../addons/orca/native/README.md#isolated-python-analysis).
+These checks do not install system components or enable cgroup controllers.
+Use a fresh, private `TMPDIR` on a compatible filesystem. The runtime must
+see the original unprivileged account; running it as root inside a user
+namespace is not a supported installation.
+
+```bash
+python3 -B tests/isolated_runtime_test.py --require-runtime
+GODOT_BIN=/path/to/Godot python3 -B tests/run_editor_test.py isolated_python_editor_test.gd
+GODOT_BIN=/path/to/Godot python3 -B tests/run_editor_test.py isolated_python_editor_test.gd --missing-runtime
+```
+
+Build the Linux credential helper first for the editor import/recovery case.
+The standalone test requires the probe to pass, then checks exact input
+identity and ordering for up to four frozen files, the combined input cap,
+Python imports, the optional module mount, image and JSON handling,
+ZIP/WAV reads, immutable SQLite and XML, quotas, Stop and owner death. The editor test uses the real
+binary-free package, System control, broker, supervisor, review cards and
+History with a capture client. It prints the test ZIP's SHA-256 and stages
+the matching separate credential helper directly in the disposable cache,
+leaving the packaged catalog and manifest intact. It declines both network actions and verifies
+a separately approved exact PNG copy, Godot reimport and Revert. It also
+compares two frozen inputs and denies an approved Run whose second binding
+is retired before dispatch. The Stop case observes the owned Python guest
+inside its PID namespace before stopping it and requires the cgroup to be
+reaped within the test deadline. Check both
+4.7.2 and 4.8; a missing prerequisite fails the positive tests.
+
+`--missing-runtime` is an independent negative control. The runner removes
+`isolated_runtime.py` only from a freshly extracted temporary project. It
+requires the package diagnostic, no grant, no documentation switch, ordinary
+Work reads and Freeze, and rejection of direct job and resource calls. It
+needs the Linux snapshot prerequisites but no native helper or guest runtime.
+Run both variants on the second clean host. Record host and editor builds,
+package and companion digests, controls and outcome. A second project or
+fresh HOME on the original host cannot establish machine compatibility.
+The ordinary CI cases use synthetic resource transport, result validation
+and the disabled default instead of assuming a compatible host.
+
+```bash
+python3 -B -m unittest discover -s tests -p isolated_catalog_test.py
+python3 -B -m unittest discover -s tests -p isolated_bridge_test.py
+python3 -B -m unittest discover -s tests -p isolated_platform_test.py
+python3 -B -m unittest discover -s tests -p isolated_preflight_test.py
+python3 -B -m unittest discover -s tests -p isolated_results_test.py
+python3 tests/run_component_test.py isolated_job_results_test.gd
+python3 tests/run_component_test.py session_store_fitting_test.gd
+```
+
+### Live resource acceptance (separate authorization)
+
+Use the installed dock on the supported host with a disposable project,
+an eligible local capture peer or authorized Agent, and synthetic inputs.
+Obtain authorization for direct DNS and HTTPS first. Keep the first-address
+check, certificate verification, fixed URLs, bounds and two broker checks.
+Use a separate decision for each card. Record outcomes and counts only.
+
+1. Enable analysis in Work. Select and Freeze a two-byte `.orcarec` file
+   containing hex `47 00`. Ask for `kaitaistruct` 0.11 from the offered
+   inventory. Check **Prepare once** against the [catalog](../addons/orca/scripts/isolated_resource_catalog.gd):
+   commit `ae1225d184ad9f888449509f6d32d0b9c8955ba9` on
+   `raw.githubusercontent.com`, 34,260 bytes, exact SHA-256, MIT, this turn.
+   Require `prepared`. A status alone cannot demonstrate module use.
+2. In that same turn, require a **new Run once** naming the prepared
+   dependency and the frozen revision. Review that the program imports
+   `KaitaiStream` from `dependency` under `/fixture`, uses `read_u2le()` on
+   `/inputs/0` and checks EOF. Confirm the local summary gives 71. Verify
+   status only before Share, then decline or separately review Share.
+   After settlement confirm a new turn has no prepared module.
+3. Separately opt into documentation. Request `struct` and verify **Look up
+   once** shows `https://docs.python.org/3.12/_sources/library/struct.rst.txt`
+   and the intended recipient. Require `retrieved`, source attribution and
+   a nonempty, untrusted excerpt of at most 1,024 UTF-8 bytes. No file,
+   provider credential or free-form query belongs in either GET.
+4. Treat `blocked`, offline, timeout, invalid response, changed bytes or
+   uncertain cleanup as open gates. Never substitute a proxy, redirected
+   response, cached body or mock for direct acceptance. Stop cannot recall
+   a sent GET. No module, excerpt, private program or approval may be
+   restored as a reusable tool result from History.
+
+## Independent agent evaluation
+
+```bash
+python3 -B -m unittest discover -s tests -p agent_evaluation_test.py
+python3 -B tests/agent_evaluation.py generate /path/to/new-evaluation-folder
+python3 -B tests/agent_evaluation.py grade /path/to/new-evaluation-folder/private/answer_key.json \
+  /path/to/new-evaluation-folder/answers.json --observations /path/to/new-evaluation-folder/observations.json
+```
+
+Use a fresh directory outside any Godot project (about 115 MiB). Supply
+only the individual prompt and `inputs/` files. The 25 seeded file cases
+include standalone SQLite, real PSD, Aseprite, DOCX, multiple binary inputs,
+and the original eight cases. `generate --ffmpeg /absolute/path/to/ffmpeg`
+adds three cases: H.264 MP4, VP9 WebM and `indexed_gameplay` (a 150-second
+indexed MP4 paired with `movement.gd`). The last case asks for three samples
+past two minutes, a script value and a judgment about causation. Each clip
+is under 2 MiB. The media set needs a separately provisioned local worker
+and confirmed vision for frame evidence. Record that configuration separately
+from an unchanged release install. Earlier 27-case media keys still grade;
+the new 28-case run has a distinct ID suffix and requires the added case.
+An omitted optional case is not verified.
+To run the optional codec unit case, set `ORCA_EVALUATION_TEST_FFMPEG` to
+the executable's absolute path.
+
+Start with `sensor_join`, `asset_lock`, `save`, `indexed_gameplay`, then
+`declined_run` and `declined_share`. Use fresh conversations. Keep `private/`
+and grading records outside agent context. Record the exact answers in a
+copy of `answers.template.json`.
+For the eight operator workflows, use `private/operator_workflows.json`
+and record only observed results in a copy of `observations.template.json`.
+Record runtime availability, failures, evidence coverage, tool/approval
+counts, elapsed time and provider usage separately. Keep `unattempted` for
+cases never started. Use `null` for an unanswered attempt (including a
+timeout), `unsupported` for an established missing capability and `unknown`
+for an unresolved outcome. The grade reports separate counts for answers
+and operator observations. A working SQLite inventory precludes the
+`missing_dependency` control as written; leave it unverified and keep the
+runtime pins intact. Unattempted, unsupported and unconfirmed cases earn
+no credit. Passing the generator
+and grader tests does not measure model quality. Paid/live provider
+evaluation requires separate owner authorization.
+
+## Fixed offline job confinement (Linux x86-64)
+
+Run the standalone test from an unprivileged account with an **already
+delegated** cgroup v2 ancestor. The ancestor must be writable by that account,
+have no direct processes, and already expose `cpu`, `memory` and `pids` in
+`cgroup.subtree_control`. The test creates and configures only a unique child.
+The kernel must support unprivileged namespaces, seccomp, `cgroup.kill` and
+the memory/swap controls in that child.
+Use the existing non-setuid `/usr/bin/bwrap` (tested with 0.9.0), static
+`/usr/bin/busybox`, system Python, C compiler with static libc, `readelf`,
+`unshare`, `ip` and an existing Godot binary. Supply the SHA-256 pins of the
+trusted system executables on the test machine.
+
+```bash
+python3 -B tests/isolated_runner_test.py \
+  --cgroup-parent "$DELEGATED_CGROUP" \
+  --launcher-sha256 "$BWRAP_SHA256" \
+  --probe-sha256 "$BUSYBOX_SHA256" \
+  --godot "$GODOT_BIN"
+```
+
+`--preflight-only` checks the namespace, seccomp, mount and delegated
+process-domain prerequisites without running the recording executable. The
+full test compiles one fixed static program, exposes the exact 24-byte synthetic
+recording only at `/inputs/0`, and verifies `/work/summary.json` after confirming
+the owned cgroup is empty. It then covers sentinel file and socket denials,
+malformed and linked inputs/outputs, resource exhaustion, cancellation,
+concurrent-owner refusal, supervisor death and restart. The final cases use
+actual private owner pipes in disposable headless Godot projects for normal
+exit, SIGKILL, restart and live plugin unload. Repeat `--godot` to verify more
+than one editor version. Synthetic network peers live in a private namespace.
+
+A missing prerequisite or unconfirmed cleanup fails the test. The standalone
+mode is outside the addon and regular CI and does not attach to Orca's tool loop.
+
+## Disposable isolated workflow (Linux x86-64)
+
+Use the same trusted launcher, static BusyBox, delegated cgroup and existing
+tools as the standalone confinement test. The workflow test requires Python
+3.10 or later, existing `/usr/bin/strace`, and the pinned BusyBox applets
+(`awk` version 1.36.1 for the synthetic library). Run it from an
+unprivileged account:
+
+```bash
+python3 -B tests/isolated_runner_test.py --workflow \
+  --cgroup-parent "$DELEGATED_CGROUP" \
+  --launcher-sha256 "$BWRAP_SHA256" --probe-sha256 "$BUSYBOX_SHA256" \
+  --godot "$GODOT_BIN"
+```
+
+Repeat `--godot` for both engine versions. `--review-release-only` runs just
+the red/green parked-wrapper regression with the fixed static guest. The
+full workflow creates disposable editor projects, configuration and data in
+a private network namespace with a loopback SSE peer and separate synthetic
+artifact and documentation peers. The editor connects only its fixture
+controller and bridge. There is no host shell fallback.
+
+The peer learns the confined utility list and frozen file ID. It proposes a
+command that exits nonzero, then a separately reviewed script that parses
+the 24-byte recording and writes `{"count":3,"frame":17,"max_value":9}`.
+The editor replaces the named source after Freeze to prove it uses the
+held revision. It shows the local result and truncated log preview, and
+sends only the exact JSON excerpt after separate Share. Other cases cover
+post-approval snapshot retirement before release, declined Run/Share,
+revocation before HTTP POST, link rejection, timeout, Stop during output,
+Plan denial, mixed batches, an expired job ID on follow-up, and an accepted
+HTTP 503 followed by History restore and Resume. The peer inspects actual
+request bodies and exact call/result pairing. The supervisor confirms an
+empty cgroup and the fixture checks unchanged project bytes.
+
+### Isolated resource checks
+
+The workflow command above also covers exact utility/version discovery. A
+same-named synthetic executable is first on the outer `PATH`; file-system
+tracing over the probe, editor, bridge and guests checks zero lookups of that
+file, and a side-effect sentinel detects execution. The sandbox still uses
+the approved `awk` alternative. The peer checks a missing utility and an
+incompatible version, then separately approved preparation of a pinned
+synthetic AWK library. A fresh Run mounts it read-only and produces the same
+typed recording summary. Share still needs its own decision.
+
+The editor declines acquisition and also tests a real refused connection.
+Both use the approved alternative and allow the existing next draft to be
+sent. The fixture exercises tampered bytes at retrieval and Run, incompatible
+dependencies, stale approval, repeated/conflicting acquisition, Stop during
+an observed GET and revocation before preparation commits. Documentation
+controls cover opt-out, local and unapproved destinations, a redirect,
+oversize, timeout and revocation at the provider POST. Separate peer counts
+and header/target assertions prove that the two resource routes received no
+project text or provider credentials. The test also checks forged and mixed
+calls, narrow localized review cards, saved History, child reap and unchanged
+project bytes. The test peers and guest library are outside the addon.
+
+Run the archive and route validation checks independently without Godot,
+cgroup delegation or network:
+
+```bash
+python3 -B -m unittest discover -s tests -p isolated_resource_test.py -v
+```
+
+These cases exercise the independent pins, exact dependency version,
+malformed/linked/special/oversized/undeclared archive members and fixed query
+contract. No real package repository or documentation site is used.
+
+### Reviewed project results and coverage (Linux x86-64)
+
+Use the same pinned sandbox and delegated cgroup, Python 3.11+, GNU `time`,
+the existing Linux native helper and a locally provisioned PDF worker.
+
+```bash
+python3 -B tests/isolated_runner_test.py --project-results \
+  --cgroup-parent "$DELEGATED_CGROUP" \
+  --launcher-sha256 "$BWRAP_SHA256" --probe-sha256 "$BUSYBOX_SHA256" \
+  --pdf-worker "$PDF_WORKER" --godot "$GODOT_BIN"
+```
+
+Repeat `--godot` for both editor versions. An optional `--evidence-dir`
+retains the exact synthetic HTTP bodies and measurements in an existing
+absolute directory. The sandbox processes a synthetic 150-second,
+>100 MiB monochrome Y4M gameplay recording with the pinned BusyBox tools.
+The peer compares coarse and refined timestamps and PNG bytes to independently
+sampled source pixels. It also checks a two-layer composite and a PGM grid
+through different reviewed scripts, the existing PDF worker's dense pages
+8–12 and operation cap, a CSV row and a late log match. Only separately
+approved previews reach the vision peer. Reported times and RSS concern the
+test host and a local scripted workflow; these tests establish neither
+arbitrary codec coverage nor live model inference.
+
+The editor applies two independent reviews (one exact PNG import and one
+fresh-hash movement-script patch), verifies source bytes and Godot import
+separately, and exercises conflict-checked recovery back to the original
+project files. Controls cover an occupied destination/sidecar, dirty editor
+state, stale artifact identity, Reject, Stop, copied-only outcome, unsupported
+vision and withholding a declined or revoked Share. Reselection verifies a
+different revision with new IDs and fresh consent. Removing a prepared draft,
+History restore/deletion and explicit no-run choices leave no reusable
+authority. Tests use real review buttons and a loopback peer in a private
+network namespace. The BusyBox runner and synthetic peers stay outside
+the addon. The installed Python experiment exercises Share and reviewed
+PNG import separately.
+
 ## Normal-editor fixture runner
+
+### Isolated job Run review (Linux x86-64)
+
+```bash
+GODOT_BIN=/path/to/Godot python3 tests/run_editor_test.py isolated_job_review_editor_test.gd
+```
+
+Use Godot 4.7.2 or 4.8, `/usr/bin/python3`, and a local filesystem that supports
+read leases and `O_TMPFILE`. This disposable editor uses the real paperclip,
+Work Freeze, streamed-response controller entry point, serialized request
+builder, review card and History. It writes the 24-byte control from the
+confinement suite and captures the launch boundary for the fixed recording
+job. It does not run a guest, compile a runtime, or need delegated cgroups.
+
+The fixture compares the displayed program, literal arguments, runner pin,
+virtual paths, input, limits and status destination with the approved handoff.
+It checks pending reviews across Spanish, Japanese, Korean and Simplified
+Chinese with larger fonts at 300 dock units. It requires one dispatch for
+each fresh approval and zero for stale runner/profile/project/input/opt-in,
+reused approvals, forged arguments or calls, mixed mutation batches, Cancel,
+Stop before dispatch and unload. It also exercises the per-turn cap, the
+shipped runner-disabled default, Plan/Chat-only/Cloud/view-only denial and
+History/continuation redaction. All provider replies and recording data are synthetic.
+The same capture test uses the existing native-helper fixture catalog for a
+validated PNG proposal. It checks exact destination and digest on the localized
+project file card, direct/forged calls, Reject, expired and replaced revisions,
+and History plus project Auto apply without artifact authority. The real
+copy/reimport/Revert runs in the `--project-results` case above.
+
+### File references and Work Freeze (unreleased)
+
+```bash
+GODOT_BIN=/path/to/Godot python3 tests/run_editor_test.py file_reference_editor_test.gd
+```
+
+Run on Linux Godot 4.7.2 and 4.8 with `/usr/bin/python3`, a local filesystem
+that supports read leases and `O_TMPFILE`, and disposable state. The runner
+uses the binary-free addon, synthetic 100 MiB `.orcarec` files, 20 small
+references and a capture client that records the actual serialized requests.
+It exercises the active picker, a metadata-only Plan control, same-size
+replacement after confirmation and before copying, drift during copying,
+deletion after Freeze, mixed-batch rejection, quotas, progress, cancellation,
+profile and mode gates, no-tools finalization, 32K/64K budgeting, busy-turn
+drafts, failure, Stop and unload. Staggered expiry checks leave unrelated
+draft copies and active input bindings usable and preserve inventory order.
+The runner kills a separate disposable editor with
+one ready snapshot and another copy in progress, verifies kernel descriptor
+cleanup, and restarts with the original test History. It also checks broker
+death with the editor still running and verifies saved project file hashes
+outside the editor cache. No live endpoint is used.
+
+The low-space control uses an actual 64 MiB per-file allocation limit on the
+fixture broker. For an `ENOSPC` control, set `ORCA_REFERENCE_LOW_SPACE_DIR` to
+a **disposable** local filesystem smaller than 100 MiB (e.g. a private 32 MiB
+tmpfs in a user/mount namespace). Only the low-space subcase uses that volume.
+Optional `ORCA_REFERENCE_EVIDENCE=/absolute/path.json` records exact synthetic
+request bodies, restored session data and timing/RSS measurements. Benchmarks
+report monotonic editor frame gaps during Freeze and sample editor and broker
+RSS from Linux `/proc`; they are not provider latency or cross-platform
+performance guarantees.
+
+### Mixed attachments, busy drafts and storage
+
+```bash
+ORCA_REFERENCE_EVIDENCE=/absolute/evidence.json \
+  GODOT_BIN=/path/to/Godot python3 -B tests/run_editor_test.py file_reference_stress_editor_test.gd
+```
+
+This optional Linux benchmark uses the real binary-free addon, paperclip,
+Work Freeze, complete tool continuations and History with a capture-only
+Chat Completions client. Use GNU `time`, `/usr/bin/stat` and the same
+Linux Freeze prerequisites as above. Use a fresh disposable project per run
+and repeat on both supported engines. Run the benchmark serially so other
+test editors do not affect its deadlines and timing.
+The fixture alternates four 32K/64K Work turns in one conversation with the
+root `AGENTS.md`, 24 unfamiliar references, a 1 MiB log, a project script,
+two inline text files and up to four still images. A second mixed draft is
+selected and frozen while the first is active. It checks local rejection,
+six complete inventory pages, a targeted log read under 32K context
+pressure, a 64K full-tool read, repetition finalization and continued
+ordinary Work and Chat-only with optional
+schemas absent. It also fits a deliberately oversized seeded History and
+deletes it using the normal History action. The separate
+[`file_reference_editor_test.gd` low-space and crash cases](#file-references-and-work-freeze-unreleased)
+exercise real allocation failure and owner loss.
+
+The evidence records exact UTF-8 JSON, byte counts, SHA-256, per-request
+estimated budget, local elapsed times/editor frame gaps, sampled Linux RSS,
+and inode logical/allocated bytes (`stat` on owned descriptors). GNU `time`
+reports whole-editor peak RSS. Timings include editor processing and request
+serialization; there is no inference or provider latency. History storage is
+measured separately from the anonymous snapshots. The largest batches and
+near-cap History saves can pause the editor despite background Freeze; a
+successfully selected draft is not a guarantee that it fits a model's context.
+
+For the accompanying compatibility sweep, use an imported disposable source
+copy per engine and the component, normal-editor and loopback cases listed in
+[Tests](../.github/workflows/tests.yml). Reuse the existing pinned workers in
+the fixture caches; run credential tests only in their private vault and use
+fresh synthetic peers for the transport cases. Run the fixed confinement,
+workflow and project-results fixtures separately. The updater's local
+download/relaunch tests and the binary-free ZIP lifecycle check exercise
+existing installations. Real OS pickers, official downloads, platform
+signing, Cloud deployment and live providers require separate acceptance.
 
 ### Direct WAV input (unreleased)
 
@@ -33,7 +404,8 @@ network access. It covers the picker, local route selection on a vision
 Agent, exact OpenAI audio-model discovery, cancel, stale model/credential
 and snapshot binding, one-use consent, source deletion, and exact
 `input_audio` bytes. It checks WAV bounds, context reservation and dispatch
-size, rejected endpoint/API overrides and forged content, text-only output
+size, fresh consent after a locally blocked draft, rejected endpoint/API
+overrides and forged content, text-only output
 and no tools or retries. It exercises Stop, rejected provider tool calls,
 sanitized error formatting, History and later requests. Run with Linux
 Godot 4.7.2 and 4.8. Live model acceptance is separate.
@@ -96,6 +468,11 @@ checks Chat, Responses (including no-tools finalization) and Anthropic request
 bodies, with images arriving only after the matching complete tool batch.
 Text-only Agent calls get metadata and level readings, with direct frame
 requests denied even if the selected model is changed during the turn.
+
+The indexed editor case selects two 150-second clips and a short external
+`movement.gd` together, then removes all three originals. Check six samples
+around 02:15 alongside the inline script. Only the script text, ordinary
+messages and video receipts should survive in History.
 
 The stereo WAV fixture is silent at 125–375 ms and has per-channel peak
 **0.500000 / 0.125000** and RMS **0.353554 / 0.088384** at 750–1250 ms.
@@ -717,7 +1094,7 @@ and `update_editor_test.gd` extend the tool Node in
 test-only EditorPlugin in a disposable project and uses the editor's existing
 SceneTree. It imports the actual addon and only the selected case's dependencies,
 isolates Linux `XDG_CONFIG_HOME`, `XDG_DATA_HOME` **and `XDG_CACHE_HOME`**, sets all
-three startup suppressions, bounds both processes, and removes the entire fixture.
+four startup suppressions, bounds both processes, and removes the entire fixture.
 It requires the case's completion marker, exit code 0, and no engine errors or
 warnings, including shutdown diagnostics. Five runner regressions reject native
 crashes, missing completion and error/leak output even after `0 failures`.
@@ -740,7 +1117,7 @@ python3 tests/run_editor_test.py support_reminder_editor_test.gd
 python3 tests/run_editor_test.py support_reminder_editor_test.gd --graphical
 ```
 
-Set `GODOT_BIN` to Godot 4.7.2; `--godot` and `--temp-parent` are optional.
+Set `GODOT_BIN` to Godot 4.7.2 or 4.8; `--godot` and `--temp-parent` are optional.
 The graphical path is Linux/X11/OpenGL. This runner currently supports Linux
 isolation; it does not claim Windows/macOS fixture acceptance. Do not launch
 these Node cases with `--editor --script`. Other legacy editor cases below
@@ -773,7 +1150,7 @@ additional themes and Windows/macOS remain manual checks.
 Run `scene_inspector_test.gd`, `animation_inspector_test.gd`, `tools_test.gd`,
 `agent_controller_test.gd`, `account_service_test.gd`, `tool_activity_group_test.gd`,
 `chat_window_test.gd` and `session_store_test.gd` with the ordinary headless entry
-point and all three startup suppressions. The new animation case verifies actual
+point and all four startup suppressions. The new animation case verifies actual
 Godot-generated 3D/Bezier/blend-shape formats, typed/time-filtered keys, script
 static-initializer isolation, dirty/protected/malformed input and unchanged bytes.
 Scene tests cover exact nodes beyond the original result window and subtree/filter/
@@ -819,6 +1196,7 @@ adherence remain manual. Details: [`docs/LOCALIZATION.md`](../docs/LOCALIZATION.
 
 ```bash
 export ORCA_DISABLE_ACCOUNT_RESTORE=1 ORCA_DISABLE_UPDATE_CHECKS=1 ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1
+export ORCA_DISABLE_ANALYTICS=1
 "$GODOT_BIN" --headless --path . --script res://tests/auto_apply_test.gd
 python3 tests/run_editor_test.py auto_apply_editor_test.gd
 python3 tests/run_editor_test.py auto_apply_editor_test.gd --graphical
@@ -892,6 +1270,7 @@ an upstream Godot limitation. Diagnosis and exact source references are in
 
 ```bash
 export ORCA_DISABLE_ACCOUNT_RESTORE=1 ORCA_DISABLE_UPDATE_CHECKS=1 ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1
+export ORCA_DISABLE_ANALYTICS=1
 "$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
 python3 tests/run_editor_test.py onboarding_editor_test.gd
 ```
@@ -924,6 +1303,7 @@ draft Send after returning, light themes and other native platforms.
 
 ```bash
 export ORCA_DISABLE_ACCOUNT_RESTORE=1 ORCA_DISABLE_UPDATE_CHECKS=1 ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1
+export ORCA_DISABLE_ANALYTICS=1
 "$GODOT_BIN" --headless --path . --script res://tests/api_client_test.gd
 "$GODOT_BIN" --headless --path . --script res://tests/agent_compatibility_probe_test.gd
 "$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
@@ -968,6 +1348,7 @@ live Agent-tool usefulness, light themes and additional native platforms.
 
 ```bash
 export ORCA_DISABLE_ACCOUNT_RESTORE=1 ORCA_DISABLE_UPDATE_CHECKS=1 ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1
+export ORCA_DISABLE_ANALYTICS=1
 "$GODOT_BIN" --headless --path . --script res://tests/update_service_test.gd
 python3 tests/run_editor_test.py update_editor_test.gd
 python3 tests/run_editor_test.py plugin_lifecycle_test.gd --post-update
@@ -1034,7 +1415,7 @@ schemas; `managed_settings_editor_test.gd` checks the recommended provider row,
 preservation of a configured provider, narrow localized sign-in layout, explicit
 routing into Account pairing, and automatic included-model selection. It also
 checks that compatibility/reasoning controls stay hidden after sign-in, switching
-from an editable provider, catalog refresh and sign-out. Use all three startup-
+from an editable provider, catalog refresh and sign-out. Use all four startup-
 suppression flags during ordinary editor tests.
 
 Production-origin regressions verify `https://cloud.aiorca.dev` pairing/Console
@@ -1165,7 +1546,7 @@ same-version suppression and no downgrade from 1.10.0. Actual-source
 packaging reads the current version from `plugin.cfg`.
 For release regression checks, run the version-sensitive settings/support/MCP checks, updater
 component/editor/package tests, native helper packaging/service checks and clean initialization
-with all three startup suppressions and isolated editor configuration/data/cache.
+with all four startup suppressions and isolated editor configuration/data/cache.
 Run the updater editor case through `python3 tests/run_editor_test.py update_editor_test.gd`,
 as both Tests and Prepare Orca release now do. Both workflows also import clean
 assets with plugins disabled, restore exact project settings and strictly check
@@ -1190,6 +1571,7 @@ remain separate live acceptance checks, not a recurring official-user setup requ
 
 ```bash
 export ORCA_DISABLE_ACCOUNT_RESTORE=1 ORCA_DISABLE_UPDATE_CHECKS=1 ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1
+export ORCA_DISABLE_ANALYTICS=1
 "$GODOT_BIN" --headless --path . --script res://tests/project_code_navigation_test.gd
 "$GODOT_BIN" --headless --path . --script res://tests/tools_test.gd
 "$GODOT_BIN" --headless --path . --script res://tests/agent_controller_test.gd
@@ -1307,6 +1689,13 @@ Manual model-switch acceptance: start with either a text-only or vision model, d
 
 `script_references_test.gd` also exercises external and project text snapshots, strict UTF-8/size/path checks, shared script/text limits, preview after disk changes, attachment-only Send, draft recovery, compaction and corrupt History. `image_intake_test.gd` covers mixed project drops and late failures. `image_picker_editor_test.gd` checks a mixed external selection and switching between text and image previews.
 
+With `python3 tests/run_component_test.py script_references_test.gd`, the
+submission regression captures serialized requests and saved events around an
+8,192-token context rejection and a synchronous API validation error. It
+checks a save during preflight, earlier accepted context and usage, chip
+removal, provider switching, History restore, an edited retry after HTTP 503,
+a newer busy-turn draft and Stop before and after local admission.
+
 Large text inspection: run `python3 tests/run_component_test.py attachment_manager_test.gd` and `python3 tests/run_component_test.py script_references_test.gd`. The first covers size, line, search, cursor, Unicode and history limits. The second captures actual serialized request bodies with synthetic responses, including a deleted log, a match on line 5003, adjacent lines, mixed outcomes, profile changes, Stop, draft recovery and expiration. Run `account_service_test.gd` for authenticated catalog gates and legacy history, `hosted_defaults_test.gd` for 32K Work sizing and finalization, and `image_picker_editor_test.gd` and `localization_editor_test.gd` with the editor runner for large previews and language changes.
 
 Manual attachment gates: click the paperclip once and select external Markdown and PNG/JPEG/WebP files. Verify the native picker and Godot fallback in single-window mode, including a narrow dock, editor scaling, Cancel, repeat openings and multi-selection. Check removal, preview, and preservation of the prompt. On a text-only profile, attach a small log with no prompt, send it, reopen History and verify the preview. Drag project files from Godot's FileSystem over the empty chat, messages, thumbnails and prompt. Check hover, leaving the chat, cancellation, Settings/History, profile changes, a full tray, malformed files and a detached dock. Verify no project copies are created. Desktop drops onto the main editor still invoke Godot import; use a disposable project for any such checks.
@@ -1324,6 +1713,15 @@ python3 tests/native_image_drop_test.py
 ```
 
 Set `GODOT_BIN` first. The editor case uses an isolated project and `--single-window` with the OS portal unavailable. It checks the picker's parent, file field, buttons, selection and cancellation. The graphical run also checks the actual browser size; headless Godot reports a zero-sized screen. The optional native test requires Linux/X11, Vulkan and `python-xlib`. It first exercises single-window layout, then sends real XDND transfers to the standalone Godot file browser, checks acceptance and capability rejection with the editor import listener intact, and compares project files and `.godot/imported`. Both tests use synthetic images outside the project and make no provider requests. OS-native file choosers need separate checks.
+
+The picker case also selects an unreadable 24-byte `events.orcarec` in Plan
+and drops a same-basename project file in Work. It checks exact size and
+metadata-only preview, duplicate selections and removal, protected paths,
+symlinks, a FIFO, malformed known formats, no-vision mixed batches and late
+picker callbacks. `script_references_test.gd` captures the request boundary:
+Send with a reference blocks locally; removing it restores normal Send
+without disclosing reference data. It also checks busy-turn drafts, History
+restore and New Session. Run both cases on Godot 4.7.2 and 4.8.
 
 #### Desktop drops on the dock
 

@@ -156,6 +156,11 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 			Localization.bind(_details, &"text", result)
 		elif data.get("attachment_error") is String:
 			Localization.bind(_details, &"text", data["attachment_error"])
+	elif _tool_name == "list_file_references":
+		Localization.bind(_details, &"text", result)
+	elif execution.has("local_environment"):
+		var evidence := JSON.stringify(execution["local_environment"], "  ")
+		Localization.bind_parts(_details, &"text", [[result, []], ["\n\n%s", [evidence]]])
 	_validation_note.visible = _tool_name in ["blender_workspace", "blender_session"] and data.get("failure_phase") == "argument_validation" and data.get("dispatched") == false
 	if _validation_note.visible:
 		_validation_note.text = "Command rejected locally; Auto apply remains enabled." if data.get("auto_apply_retained") == true else "Command rejected before sending to Blender."
@@ -229,6 +234,8 @@ func _display_name(tool_name: String) -> String:
 				"asset_items": return "List asset structure"
 				"archive_entry": return "Inspect ZIP entry"
 			return "Inspect attachments"
+		"list_file_references":
+			return "List file references"
 		"blender_workspace":
 			return "Blender asset workspace"
 		"blender_session":
@@ -295,6 +302,18 @@ func _display_name(tool_name: String) -> String:
 			return "Find reference assets"
 		"run_configured_command":
 			return "Run configured command"
+		"propose_isolated_job":
+			return "Review isolated job"
+		"list_isolated_tools":
+			return "List isolated tools"
+		"inspect_isolated_job":
+			return "Inspect isolated result"
+		"propose_isolated_artifact_import":
+			return "Import isolated preview"
+		"prepare_isolated_dependency":
+			return "Prepare isolated dependency"
+		"lookup_isolated_documentation":
+			return "Look up isolated documentation"
 		"propose_input_map_changes":
 			return "Prepare Input Map changes"
 		"propose_main_scene_change":

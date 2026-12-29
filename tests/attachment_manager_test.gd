@@ -7,6 +7,10 @@ const Budget = preload("res://addons/orca/scripts/context_budget.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
 const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
+const Job = preload("res://addons/orca/scripts/isolated_job_proposal.gd")
+const Tools = preload("res://addons/orca/scripts/tools.gd")
+const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
+const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
 
 class CaptureClient extends "res://addons/orca/scripts/api_client.gd":
 	var bodies: Array[Dictionary] = []
@@ -42,6 +46,7 @@ func _run() -> void:
 	_test_pdf_batch_projection()
 	_test_pdf_text_reply_ranges()
 	_test_media_limits_and_projection()
+	_test_job_preview_projection()
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(directory)
 	for failure in failures: push_error(failure)
@@ -146,7 +151,7 @@ func _test_history(receipts: Array) -> void:
 	session["continuation"] = [user]
 	session["events"] = [
 		{"type":"message", "kind":"user", "text":"Check the log", "text_attachments":receipts},
-		{"type":"tool", "name":Manager.NAME, "id":legacy_handle, "arguments":{"query":"sensitive","id":"secret"},
+		{"type":"tool", "name":Manager.NAME, "id":legacy_handle, "arguments":{"action":"archive_entry","query":"sensitive","id":"secret"},
 			"summary":"sensitive", "open_path":"res://forged.txt", "open_line":3}
 	]
 	check(store.save_session(session).success, "valid metadata history")
@@ -155,6 +160,18 @@ func _test_history(receipts: Array) -> void:
 	var raw := FileAccess.get_file_as_string(store._session_path(session.id))
 	check(raw.length() < 4096 and not raw.contains("secret") and not raw.contains("sensitive") and not raw.contains("forged"), "small fixed receipt and no historical navigation")
 	check(not raw.contains(legacy_handle) and not JSON.stringify(saved).contains(legacy_handle), "legacy attachment activity IDs are sanitized on save and reload")
+	check(saved.events[1].arguments.is_empty(), "live-only operation arguments are not restored with the receipt")
+	var controller := Controller.new()
+	root.add_child(controller)
+	check(controller.restore_session_state(0, saved.continuation, {}) and controller.snapshot_session_state().continuation == saved.continuation,
+		"the controller can resume legitimate metadata-only receipts")
+	check(not controller.attachments.draft_error(saved.continuation[0].text_attachments).is_empty()
+		and controller.attachments.inspect(7, {"action": "list"}).has("error"), "restored metadata does not grant access to snapshots")
+	for field in [Manager.PAGE_FIELD, Manager.FRAME_FIELD, NativeAudio.FIELD]:
+		var injected: Array = saved.continuation.duplicate(true)
+		injected[0][field] = null
+		check(not controller.restore_session_state(0, injected, {}), "direct restoration rejects private field: " + field)
+	controller.free()
 	var forged := saved.duplicate(true)
 	forged.events[0].text_attachments[0]["id"] = "stale"
 	check(not store.save_session(forged).success and store._sanitize_session(forged).truncated, "forged metadata is view-only")
@@ -223,6 +240,42 @@ func _page_result(call_id: String, attachment: String, number: int, color: Color
 			Manager.PAGE_FIELD: {"id": attachment, "page": number, "image": image}},
 		"image": image,
 	}
+
+
+func _test_job_preview_projection() -> void:
+	var bytes := "89504e470d0a1a0a0000000d4948445200000002000000020802000000fdd49a7300000019494441547801010e00f1ff007fffd47fffd4007fffd47fffd43fb20949585bdb210000000049454e44ae426082".hex_decode()
+	var image := Job.Preview.checked_image(Marshalls.raw_to_base64(bytes), Tools._disk_bytes_hash(bytes))
+	check(not image.is_empty(), "validate a small exact preview before projection")
+	var job_id := "orca_job_" + "1".repeat(32)
+	var share := {"id": "preview", "type": "function", "function": {"name": Job.INSPECT,
+		"arguments": JSON.stringify({"action": "share", "job_id": job_id})}}
+	var payload := {"job_id": job_id, "status": "shared", "image_follows_tool_batch": true,
+		"excerpt": JSON.stringify({"kind": "grid", "source_width": 2, "source_height": 2})}
+	var result := {"role": "tool", "tool_call_id": "preview", "content": JSON.stringify(payload),
+		Job.Preview.FIELD: {"job_id": job_id, "image": image}}
+	var user := {"role": "user", "content": "Inspect preview"}
+	var assistant := {"role": "assistant", "content": "", "tool_calls": [share]}
+	var batch := [user, assistant, result]
+	var projected := Manager.project_visual_evidence(batch)
+	var messages: Array = projected.get("messages", [])
+	check(messages.size() == 4 and projected.get("has_isolated_preview") == true and messages[3]["images"] == [image]
+		and not messages[2].has(Job.Preview.FIELD) and result.has(Job.Preview.FIELD), "exact preview projects after one result without altering history")
+	var mismatched := result.merged({"content": JSON.stringify(payload.merged({"job_id": "other"}, true))}, true)
+	check(Manager.project_visual_evidence([user, assistant, mismatched]).has("error"), "reject mismatched preview result")
+	var read := {"id": "read", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}
+	var mixed := [user, assistant.merged({"tool_calls": [read, share]}, true),
+		{"role": "tool", "tool_call_id": "read", "content": "No file."}, result]
+	check(Manager.project_visual_evidence(mixed).has("error"), "reject a preview even at the end of a completed mixed batch")
+	var client := CaptureClient.new()
+	var failures_seen: Array[Dictionary] = []
+	client.request_failed.connect(func(_id: int, error: Dictionary): failures_seen.append(error))
+	client.send_chat_completion(batch, [], {"provider": "openai", "base_url": "https://api.openai.com/v1", "model": "gpt-4o", "api_key": "synthetic"})
+	check(client.bodies.is_empty() and failures_seen.size() == 1, "even well-formed preview bytes need a live Share guard before dispatch")
+	client.free()
+	var store := Store.new()
+	var session := store.create_session(1, "local_openai", "synthetic")
+	session["continuation"] = batch
+	check(not store.save_session(session).get("success", false), "saved History cannot contain the private preview record")
 
 
 func _test_media_limits_and_projection() -> void:

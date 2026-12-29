@@ -28,13 +28,18 @@
 #define MAX_IMAGE (1024 * 1024)
 #define MAX_STREAMS 8
 #define MAX_MS 120000
+#define MAX_INDEXED_VIDEO_MS 300000
 #define MAX_LEVEL_MS 10000
 #define MAX_CHANNELS 8
 #define MAX_RATE 192000
 #define MIN_RATE 8000
 #define MAX_SAMPLES_PER_FRAME 65536
 #define MAX_PACKETS 24000
+#define MAX_INDEX_SEEK_BYTES (2 * 1024 * 1024)
+#define MAX_INDEX_SEEK_CALLS 256
 #define MAX_PIXELS (1920 * 1080)
+/* FFmpeg also checks coded dimensions and stride padding against max_pixels. */
+#define MAX_DECODER_PIXELS (2048 * 1152)
 #define EDGE 800
 
 enum { INFO = 1, FRAME, LEVELS };
@@ -43,11 +48,18 @@ enum { MP4 = 1, MOV, WEBM, OGV, WAV, MP3, OGG, FLAC };
 typedef struct {
     uint8_t *bytes;
     int64_t size, offset;
+    int seeking, seek_limit_hit, seek_bytes, seek_calls;
 } Snapshot;
 
 typedef struct {
     unsigned operation, container, stream, start_ms, end_ms;
 } Request;
+
+static unsigned duration_limit_ms(const Request *request) {
+    if (request->operation != LEVELS && (request->container == MP4 || request->container == WEBM))
+        return MAX_INDEXED_VIDEO_MS;
+    return MAX_MS;
+}
 
 /* No open, stat, socket, clone, exec, ioctl, file mapping, or new descriptors.
  * Runtime startup and descriptor cleanup finish before accepting any input. */
@@ -112,11 +124,24 @@ static void response(char *json, AVPacket *png) {
         _exit(1);
 }
 
+static int allow_seek_io(Snapshot *source, int bytes) {
+    if (!source->seeking) return 1;
+    if (source->seek_limit_hit || source->seek_calls >= MAX_INDEX_SEEK_CALLS ||
+        bytes > MAX_INDEX_SEEK_BYTES - source->seek_bytes) {
+        source->seek_limit_hit = 1;
+        return 0;
+    }
+    source->seek_calls++;
+    source->seek_bytes += bytes;
+    return 1;
+}
+
 static int read_bytes(void *opaque, uint8_t *buffer, int count) {
     Snapshot *source = opaque;
     int64_t remaining = source->size - source->offset;
-    if (!remaining) return AVERROR_EOF;
     if (count > remaining) count = (int)remaining;
+    if (!allow_seek_io(source, count)) return AVERROR(EIO);
+    if (!remaining) return AVERROR_EOF;
     memcpy(buffer, source->bytes + source->offset, count);
     source->offset += count;
     return count;
@@ -124,6 +149,7 @@ static int read_bytes(void *opaque, uint8_t *buffer, int count) {
 
 static int64_t seek_bytes(void *opaque, int64_t offset, int whence) {
     Snapshot *source = opaque;
+    if (!allow_seek_io(source, 0)) return AVERROR(EIO);
     whence &= ~AVSEEK_FORCE;
     if (whence == AVSEEK_SIZE) return source->size;
     int64_t base = whence == SEEK_SET ? 0 : whence == SEEK_CUR ? source->offset :
@@ -161,6 +187,43 @@ static int is_video(enum AVMediaType type, const AVStream *stream) {
     return type == AVMEDIA_TYPE_VIDEO && !(stream->disposition & AV_DISPOSITION_ATTACHED_PIC);
 }
 
+static int video_size_allowed(int width, int height) {
+    return width > 0 && height > 0 && (int64_t)width * height <= MAX_PIXELS;
+}
+
+static int seek_video(AVFormatContext *format, Snapshot *source, unsigned stream, int64_t timestamp, int extended) {
+    source->seeking = extended;
+    int status = av_seek_frame(format, stream, timestamp, AVSEEK_FLAG_BACKWARD);
+    source->seeking = 0;
+    return source->seek_limit_hit ? AVERROR(EIO) : status;
+}
+
+static int usable_video_index(AVFormatContext *format, Snapshot *source, const Request *request,
+                              int64_t origin, int64_t duration) {
+    unsigned first = request->operation == FRAME ? request->stream : 0;
+    unsigned stop = request->operation == FRAME ? first + 1 : format->nb_streams;
+    int load_cues = request->container == WEBM;
+    for (unsigned i = first; i < stop; i++) {
+        AVStream *stream = format->streams[i];
+        AVRational base = stream->time_base;
+        if (!is_video(stream->codecpar->codec_type, stream) || base.num <= 0 || base.den <= 0) continue;
+        if (load_cues) {
+            /* The demuxer loads deferred WebM cues on its first seek. Ask at
+             * the start, rather than letting it scan toward a late request. */
+            seek_video(format, source, i, av_rescale_q(origin, AV_TIME_BASE_Q, base), 1);
+            if (source->seek_limit_hit) return 0;
+            load_cues = 0;
+        }
+        /* An early key from probing alone is not enough to qualify a long clip. */
+        int64_t mid = av_rescale_q_rnd(origin + duration / 2, AV_TIME_BASE_Q, base, AV_ROUND_UP);
+        int64_t end = av_rescale_q_rnd(origin + duration, AV_TIME_BASE_Q, base, AV_ROUND_UP);
+        const AVIndexEntry *entry = avformat_index_get_entry_from_timestamp(stream, mid, 0);
+        if (entry && entry->timestamp < end && entry->pos >= 0 && entry->pos < source->size)
+            return 1;
+    }
+    return 0;
+}
+
 static int info(AVFormatContext *format, char *json, size_t size, int64_t duration) {
     int used = snprintf(json, size, "{\"duration_us\":%" PRId64 ",\"streams\":[", duration);
     for (unsigned i = 0; i < format->nb_streams; i++) {
@@ -183,16 +246,20 @@ static int info(AVFormatContext *format, char *json, size_t size, int64_t durati
 
 typedef int (*FrameVisitor)(const AVFrame *, void *);
 
+typedef struct {
+    unsigned packets, frames;
+} DecodeBudget;
+
 /* Visit decoded frames in presentation order, draining reordered frames at EOF.
- * The visitor can stop early. Decoder output is still subject to worker bounds. */
-static int decode(AVFormatContext *format, AVCodecContext *codec, unsigned index,
-                  FrameVisitor visit, void *opaque) {
+ * The visitor can stop early. Retries share the original packet and frame budget. */
+static int decode_bounded(AVFormatContext *format, AVCodecContext *codec, unsigned index,
+                          FrameVisitor visit, void *opaque, DecodeBudget *used) {
     AVPacket *packet = av_packet_alloc();
     AVFrame *frame = av_frame_alloc();
     int result = -1;
-    unsigned frames = 0;
     if (!packet || !frame) goto end;
-    for (unsigned packets = 0; packets < MAX_PACKETS; packets++) {
+    while (used->packets < MAX_PACKETS) {
+        used->packets++;
         int read_status = av_read_frame(format, packet);
         if (read_status < 0 && read_status != AVERROR_EOF) break;
         if (read_status >= 0 && (unsigned)packet->stream_index != index) {
@@ -210,7 +277,7 @@ static int decode(AVFormatContext *format, AVCodecContext *codec, unsigned index
         av_packet_unref(packet);
         if (status < 0) break;
         while ((status = avcodec_receive_frame(codec, frame)) >= 0) {
-            if (++frames > MAX_PACKETS) goto end;
+            if (++used->frames > MAX_PACKETS) goto end;
             int done = visit(frame, opaque);
             av_frame_unref(frame);
             if (done) {
@@ -230,9 +297,15 @@ end:
     return result;
 }
 
+static int decode(AVFormatContext *format, AVCodecContext *codec, unsigned index,
+                  FrameVisitor visit, void *opaque) {
+    DecodeBudget used = {0};
+    return decode_bounded(format, codec, index, visit, opaque, &used);
+}
+
 typedef struct {
     AVRational time_base;
-    int64_t origin, target, pts, end;
+    int64_t origin, target, target_ts, pts, end, duration_limit;
     AVFrame *selected;
     int saw_next;
 } Video;
@@ -247,9 +320,10 @@ static int64_t relative_time(const AVFrame *frame, AVRational base, int64_t orig
 
 static int select_frame(const AVFrame *frame, void *opaque) {
     Video *video = opaque;
+    if (!video_size_allowed(frame->width, frame->height)) return -1;
     int64_t pts = relative_time(frame, video->time_base, video->origin);
     if (pts == AV_NOPTS_VALUE || (video->selected->buf[0] && pts < video->pts)) return -1;
-    if (pts > video->target) {
+    if (frame->best_effort_timestamp > video->target_ts) {
         video->saw_next = 1;
         return 1;
     }
@@ -258,7 +332,7 @@ static int select_frame(const AVFrame *frame, void *opaque) {
     if (av_frame_ref(video->selected, frame) < 0) return -1;
     video->pts = pts;
     int64_t length = av_rescale_q(frame->duration, video->time_base, AV_TIME_BASE_Q);
-    video->end = (length > 0 && length <= MAX_MS * INT64_C(1000)) ? pts + length : 0;
+    video->end = (length > 0 && length <= video->duration_limit) ? pts + length : 0;
     return 0;
 }
 
@@ -267,8 +341,7 @@ static int make_png(const AVFrame *frame, AVPacket *png, int *width, int *height
     AVFrame *rgb = av_frame_alloc();
     AVCodecContext *encoder = avcodec_alloc_context3(avcodec_find_encoder(AV_CODEC_ID_PNG));
     struct SwsContext *scale = NULL;
-    if (!rgb || !encoder || frame->width <= 0 || frame->height <= 0 ||
-        (int64_t)frame->width * frame->height > MAX_PIXELS) goto end;
+    if (!rgb || !encoder) goto end;
     int longest = FFMAX(frame->width, frame->height);
     int factor = FFMIN(longest, EDGE);
     rgb->width = FFMAX(1, frame->width * factor / longest);
@@ -297,21 +370,55 @@ end:
     return status;
 }
 
-static int video_frame(AVFormatContext *format, AVCodecContext *codec, int64_t origin,
-                       const Request *request, char *json, size_t size, AVPacket *png) {
+enum { VIDEO_RESCAN = 1 };
+typedef enum { SCAN_FROM_START, TRY_INDEX, REQUIRE_INDEX } SeekMode;
+
+static int decode_video(AVFormatContext *format, AVCodecContext *codec, Snapshot *source,
+                        unsigned index, Video *video, DecodeBudget *used, SeekMode mode) {
+    AVStream *stream = format->streams[index];
+    if (mode == SCAN_FROM_START || (mode == TRY_INDEX && (!video->target || !avformat_index_get_entries_count(stream))))
+        return decode_bounded(format, codec, index, select_frame, video, used);
+
+    int64_t timestamp = video->target_ts;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (seek_video(format, source, index, timestamp, mode == REQUIRE_INDEX) < 0) break;
+        avcodec_flush_buffers(codec);
+        video->saw_next = 0;
+        int status = decode_bounded(format, codec, index, select_frame, video, used);
+        if (video->selected->buf[0]) return status;
+        if (used->packets >= MAX_PACKETS || used->frames >= MAX_PACKETS) return -1;
+        if (!video->saw_next) break;
+
+        /* A backward seek can land on a keyframe whose DTS precedes the
+         * request but whose presentation time follows it. Try an older key. */
+        const AVIndexEntry *entry = avformat_index_get_entry_from_timestamp(stream, timestamp, AVSEEK_FLAG_BACKWARD);
+        if (!entry || entry->timestamp == AV_NOPTS_VALUE) break;
+        timestamp = entry->timestamp - 1;
+    }
+    return mode == REQUIRE_INDEX ? -1 : VIDEO_RESCAN;
+}
+
+static int video_frame(AVFormatContext *format, AVCodecContext *codec, Snapshot *source, int64_t origin,
+                       const Request *request, char *json, size_t size, AVPacket *png,
+                       DecodeBudget *used, SeekMode mode) {
     AVStream *stream = format->streams[request->stream];
     Video video = {.time_base = stream->time_base, .origin = origin,
-                   .target = request->start_ms * INT64_C(1000), .selected = av_frame_alloc()};
+                   .target = request->start_ms * INT64_C(1000), .selected = av_frame_alloc(),
+                   .duration_limit = (mode == REQUIRE_INDEX ? MAX_INDEXED_VIDEO_MS : MAX_MS) * INT64_C(1000)};
     int width, height, status = -1;
-    if (!video.selected || decode(format, codec, request->stream, select_frame, &video) ||
-        !video.selected->buf[0]) goto end;
+    if (!video.selected) goto end;
+    video.target_ts = av_rescale_q_rnd(origin + video.target, AV_TIME_BASE_Q, video.time_base, AV_ROUND_DOWN);
+    status = decode_video(format, codec, source, request->stream, &video, used, mode);
+    if (status != 0) goto end;
+    status = -1;
+    if (!video.selected->buf[0]) goto end;
     /* When the decoder hit EOF, don't extend a short video over trailing
      * audio. A decoded successor, on the other hand, defines a VFR hold. */
     if (!video.saw_next && video.target >= video.end) {
         int64_t duration = av_rescale_q(stream->duration, stream->time_base, AV_TIME_BASE_Q);
         int64_t start = stream->start_time == AV_NOPTS_VALUE ? 0 :
                         av_rescale_q(stream->start_time, stream->time_base, AV_TIME_BASE_Q) - origin;
-        if (duration > 0 && duration <= MAX_MS * INT64_C(1000) && video.target >= start + duration) goto end;
+        if (duration > 0 && duration <= video.duration_limit && video.target >= start + duration) goto end;
         if (stream->duration == AV_NOPTS_VALUE && video.target - FFMAX(video.pts, video.end) > 1000) goto end;
     }
     if (make_png(video.selected, png, &width, &height)) goto end;
@@ -327,6 +434,7 @@ end:
 typedef struct {
     AVRational time_base;
     int64_t origin, start, end, first, next, count;
+    int64_t clock_pts, clock_samples, frame_end, min_clock_offset, max_clock_offset;
     int rate, channels, sample_format;
     double peak[MAX_CHANNELS], squares[MAX_CHANNELS];
     SwrContext *convert;
@@ -354,10 +462,36 @@ static int measure_frame(const AVFrame *frame, void *opaque) {
     if (pts == AV_NOPTS_VALUE || frame->sample_rate != levels->rate ||
         frame->ch_layout.nb_channels != levels->channels || frame->nb_samples <= 0 ||
         frame->nb_samples > MAX_SAMPLES_PER_FRAME) return -1;
-    int64_t first = av_rescale(pts, levels->rate, AV_TIME_BASE);
+
+    /* Compare PTS and elapsed samples in common integer units. The one-hour
+     * PTS bound and decoded frame/sample limits keep this within int64_t. */
+    int64_t tick = (int64_t)levels->time_base.num * levels->rate;
+    int64_t timestamp = frame->best_effort_timestamp;
+    int64_t offset = 0;
+    if (levels->clock_pts != AV_NOPTS_VALUE)
+        offset = (timestamp - levels->clock_pts) * tick -
+                 levels->clock_samples * levels->time_base.den;
+
+    /* One rounding phase can explain a continuous run only if its timestamp
+     * offsets span less than a tick. Keep the entire run's bounds so a
+     * detectable gap cannot be absorbed by treating every frame separately. */
+    int64_t first = levels->frame_end;
+    if (levels->clock_pts == AV_NOPTS_VALUE ||
+        offset <= levels->max_clock_offset - tick || offset >= levels->min_clock_offset + tick) {
+        first = av_rescale(pts, levels->rate, AV_TIME_BASE);
+        levels->clock_pts = timestamp;
+        levels->clock_samples = 0;
+        levels->min_clock_offset = 0;
+        levels->max_clock_offset = 0;
+        offset = 0;
+    }
+    levels->clock_samples += frame->nb_samples;
+    levels->min_clock_offset = FFMIN(levels->min_clock_offset, offset);
+    levels->max_clock_offset = FFMAX(levels->max_clock_offset, offset);
+    levels->frame_end = first + frame->nb_samples;
     if (first >= levels->end) return 1;
     int64_t from = FFMAX(first, FFMAX(levels->start, levels->next));
-    int64_t to = FFMIN(first + frame->nb_samples, levels->end);
+    int64_t to = FFMIN(levels->frame_end, levels->end);
     if (to <= from) return 0;
     if (!normalize_audio(levels, frame)) return -1;
     float *samples = av_malloc_array((size_t)frame->nb_samples * levels->channels, sizeof(*samples));
@@ -388,8 +522,10 @@ static int measure_frame(const AVFrame *frame, void *opaque) {
 static int audio_levels(AVFormatContext *format, AVCodecContext *codec, int64_t origin,
                         const Request *request, char *json, size_t size) {
     Levels levels = {.time_base = format->streams[request->stream]->time_base, .origin = origin,
+                     .clock_pts = AV_NOPTS_VALUE,
                      .rate = codec->sample_rate, .channels = codec->ch_layout.nb_channels};
-    if (levels.rate < MIN_RATE || levels.rate > MAX_RATE ||
+    if (levels.time_base.num <= 0 || levels.time_base.den <= 0 ||
+        levels.rate < MIN_RATE || levels.rate > MAX_RATE ||
         levels.channels < 1 || levels.channels > MAX_CHANNELS) return -1;
     levels.start = av_rescale_rnd(request->start_ms, levels.rate, 1000, AV_ROUND_UP);
     levels.end = av_rescale_rnd(request->end_ms, levels.rate, 1000, AV_ROUND_UP);
@@ -423,6 +559,10 @@ static const char *inspect(Snapshot *source, const Request *request, char *json,
     AVFormatContext *format = NULL;
     AVIOContext *io = NULL;
     AVCodecContext *codec = NULL;
+    DecodeBudget video_budget = {0};
+    SeekMode mode = TRY_INDEX;
+    int rescan = 0;
+reopen:
     if (!name) goto end;
     const AVInputFormat *input = av_find_input_format(name);
     if (!input) goto end;
@@ -442,7 +582,7 @@ static const char *inspect(Snapshot *source, const Request *request, char *json,
     unsigned initial_streams = format->nb_streams;
     AVDictionary *limits[MAX_STREAMS] = {0};
     for (unsigned i = 0; i < initial_streams; i++) {
-        av_dict_set_int(&limits[i], "max_pixels", MAX_PIXELS, 0);
+        av_dict_set_int(&limits[i], "max_pixels", MAX_DECODER_PIXELS, 0);
         av_dict_set(&limits[i], "threads", "1", 0);
     }
     int probed = avformat_find_stream_info(format, limits);
@@ -458,10 +598,22 @@ static const char *inspect(Snapshot *source, const Request *request, char *json,
     int64_t duration = format->duration;
     int64_t origin = format->start_time == AV_NOPTS_VALUE ? 0 : format->start_time;
     error = "duration";
-    if (duration <= 0 || duration > MAX_MS * INT64_C(1000) ||
+    if (duration <= 0 ||
         origin < -INT64_C(3600) * AV_TIME_BASE || origin > INT64_C(3600) * AV_TIME_BASE) goto end;
+    int extended = duration > MAX_MS * INT64_C(1000);
+    if (extended) {
+        unsigned limit = duration_limit_ms(request);
+        if (limit == MAX_MS) goto end;
+        error = "video_duration";
+        if (duration > limit * INT64_C(1000) || format->duration_estimation_method == AVFMT_DURATION_FROM_BITRATE)
+            goto end;
+        mode = REQUIRE_INDEX;
+    }
     if (request->operation == INFO) {
-        error = info(format, json, size, duration) == 0 ? NULL : "result_limit";
+        if (extended && !usable_video_index(format, source, request, origin, duration))
+            error = "video_index";
+        else
+            error = info(format, json, size, duration) == 0 ? NULL : "result_limit";
         goto end;
     }
     error = "range";
@@ -471,28 +623,43 @@ static const char *inspect(Snapshot *source, const Request *request, char *json,
     const AVCodecParameters *p = stream->codecpar;
     error = "stream";
     if (request->operation == FRAME) {
-        if (request->container > OGV || !is_video(p->codec_type, stream) || p->width <= 0 ||
-            p->height <= 0 || (int64_t)p->width * p->height > MAX_PIXELS) goto end;
+        if (request->container > OGV || !is_video(p->codec_type, stream) ||
+            !video_size_allowed(p->width, p->height)) goto end;
     } else if (p->codec_type != AVMEDIA_TYPE_AUDIO || p->ch_layout.nb_channels < 1 ||
                p->ch_layout.nb_channels > MAX_CHANNELS || p->sample_rate < MIN_RATE || p->sample_rate > MAX_RATE) {
         goto end;
     }
     const AVCodec *decoder = avcodec_find_decoder(p->codec_id);
     if (!decoder) goto end;
+    if (extended && !usable_video_index(format, source, request, origin, duration)) {
+        error = "video_index";
+        goto end;
+    }
     codec = avcodec_alloc_context3(decoder);
     if (!codec || avcodec_parameters_to_context(codec, p) < 0) goto end;
-    codec->max_pixels = MAX_PIXELS;
+    codec->max_pixels = request->operation == FRAME ? MAX_DECODER_PIXELS : MAX_PIXELS;
     codec->thread_count = 1;
     codec->err_recognition = AV_EF_EXPLODE;
+    /* The decoder uses the packet time base to advance PTS past priming. */
+    if (request->operation == LEVELS) codec->pkt_timebase = stream->time_base;
     if (avcodec_open2(codec, decoder, NULL) < 0) goto end;
-    int decoded = request->operation == FRAME ? video_frame(format, codec, origin, request, json, size, png) :
+    int decoded = request->operation == FRAME ? video_frame(format, codec, source, origin, request, json, size, png,
+                                                            &video_budget, mode) :
                   audio_levels(format, codec, origin, request, json, size);
+    rescan = request->operation == FRAME && decoded == VIDEO_RESCAN;
     error = decoded == 0 ? NULL : "decode";
 end:
     avcodec_free_context(&codec);
     avformat_close_input(&format);
     if (io) av_freep(&io->buffer);
     avio_context_free(&io);
+    if (rescan && mode == TRY_INDEX) {
+        /* A failed seek may have consumed the probe's queued packets. */
+        mode = SCAN_FROM_START;
+        source->offset = 0;
+        error = "invalid_media";
+        goto reopen;
+    }
     return error;
 }
 
@@ -505,14 +672,15 @@ int main(int argc, char **argv) {
     unsigned size = AV_RL32(header + 8);
     if (size < 12 || size > MAX_SOURCE || transfer(STDIN_FILENO, args, sizeof(args))) return 1;
     Request request = {args[0], args[1], args[2], AV_RL32(args + 4), AV_RL32(args + 8)};
+    unsigned limit = duration_limit_ms(&request);
     if (request.operation < INFO || request.operation > LEVELS ||
         request.container < MP4 || request.container > FLAC || request.stream >= MAX_STREAMS ||
-        request.start_ms >= MAX_MS || request.end_ms > MAX_MS || args[3] ||
+        request.start_ms >= limit || request.end_ms > limit || args[3] ||
         (request.operation == INFO && (request.stream || request.start_ms || request.end_ms)) ||
         (request.operation == FRAME && request.end_ms) ||
         (request.operation == LEVELS && (request.end_ms <= request.start_ms ||
                                          request.end_ms - request.start_ms > MAX_LEVEL_MS))) return 1;
-    Snapshot source = {av_malloc(size), size, 0};
+    Snapshot source = {.bytes = av_malloc(size), .size = size};
     if (!source.bytes || transfer(STDIN_FILENO, source.bytes, size)) return 1;
     char json[3072];
     AVPacket *png = av_packet_alloc();

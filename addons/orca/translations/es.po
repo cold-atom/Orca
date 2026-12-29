@@ -1797,6 +1797,81 @@ msgstr "Adjuntar archivos"
 msgid "Drop files to attach"
 msgstr "Suelta los archivos para adjuntarlos"
 
+msgid "Full text on Send"
+msgstr "Todo el texto al enviar"
+
+msgid "Full text attached"
+msgstr "Adjunto íntegro"
+
+msgid "Searchable this turn"
+msgstr "Búsqueda en este turno"
+
+msgid "Script source"
+msgstr "Código fuente"
+
+msgid "Script snapshot"
+msgstr "Copia del script"
+
+msgid "PDF pages"
+msgstr "Páginas PDF"
+
+msgid "Video samples"
+msgstr "Muestras de vídeo"
+
+msgid "Audio levels"
+msgstr "Niveles de audio"
+
+msgid "Structure only"
+msgstr "Solo estructura"
+
+msgid "ZIP entries"
+msgstr "Entradas ZIP"
+
+msgid "Uninspected"
+msgstr "Sin examinar"
+
+msgid "File receipt"
+msgstr "Registro del archivo"
+
+msgid "Reattach for another turn."
+msgstr "Vuelve a adjuntarlo para usarlo en otro turno."
+
+msgid "Unsaved editor snapshot"
+msgstr "Copia de la versión sin guardar del editor"
+
+msgid "Saved disk snapshot"
+msgstr "Copia de la versión guardada en disco"
+
+msgid "A bounded source snapshot is sent when you press Send."
+msgstr "Al pulsar Enviar se incluye una copia limitada del código fuente."
+
+msgid "\nPartial source: lines 1–%d of %d"
+msgstr "\nCódigo fuente parcial: líneas 1–%d de %d"
+
+msgid "Reference only · %d bytes\nReattach to list this file in a later turn."
+msgstr "Solo referencia · %d bytes\nVuelve a adjuntar el archivo para listarlo en otro turno."
+
+msgid "Reference only · %d bytes\nFrozen locally and still uninspected. An isolated job needs separate Run approval."
+msgstr "Solo referencia · %d bytes\nCopia local congelada, aún sin examinar. Una tarea aislada requiere aprobar la ejecución por separado."
+
+msgid "The model can request page text or selected page images this turn.\nImages require confirmed vision. Local OCR is unavailable."
+msgstr "En este turno, el modelo puede pedir texto o imágenes de páginas concretas.\nLas imágenes requieren visión confirmada. No hay OCR local."
+
+msgid "The model can request stream details and audio levels this turn.\nSelected video frames require confirmed vision."
+msgstr "En este turno, el modelo puede pedir datos de las pistas y niveles de audio.\nLos fotogramas seleccionados requieren visión confirmada."
+
+msgid "The model can request stream details and audio levels this turn."
+msgstr "En este turno, el modelo puede pedir datos de las pistas y niveles de audio."
+
+msgid "A compatible Agent can inspect this WAV locally.\nOrca asks before sending an eligible WAV in full to OpenAI’s audio model."
+msgstr "Un agente compatible puede examinar este WAV en local.\nOrca pide confirmación antes de enviar un WAV compatible completo al modelo de audio de OpenAI."
+
+msgid "The model can request structure and eligible ZIP text excerpts this turn."
+msgstr "En este turno, el modelo puede pedir la estructura y fragmentos de texto de entradas ZIP compatibles."
+
+msgid "The model can inspect structure this turn. Dependencies stay unopened."
+msgstr "El modelo puede examinar la estructura en este turno. Las dependencias no se abren."
+
 msgid "Remove file"
 msgstr "Quitar archivo"
 
@@ -2039,6 +2114,489 @@ msgstr "Buscar en el adjunto"
 
 msgid "Choose a supported local file outside protected folders and symbolic links."
 msgstr "Elige un archivo local compatible fuera de carpetas protegidas y sin enlaces simbólicos."
+
+msgid "Choose All Files in the picker to add unfamiliar formats as local references."
+msgstr "Elige Todos los archivos en el selector para añadir formatos desconocidos como referencias locales."
+
+msgid "Reference only · %d bytes\nUninspected. The model can list file details for this turn only."
+msgstr "Solo referencia · %d bytes\nSin inspeccionar. El modelo solo puede listar los datos del archivo en este turno."
+
+msgid "Reference only · %d bytes\nFrozen locally, uninspected. The model can list file details only."
+msgstr "Solo referencia · %d bytes\nCopia local congelada, sin inspeccionar. El modelo solo puede listar los datos del archivo."
+
+msgid "Reference only · %d bytes\nTurn ended. Reattach to list this file again."
+msgstr "Solo referencia · %d bytes\nEl turno ha terminado. Adjunta de nuevo el archivo para volver a listarlo."
+
+msgid "%s · Uninspected"
+msgstr "%s · Sin inspeccionar"
+
+msgid "%s · Ready"
+msgstr "%s · Listo"
+
+msgid "%s · Reference"
+msgstr "%s · Referencia"
+
+msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
+msgstr "Las referencias de archivos requieren un perfil de agente local o con tu propia clave. Quítalas o cambia de modelo."
+
+msgid "Switch to Work and select this file again to enable Freeze."
+msgstr "Cambia al modo Trabajo y vuelve a seleccionar el archivo para habilitar la copia congelada."
+
+msgid "Remove and select this file again in Work to enable Freeze."
+msgstr "Quita el archivo y vuelve a seleccionarlo en el modo Trabajo para habilitar la copia congelada."
+
+msgid "Local Freeze is unavailable on this system. You can still list file details."
+msgstr "La copia congelada local no está disponible en este sistema. Aún puedes listar los datos del archivo."
+
+msgid "The selected file changed. Remove it and select it again."
+msgstr "El archivo seleccionado cambió. Quítalo y vuelve a seleccionarlo."
+
+msgid "Choose up to 24 file references, at most 128 MiB each and 160 MiB together."
+msgstr "Elige hasta 24 referencias de archivos, de 128 MiB como máximo cada una y 160 MiB en total."
+
+msgid "Choose up to four images, four files or scripts, and 24 file references."
+msgstr "Elige hasta cuatro imágenes, cuatro archivos o scripts y 24 referencias de archivos."
+
+msgid "Wait for file reference preparation or cancel Freeze before sending."
+msgstr "Espera a que se preparen las referencias o cancela la copia congelada antes de enviar."
+
+msgid "Freeze"
+msgstr "Congelar"
+
+msgid "Freeze selected file?"
+msgstr "¿Congelar el archivo seleccionado?"
+
+msgid "Freeze “%s” (%d bytes) as a private temporary copy outside the project?\n\n%s\n\nOn Send, the model can list file details. A program needs separate Run approval. The copy expires at turn end or 15 minutes after selection, whichever comes first."
+msgstr "¿Congelar «%s» (%d bytes) como copia temporal privada fuera del proyecto?\n\n%s\n\nAl enviar, el modelo puede consultar los datos del archivo. Ejecutar un programa requiere otra aprobación. La copia caduca al finalizar el turno o 15 minutos después de la selección, lo que ocurra antes."
+
+msgid "Freeze multiple files…"
+msgstr "Congelar varios archivos…"
+
+msgid "Choose files to freeze"
+msgstr "Elegir archivos para congelar"
+
+msgid "Choose 2 to %d draft files to review."
+msgstr "Elige entre 2 y %d archivos del borrador para revisar."
+
+msgid "%s\n%d bytes"
+msgstr "%s\n%d bytes"
+
+msgid "Freeze selected files?"
+msgstr "¿Congelar los archivos seleccionados?"
+
+msgid "Make %d private temporary copies outside the project?\n\n"
+msgstr "¿Crear %d copias temporales privadas fuera del proyecto?\n\n"
+
+msgid "Copies finish one at a time. If a copy fails or you cancel, completed copies stay frozen. Each copy expires at turn end or 15 minutes after its own selection, whichever comes first.\n\nOn Send, the model can list file details. A program needs separate Run approval."
+msgstr "Las copias se completan una a una. Si una copia falla o cancelas, las copias completadas siguen congeladas. Cada copia caduca al terminar el turno o 15 minutos después de seleccionar su archivo, lo que ocurra antes.\n\nAl enviar, el modelo puede consultar los datos de los archivos. Ejecutar un programa requiere otra aprobación."
+
+msgid "Freezing selected files"
+msgstr "Congelando los archivos seleccionados"
+
+msgid "File reference preparation is busy. Try Freeze again when it finishes."
+msgstr "Se están preparando las referencias de archivos. Vuelve a intentar congelar los archivos cuando termine la preparación."
+
+msgid "Freeze result"
+msgstr "Resultado de la copia congelada"
+
+msgid "Frozen: %d of %d requested files."
+msgstr "Congelados: %d de los %d archivos solicitados."
+
+msgid "Frozen: %d of %d requested files.\n\nStopped at:\n%s\n\n%s"
+msgstr "Congelados: %d de los %d archivos solicitados.\n\nSe detuvo en:\n%s\n\n%s"
+
+msgid "File %d of %d\n\n%s\n\nCopied %d of %d bytes."
+msgstr "Archivo %d de %d\n\n%s\n\nSe han copiado %d de %d bytes."
+
+msgid "Freeze was cancelled."
+msgstr "Se canceló la copia congelada."
+
+msgid "This file starts with a PDF header. Attach it with a .pdf extension."
+msgstr "Este archivo comienza con un encabezado PDF. Adjúntalo con la extensión .pdf."
+
+msgid "Isolated file analysis (experimental)"
+msgstr "Análisis de archivos en aislamiento (experimental)"
+
+msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
+msgstr "Comprueba el entorno aislado de Python local y permite que este agente proponga programas para los archivos que congeles en Trabajo. Revisa por separado cada ejecución, descarga y envío de resultados. Se desactiva al detener la solicitud o cambiar de sesión, modo o perfil."
+
+msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
+msgstr "Requiere Linux x86-64 con los archivos de paquetes exactos (probado en Ubuntu 24.04 con Python 3.12.3 y bubblewrap 0.9.0), espacios de nombres sin privilegios, seccomp y controles de cgroup v2 delegados."
+
+msgid "Offer reviewed Python documentation lookups"
+msgstr "Permitir consultas de documentación de Python con revisión"
+
+msgid "Disable isolated analysis"
+msgstr "Desactivar análisis aislado"
+
+msgid "Check and enable for this session"
+msgstr "Comprobar y activar para esta sesión"
+
+msgid "Checking the local sandbox…"
+msgstr "Comprobando el entorno aislado local…"
+
+msgid "\n\nContext pressure limited this turn to evidence tools. Start a new turn for project changes."
+msgstr "\n\nEl espacio de contexto limita este turno a las herramientas de consulta. Inicia otro turno para cambiar el proyecto."
+
+msgid "Enabled · Python %s\nAvailable: %s"
+msgstr "Activado · Python %s\nDisponible: %s"
+
+msgid "Unavailable. Requires a supported Linux x86-64 environment."
+msgstr "No disponible. Requiere un entorno Linux x86-64 compatible."
+
+msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
+msgstr "Usa el modo Trabajo en una sesión que se pueda reanudar, con las herramientas del agente activadas para un modelo local o con clave propia."
+
+msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
+msgstr "Desactivado · La comprobación usa datos de muestra sin conexión, sin abrir los archivos seleccionados ni instalar nada."
+
+msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
+msgstr "El análisis está en pausa porque no se pudo verificar un resultado o una limpieza anterior. Vuelve a abrir Orca antes de comprobar de nuevo."
+
+msgid "Unavailable · Orca could not verify its local components or the system packages. Use a supported installation with matching package files, then check again. Matching version numbers alone are insufficient."
+msgstr "No disponible · Orca no pudo verificar sus componentes locales o los paquetes del sistema. Usa una instalación compatible con los archivos de paquetes exactos y vuelve a comprobar. No basta con que coincidan los números de versión."
+
+msgid "Unavailable · Sandbox controls are missing or could not be verified. Use a Linux session with unprivileged namespaces, seccomp and delegated cgroup v2 CPU, memory, swap and process controls, then check again."
+msgstr "No disponible · Faltan controles del entorno aislado o no se pudieron verificar. Usa una sesión de Linux con espacios de nombres sin privilegios, seccomp y controles delegados de cgroup v2 para CPU, memoria, intercambio y procesos. Luego vuelve a comprobar."
+
+msgid "Unavailable · The local sandbox self-test did not pass. Reopen Orca and check again. If it still fails, you can still list file details."
+msgstr "No disponible · El entorno aislado local no superó la prueba. Vuelve a abrir Orca y comprueba de nuevo. Si la prueba sigue fallando, puedes seguir listando los datos de los archivos."
+
+msgid "The check did not enable isolated analysis. Confirm the Work session and Agent are still active, then check again."
+msgstr "La comprobación no activó el análisis aislado. Confirma que la sesión de Trabajo y el agente siguen activos y vuelve a comprobar."
+
+msgid "Freezing selected file"
+msgstr "Congelando el archivo seleccionado"
+
+msgid "Copied %d of %d bytes."
+msgstr "Se han copiado %d de %d bytes."
+
+msgid "Close applications writing to the selected file and select it again."
+msgstr "Cierra las aplicaciones que estén escribiendo en el archivo seleccionado y vuelve a seleccionarlo."
+
+msgid "Not enough space to freeze the file. Your draft has been kept."
+msgstr "No hay espacio suficiente para congelar el archivo. Se conservó el borrador."
+
+msgid "The file copy took too long. Your draft has been kept."
+msgstr "La copia del archivo tardó demasiado. Se conservó el borrador."
+
+msgid "The private file copy could not be prepared. Your draft has been kept."
+msgstr "No se pudo preparar la copia privada del archivo. Se conservó el borrador."
+
+msgid "List file references"
+msgstr "Listar referencias de archivos"
+
+msgid "Listed file details only. The files remain uninspected."
+msgstr "Solo se listaron los datos. Los archivos siguen sin inspeccionarse."
+
+msgid "File reference listing expired."
+msgstr "El listado de referencias de archivos caducó."
+
+msgid "Review isolated job"
+msgstr "Revisar tarea aislada"
+
+msgid "The model receives only the job status. Input bytes, logs and output stay local."
+msgstr "El modelo solo recibe el estado de la tarea. Los datos de entrada, los registros y el resultado quedan en el equipo."
+
+msgid "Isolated job details"
+msgstr "Detalles de la tarea aislada"
+
+msgid "Proposed program"
+msgstr "Programa propuesto"
+
+msgid "In escaped text, \\u{…} marks a Unicode code point and \\\\ marks a literal backslash."
+msgstr "En el texto con escapes, \\u{…} indica un punto de código Unicode y \\\\ indica una barra inversa literal."
+
+msgid "Run once"
+msgstr "Ejecutar una vez"
+
+msgid "Runtime: %s · Runner version: %s\nRunner SHA-256: %s\n"
+msgstr "Entorno de ejecución: %s · Versión del ejecutor: %s\nSHA-256 del ejecutor: %s\n"
+
+msgid "Frozen input: %s (%d bytes)\nRevision: %s\nRead-only input: %s\n"
+msgstr "Entrada congelada: %s (%d bytes)\nRevisión: %s\nEntrada de solo lectura: %s\n"
+
+msgid "Read-only input: %s\nFrozen file: %s (%d bytes)\nRevision: %s\n\n"
+msgstr "Entrada de solo lectura: %s\nArchivo congelado: %s (%d bytes)\nRevisión: %s\n\n"
+
+msgid "Frozen files: %d · Total: %d bytes (limit: %d MiB)\n\n"
+msgstr "Archivos congelados: %d · Total: %d bytes (límite: %d MiB)\n\n"
+
+msgid "Arguments: %s\nProgram SHA-256: %s\n"
+msgstr "Argumentos: %s\nSHA-256 del programa: %s\n"
+
+msgid "Private working area: %s · Network: off\nDeclared output: %s (%s, up to %d KiB)\n"
+msgstr "Área de trabajo privada: %s · Red: desactivada\nSalida declarada: %s (%s, hasta %d KiB)\n"
+
+msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
+msgstr "Tiempo real: %d s · CPU: %d ms por 100 ms (ráfaga: %d ms) · Memoria: %d MiB (intercambio: %d MiB) · Tareas: %d\n"
+
+msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
+msgstr "Espacio temporal: %d MiB / %d inodos · Registros combinados: %d KiB en total, %d KiB conservados · Objetivo de limpieza: %d s\n"
+
+msgid "Concurrent jobs: %d · Approved attempts per turn: %d\n"
+msgstr "Tareas simultáneas: %d · Intentos aprobados por turno: %d\n"
+
+msgid "Status recipient: %s\nEndpoint: %s"
+msgstr "Modelo que recibe el estado: %s\nPunto de conexión: %s"
+
+msgid "Earlier isolated job review."
+msgstr "Revisión anterior de una tarea aislada."
+
+msgid "Isolated job review is unavailable for this turn."
+msgstr "La revisión de tareas aisladas no está disponible en este turno."
+
+msgid "Use the offered runtime, a bounded program and argument list, one frozen input ID, and the JSON output kind."
+msgstr "Usa el entorno de ejecución ofrecido, un programa y una lista de argumentos dentro de los límites, un ID de entrada congelada y el tipo de salida JSON."
+
+msgid "The isolated job review is no longer current. No job was started."
+msgstr "La revisión de la tarea aislada ya no es válida. No se inició ninguna tarea."
+
+msgid "The isolated job was declined. No job was started."
+msgstr "Se rechazó la tarea aislada. No se inició ninguna tarea."
+
+msgid "The isolated job was cancelled. No job was started."
+msgstr "Se canceló la tarea aislada. No se inició ninguna tarea."
+
+msgid "The offline fixture captured the approved Run. No process was started."
+msgstr "La prueba sin conexión registró la ejecución aprobada. No se inició ningún proceso."
+
+msgid "There is no eligible isolated job result for this turn."
+msgstr "No hay un resultado de tarea aislada disponible para este turno."
+
+msgid "The output was not shared."
+msgstr "No se compartió la salida."
+
+msgid "Approved the exact excerpt for the selected model."
+msgstr "Se aprobó el fragmento exacto para el modelo seleccionado."
+
+msgid "The isolated output approval is no longer current. The request was not sent."
+msgstr "La aprobación para compartir la salida aislada ya no es válida. No se envió la solicitud."
+
+msgid "The isolated job reached a limit."
+msgstr "La tarea aislada alcanzó un límite."
+
+msgid "The isolated job reached its wall-time limit."
+msgstr "La tarea aislada alcanzó su límite de tiempo real."
+
+msgid "The isolated job reached its log output limit."
+msgstr "La tarea aislada alcanzó su límite de salida de registros."
+
+msgid "The isolated job reached its memory limit."
+msgstr "La tarea aislada alcanzó su límite de memoria."
+
+msgid "The declared artifact failed validation."
+msgstr "El artefacto declarado no superó la validación."
+
+msgid "The isolated job outcome or cleanup could not be confirmed."
+msgstr "No se pudo confirmar el resultado o la limpieza de la tarea aislada."
+
+msgid "The isolated job did not complete successfully."
+msgstr "La tarea aislada no terminó correctamente."
+
+msgid "The isolated job finished. Its output is local."
+msgstr "La tarea aislada terminó. Su salida queda en el equipo."
+
+msgid "Listed verified isolated tools."
+msgstr "Se listaron las herramientas verificadas del entorno aislado."
+
+msgid "List isolated tools"
+msgstr "Listar herramientas aisladas"
+
+msgid "Inspect isolated result"
+msgstr "Consultar resultado aislado"
+
+msgid "Prepare isolated dependency"
+msgstr "Preparar dependencia aislada"
+
+msgid "Look up isolated documentation"
+msgstr "Consultar documentación aislada"
+
+msgid "Prepare isolated dependency?"
+msgstr "¿Preparar la dependencia aislada?"
+
+msgid "Only the pinned archive is requested. Private inputs stay local. A separate Run is required."
+msgstr "Solo se solicita el archivo fijado. Los datos privados se quedan en el equipo. La ejecución requiere una aprobación aparte."
+
+msgid "Prepare once"
+msgstr "Preparar una vez"
+
+msgid "Look up isolated documentation?"
+msgstr "¿Consultar la documentación aislada?"
+
+msgid "Send only this fixed query. Return bounded untrusted text to the selected model."
+msgstr "Solo se envía esta consulta fija. El modelo seleccionado recibe un texto limitado y no fiable."
+
+msgid "Look up once"
+msgstr "Consultar una vez"
+
+msgid "Retrieving reviewed resource…"
+msgstr "Obteniendo el recurso revisado…"
+
+msgid "\nRead-only dependency: %s %s at %s\nSHA-256: %s"
+msgstr "\nDependencia de solo lectura: %s %s en %s\nSHA-256: %s"
+
+msgid "Dependency: %s %s · License: %s\nRequires: %s %s\n"
+msgstr "Dependencia: %s %s · Licencia: %s\nRequiere: %s %s\n"
+
+msgid "Source: %s\nArchive: %d bytes · SHA-256: %s\n"
+msgstr "Origen: %s\nArchivo: %d bytes · SHA-256: %s\n"
+
+msgid "Verified member: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "Elemento verificado: %d bytes · SHA-256: %s\nDestino de solo lectura durante la ejecución: %s\n"
+
+msgid "Memory-only for this turn. Stop or turn completion discards it."
+msgstr "Se conserva en memoria durante este turno. Se descarta al detener o finalizar el turno."
+
+msgid "Lookup destination: %s\nExact query: %s\nMaximum response: %d bytes of plain text\n"
+msgstr "Destino de la consulta: %s\nConsulta exacta: %s\nRespuesta máxima: %d bytes de texto plano\n"
+
+msgid "Excerpt recipient: %s\nEndpoint: %s"
+msgstr "Destinatario del fragmento: %s\nPunto de conexión: %s"
+
+msgid "Isolated resources are unavailable for this platform, profile or turn."
+msgstr "Los recursos aislados no están disponibles para esta plataforma, perfil o turno."
+
+msgid "Use the exact offered dependency and version or documentation topic."
+msgstr "Usa exactamente la dependencia y la versión, o el tema de documentación, que se ofrecen."
+
+msgid "That dependency is already prepared for this turn."
+msgstr "La dependencia ya está preparada para este turno."
+
+msgid "The dependency requires a different pinned utility version."
+msgstr "La dependencia requiere otra versión fijada de la herramienta."
+
+msgid "The isolated resource approval is no longer current."
+msgstr "La aprobación del recurso aislado ya no es válida."
+
+msgid "The isolated resource request was declined."
+msgstr "Se rechazó la solicitud del recurso aislado."
+
+msgid "The isolated resource request was cancelled."
+msgstr "Se canceló la solicitud del recurso aislado."
+
+msgid "The reviewed resource source is offline."
+msgstr "El origen revisado del recurso no está disponible en la red."
+
+msgid "The reviewed resource request timed out."
+msgstr "La solicitud del recurso revisado agotó el tiempo de espera."
+
+msgid "The resource destination or redirect was blocked."
+msgstr "Se bloqueó el destino o la redirección del recurso."
+
+msgid "The dependency did not match its reviewed integrity pins."
+msgstr "La dependencia no coincide con los valores de integridad revisados."
+
+msgid "The dependency archive failed validation."
+msgstr "El archivo de la dependencia no superó la validación."
+
+msgid "The resource response failed validation."
+msgstr "La respuesta del recurso no superó la validación."
+
+msgid "Verified the dependency for this isolated turn. A separate Run is required to use it."
+msgstr "Se verificó la dependencia para este turno aislado. Usarla requiere aprobar la ejecución por separado."
+
+msgid "Retrieved bounded untrusted documentation."
+msgstr "Se obtuvo un fragmento limitado de documentación no fiable."
+
+msgid "Local isolated job result"
+msgstr "Resultado local de la tarea aislada"
+
+msgid "Read-only program: %s\n"
+msgstr "Programa de solo lectura: %s\n"
+
+msgid "The model receives job status and a temporary ID. Output requires separate Share approval."
+msgstr "El modelo recibe el estado de la tarea y un ID temporal. Compartir su salida requiere una aprobación aparte."
+
+msgid "Run this Python program once with read-only access to the frozen inputs and no network. The model receives the job status and a temporary ID. Sharing the output requires separate approval."
+msgstr "Ejecuta este programa de Python una vez, con acceso de solo lectura a los archivos congelados y sin conexión de red. El modelo recibe el estado de la tarea y un ID temporal. Compartir la salida requiere una aprobación aparte."
+
+msgid "Share isolated job output?"
+msgstr "¿Compartir la salida de la tarea aislada?"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "Una sola aprobación permite enviar varias veces este fragmento JSON exacto al modelo seleccionado, solo durante este turno. El modelo puede citar el resultado en su respuesta."
+
+msgid "Recipient: %s\nEndpoint: %s"
+msgstr "Destinatario: %s\nPunto de conexión: %s"
+
+msgid "\nJSON excerpt: %d bytes (UTF-8)"
+msgstr "\nFragmento JSON: %d bytes (UTF-8)"
+
+msgid "Exact excerpt"
+msgstr "Fragmento exacto"
+
+msgid "Import isolated preview"
+msgstr "Importar vista previa aislada"
+
+msgid "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+
+msgid "Apply copies these exact preview bytes. Godot import is verified separately."
+msgstr "Aplicar copia estos bytes exactos de la vista previa. La importación en Godot se verifica por separado."
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d bytes)\n"
+msgstr "Vista previa: %s (PNG RGB, hasta %d × %d y %d bytes)\n"
+
+msgid "Private working area: %s · Network: off\nRequired JSON output: %s (up to %d KiB)\nJSON fields: %s, %s\n"
+msgstr "Área de trabajo privada: %s · Red: desactivada\nSalida JSON obligatoria: %s (hasta %d KiB)\nCampos JSON: %s, %s\n"
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d KiB)\n"
+msgstr "Vista previa: %s (PNG RGB, hasta %d × %d y %d KiB)\n"
+
+msgid "\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt and preview image to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "Una sola aprobación permite enviar varias veces este fragmento JSON y esta imagen de vista previa exactos al modelo seleccionado, solo durante este turno. El modelo puede citar el resultado en su respuesta."
+
+msgid "Sharing this preview requires confirmed image input. The preview stays local."
+msgstr "Para compartir esta vista previa, se requiere compatibilidad confirmada con imágenes de entrada. La vista previa se queda en el equipo."
+
+msgid "Share for this turn"
+msgstr "Compartir en este turno"
+
+msgid "Only the pinned Python file is requested. Private inputs stay local. A separate Run is required."
+msgstr "Solo se solicita el archivo Python fijado. Los datos privados se quedan en el equipo. La ejecución requiere una aprobación aparte."
+
+msgid "Source: %s\nPinned file: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "Origen: %s\nArchivo fijado: %d bytes · SHA-256: %s\nDestino de solo lectura durante la ejecución: %s\n"
+
+msgid "Request only this exact URL. Return bounded untrusted text to the selected model."
+msgstr "Solo se consulta esta URL exacta. El modelo seleccionado recibe un fragmento limitado de texto no fiable."
+
+msgid "Exact URL: %s\nDownload: up to %d KiB\nExcerpt to model: up to %d bytes of plain text\n"
+msgstr "URL exacta: %s\nDescarga: hasta %d KiB\nFragmento para el modelo: hasta %d bytes de texto plano\n"
+
+msgid "Preparing isolated job…"
+msgstr "Preparando la tarea aislada…"
+
+msgid "Running isolated job…"
+msgstr "Ejecutando la tarea aislada…"
+
+msgid "Receiving local job output…"
+msgstr "Recibiendo la salida local de la tarea…"
+
+msgid "\nExit code: %d"
+msgstr "\nCódigo de salida: %d"
+
+msgid "\nNo complete result."
+msgstr "\nNo hay un resultado completo."
+
+msgid "\nLocal log preview: %d of %d observed bytes."
+msgstr "\nVista previa del registro local: %d de %d bytes observados."
+
+msgid "\nThe log preview is truncated."
+msgstr "\nLa vista previa del registro está truncada."
+
+msgid "Unsent file references expired. Select them again to include them."
+msgstr "Las referencias sin enviar caducaron. Vuelve a seleccionarlas para incluirlas."
+
+msgid "Choose an existing regular file for a reference."
+msgstr "Elige un archivo normal que exista para usarlo como referencia."
+
+msgid "Select individual files, or use Asset reference folders in System Settings to find supported filenames."
+msgstr "Selecciona archivos individuales o usa las carpetas de referencia de recursos en los ajustes del sistema para encontrar archivos compatibles por nombre."
 
 msgid "Save this project file before attaching it."
 msgstr "Guarda este archivo del proyecto antes de adjuntarlo."
@@ -3377,3 +3935,15 @@ msgstr "El ejecutable configurado no existe o su ruta contiene un enlace."
 
 msgid "The working directory is missing or uses a linked path."
 msgstr "El directorio de trabajo no existe o su ruta contiene un enlace."
+
+msgid "The isolated job ended, but access to an input or its approval expired. The output was discarded."
+msgstr "La tarea aislada terminó, pero caducó el acceso a un archivo de entrada o su autorización. Se descartó el resultado."
+
+msgid "The isolated job stopped. Its output was discarded."
+msgstr "La tarea aislada se detuvo. Se descartó el resultado."
+
+msgid "MP4 or WebM video inspection needs a known positive duration of at most 300 seconds."
+msgstr "Para inspeccionar un vídeo MP4 o WebM, su duración debe ser conocida, mayor que cero y de hasta 300 segundos."
+
+msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
+msgstr "Los vídeos de más de 120 segundos requieren un índice de búsqueda MP4 o WebM utilizable."

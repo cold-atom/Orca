@@ -135,7 +135,15 @@ def send_drop(connection, paths, window_id, point=None, move_to=None, cancel=Fal
                 client("XdndDrop", [source.id, 0, X.CurrentTime, 0, 0])
                 dropped = True
         elif event.type == X.SelectionRequest:
-            if not dropped or event.requestor != target or event.target != atoms["text/uri-list"]:
+            if event.requestor != target:
+                # Desktop selection monitors can ask about XDND even before
+                # Drop. Decline without exposing the fixture's file list.
+                event.requestor.send_event(protocol.event.SelectionNotify(
+                    time=event.time, requestor=event.requestor.id, selection=event.selection,
+                    target=event.target, property=X.NONE), event_mask=0)
+                connection.flush()
+                continue
+            if not dropped or event.selection != atoms["XdndSelection"] or event.target != atoms["text/uri-list"]:
                 raise RuntimeError("Unexpected XDND selection request")
             if on_release:
                 on_release()

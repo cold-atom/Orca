@@ -32,6 +32,30 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v4
 
+      - name: Run offline packaging and isolated component tests
+        shell: bash
+        run: |
+          python3 -B -m unittest discover -s tests -p native_helper_packaging_test.py
+          python3 -B -m unittest discover -s tests -p isolated_catalog_test.py
+          python3 -B -m unittest discover -s tests -p isolated_bridge_test.py
+          python3 -B -m unittest discover -s tests -p isolated_results_test.py
+          python3 -B -m unittest discover -s tests -p isolated_resource_test.py
+          python3 -B -m unittest discover -s tests -p isolated_platform_test.py
+          python3 -B -m unittest discover -s tests -p isolated_preflight_test.py
+          python3 -B -m unittest discover -s tests -p agent_evaluation_test.py
+          # Exercise denial without probing a real runtime or using delegated cgroups.
+          python3 -B - <<'PY'
+          from pathlib import Path
+          import sys
+          from tempfile import TemporaryDirectory
+
+          sys.path.insert(0, "tests")
+          from isolated_runtime_test import load_runtime, no_launch
+
+          with TemporaryDirectory(prefix="orca-runtime-denial-") as directory:
+              no_launch(load_runtime(), Path(directory))
+          PY
+
       - name: Install Godot
         shell: bash
         run: |
@@ -60,8 +84,14 @@ jobs:
       - name: Isolate Godot test user state
         shell: bash
         run: |
-          for scope in CONFIG DATA CACHE; do
-            echo "XDG_${scope}_HOME=$RUNNER_TEMP/orca-test-user/${scope,,}" >> "$GITHUB_ENV"
+          umask 077
+          test_user="$RUNNER_TEMP/orca-test-user"
+          mkdir -p "$test_user"/{home,config,data,cache,state,runtime,tmp}
+          echo "HOME=$test_user/home" >> "$GITHUB_ENV"
+          echo "XDG_RUNTIME_DIR=$test_user/runtime" >> "$GITHUB_ENV"
+          echo "ORCA_TEST_TMPDIR=$test_user/tmp" >> "$GITHUB_ENV"
+          for scope in CONFIG DATA CACHE STATE; do
+            echo "XDG_${scope}_HOME=$test_user/${scope,,}" >> "$GITHUB_ENV"
           done
 
       - name: Import project assets
@@ -82,6 +112,7 @@ jobs:
         shell: bash
         run: |
           python3 -m unittest discover -s tests -p translation_catalog_test.py -v
+          python3 tests/run_component_test.py isolated_job_results_test.gd
           python3 tests/run_component_test.py dedicated_provider_test.gd
           python3 -m unittest discover -s tests -p dedicated_provider_transport_test.py -v
           python3 tests/run_component_test.py blender_asset_validator_test.gd
@@ -89,7 +120,6 @@ jobs:
           python3 tests/run_component_test.py api_client_test.gd
           python3 tests/run_component_test.py update_service_test.gd
           python3 -m unittest discover -s tests -p update_package_test.py
-          python3 -m unittest discover -s tests -p native_helper_packaging_test.py
           python3 tests/run_component_test.py native_helper_service_test.gd
           python3 -m unittest discover -s tests -p native_helper_download_test.py
           python3 tests/run_component_test.py account_service_test.gd
@@ -114,6 +144,7 @@ jobs:
           python3 tests/run_component_test.py project_change_journal_test.gd
           python3 tests/run_component_test.py agent_compatibility_probe_test.gd
           python3 tests/run_component_test.py session_store_test.gd
+          python3 tests/run_component_test.py session_store_fitting_test.gd
           python3 tests/run_component_test.py history_view_test.gd
           python3 tests/run_component_test.py settings_view_test.gd
           python3 tests/run_component_test.py logo_asset_test.gd
@@ -170,6 +201,8 @@ jobs:
           python3 tests/run_editor_test.py editor_transform_test.gd
           python3 tests/run_editor_test.py editor_ui_scale_test.gd
           python3 tests/run_editor_test.py image_picker_editor_test.gd
+          python3 tests/run_editor_test.py file_reference_editor_test.gd
+          python3 tests/run_editor_test.py isolated_job_review_editor_test.gd
           python3 tests/run_editor_test.py pdf_attachment_editor_test.gd
           python3 tests/run_editor_test.py media_attachment_editor_test.gd
           python3 tests/run_editor_test.py asset_attachment_editor_test.gd

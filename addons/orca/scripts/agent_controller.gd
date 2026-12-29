@@ -5,6 +5,10 @@ const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 const ResponseAttribution = preload("res://addons/orca/scripts/response_attribution.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
+const FileReferences = preload("res://addons/orca/scripts/file_references.gd")
+const ReferenceSnapshots = preload("res://addons/orca/scripts/file_reference_snapshots.gd")
+const IsolatedJob = preload("res://addons/orca/scripts/isolated_job_proposal.gd")
+const IsolatedResource = IsolatedJob.Resources
 const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
 const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
@@ -22,6 +26,7 @@ const NativeHelper = preload("res://addons/orca/scripts/native_helper_service.gd
 const AssetReferences = preload("res://addons/orca/scripts/asset_reference_folders.gd")
 const ConfiguredCommands = preload("res://addons/orca/scripts/configured_commands.gd")
 
+signal submission_admitted(turn_id: int)
 signal message_received(turn_id: int, role: String, content: String, attribution: Dictionary)
 signal error_occurred(turn_id: int, message: String)
 signal tool_execution_started(turn_id: int, call_id: String, tool_name: String, arguments: Dictionary)
@@ -46,6 +51,11 @@ signal mcp_read_requested(turn_id: int, request: Dictionary)
 signal mcp_read_decision_received
 signal command_review_requested(turn_id: int, review: Dictionary)
 signal command_review_decided
+signal isolated_job_review_requested(turn_id: int, review: Dictionary)
+signal isolated_job_share_requested(turn_id: int, review: Dictionary)
+signal isolated_resource_review_requested(turn_id: int, review: Dictionary)
+signal isolated_job_progress(turn_id: int, activity_id: String, stage: int)
+signal isolated_job_review_decided
 signal startup_check_updated(turn_id: int, check: Dictionary)
 signal usage_turn_accepted(turn_id: int, mode: String, provider_category: String)
 signal usage_turn_finished(turn_id: int, outcome: String, failure_category: String)
@@ -61,6 +71,7 @@ const OBSERVATION_SETTLE_MS := 1500
 const OBSERVATION_MAX_WAIT_MS := 5000
 const REVIEWED_MUTATION_TOOLS := {
 	"apply_patch": true,
+	IsolatedJob.IMPORT: true,
 	"propose_input_map_changes": true,
 	"propose_main_scene_change": true,
 	"propose_project_settings_changes": true,
@@ -72,12 +83,18 @@ const REVIEWED_MUTATION_TOOLS := {
 }
 const WORK_OPERATION_TOOLS := {
 	ConfiguredCommands.NAME: true,
+	IsolatedJob.NAME: true,
+	IsolatedJob.LIST: true,
+	IsolatedJob.INSPECT: true,
+	IsolatedResource.PREPARE: true,
+	IsolatedResource.DOCUMENTATION: true,
 	"run_current_scene": true,
 	"run_main_scene": true,
 	"stop_game": true
 }
 const BATCHABLE_READ_ONLY_TOOLS := {
 	AttachmentManager.NAME: true,
+	FileReferences.TOOL: true,
 	AssetReferences.NAME: true,
 	"list_directory": true,
 	"read_file": true,
@@ -162,6 +179,24 @@ var _turn_commands := {}
 var _pending_command := {}
 var _active_command_call_id := ""
 var _command_attempts := 0
+# The turn holds the same grant object; revoking and enabling again cannot
+# restore approval for a turn that was admitted under a different grant.
+var _isolated_job_opt_in := {}
+var _runtime_broker: ReferenceSnapshots
+var _runtime_check := 0
+var _runtime_cleanup_unconfirmed := false
+var _turn_job_scope := {}
+var _turn_job_inputs := {}
+var _turn_job_results := {}
+var _turn_job_shares := {}
+var _isolated_import_observer := Callable()
+var _pending_job_review := {}
+var _job_attempts := 0
+var _isolated_document_opt_in := {}
+var _turn_document_opt_in := {}
+var _turn_resource_status := {}
+var _turn_dependency := {}
+var _turn_document_shared := false
 var _proposals: Dictionary = {}
 var _session_activity_ids := {}
 var _activity_serial := 0
@@ -223,6 +258,7 @@ var _tool_loop_guard
 var _tool_progress_epoch := 0
 var _tool_progress_fingerprints: Dictionary = {}
 var _loop_final_request := false
+var _evidence_only := false
 var _loop_final_trigger_reason := ""
 var _loop_notice_message_index := -1
 var _turn_has_tool_history := false
@@ -232,6 +268,11 @@ var _turn_id_serial := 0
 var _active_turn_id := 0
 var _provider_request_id_serial := 0
 var _expected_provider_request_id := 0
+var _prepared_request: Dictionary = {}
+var _turn_attachment_message_index := -1
+var _turn_file_inventory: Array = []
+var _turn_file_profile := ""
+var _turn_file_project := ""
 var _executing_tool_call := false
 var _awaiting_edit_resolution := false
 var _pending_edit_resolution: Dictionary = {}
@@ -681,8 +722,16 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_disconnect_isolated_import_observer()
+	set_isolated_job_review_enabled(false)
+	_turn_job_scope = {}
+	_turn_job_inputs.clear()
+	_turn_job_results.clear()
+	_turn_job_shares.clear()
+	_turn_dependency = {}
 	_native_audio_offer.clear()
 	attachments.clear()
+	_turn_file_inventory.clear()
 
 
 func set_api_client_for_testing(client) -> void:
@@ -696,6 +745,8 @@ func set_api_client_for_testing(client) -> void:
 func _connect_api_client(client) -> void:
 	if client == null:
 		return
+	if client.has_signal("request_prepared"):
+		client.request_prepared.connect(_on_api_request_prepared)
 	client.request_completed.connect(_on_api_request_completed)
 	client.request_failed.connect(_on_api_request_failed)
 	client.request_cancelled.connect(_on_api_request_cancelled)
@@ -708,6 +759,8 @@ func _connect_api_client(client) -> void:
 func _disconnect_api_client(client) -> void:
 	if client == null:
 		return
+	if client.has_signal("request_prepared") and client.request_prepared.is_connected(_on_api_request_prepared):
+		client.request_prepared.disconnect(_on_api_request_prepared)
 	if client.has_signal("cloud_metadata_received") and client.cloud_metadata_received.is_connected(_on_cloud_metadata):
 		client.cloud_metadata_received.disconnect(_on_cloud_metadata)
 	for connection in [
@@ -721,7 +774,9 @@ func _disconnect_api_client(client) -> void:
 			connection[0].disconnect(connection[1])
 
 func _init_system_prompt() -> void:
+	set_isolated_job_review_enabled(false)
 	_native_audio_offer.clear()
+	_turn_file_inventory.clear()
 	attachments.clear()
 	attachments = AttachmentManager.new()
 	_edit_permission_prompt_dirty = false
@@ -733,11 +788,16 @@ func _init_system_prompt() -> void:
 		"content": _get_system_prompt()
 	})
 
-func submission_error(images: Array = [], references: Array = [], files: Array = [], audio_confirmation: Dictionary = {}) -> String:
-	return _submission_error(images, references, files, _capture_provider_config(), audio_confirmation)
+func submission_error(images: Array = [], references: Array = [], files: Array = [], audio_confirmation: Dictionary = {}, file_inventory: Array = []) -> String:
+	return _submission_error(images, references, files, _capture_provider_config(), audio_confirmation, file_inventory)
 
 
-func _submission_error(images: Array, references: Array, files: Array, profile: Dictionary, audio_confirmation: Dictionary = {}) -> String:
+func _submission_error(images: Array, references: Array, files: Array, profile: Dictionary, audio_confirmation: Dictionary = {}, file_inventory: Array = []) -> String:
+	if not file_inventory.is_empty():
+		if _file_reference_profile_key(profile).is_empty() or not audio_confirmation.is_empty():
+			return FileReferences.PROFILE_ERROR
+		if not FileReferences.valid_records(file_inventory, true):
+			return FileReferences.QUOTA_ERROR
 	var error := ScriptReferences.validate_references(references)
 	if files.size() > TextAttachments.MAX_FILES: return TextAttachments.COUNT_ERROR
 	if error.is_empty():
@@ -898,11 +958,12 @@ func _submission_error_for_profile(images: Array, provider_config: Dictionary) -
 	return ""
 
 
-func send_user_message(text: String, images: Array = [], references: Array = [], files: Array = [], audio_confirmation: Dictionary = {}) -> bool:
+func send_user_message(text: String, images: Array = [], references: Array = [], files: Array = [], audio_confirmation: Dictionary = {}, file_inventory: Array = [], frozen_revisions: Array = []) -> bool:
+	# True transfers ownership of the submission; admission can still fail.
 	if _is_running or _committing_edit:
 		return false
 	var provider_config := _capture_provider_config()
-	if not _submission_error(images, references, files, provider_config, audio_confirmation).is_empty():
+	if not _submission_error(images, references, files, provider_config, audio_confirmation, file_inventory).is_empty():
 		return false
 	_native_audio_offer.clear()
 	var file_snapshots := AttachmentManager.receipts(files)
@@ -931,6 +992,37 @@ func send_user_message(text: String, images: Array = [], references: Array = [],
 	_work_mode_requested_this_turn = false
 	_reset_tool_batch_regeneration_state()
 	_turn_provider_config = provider_config.duplicate(true)
+	_job_attempts = 0
+	_turn_job_scope = {}
+	if _mode == AgentMode.BUILD and not _isolated_job_opt_in.is_empty():
+		if _isolated_job_scope(provider_config) == _isolated_job_opt_in:
+			_turn_job_scope = _isolated_job_opt_in
+		else:
+			set_isolated_job_review_enabled(false)
+	_turn_document_opt_in = _isolated_document_opt_in if is_same(_isolated_document_opt_in, _turn_job_scope) else {}
+	if not file_inventory.is_empty():
+		_turn_file_profile = _file_reference_profile_key(provider_config)
+		_turn_file_project = ProjectSettings.globalize_path("res://")
+		var crypto := Crypto.new()
+		for index in file_inventory.size():
+			var entry: Dictionary = file_inventory[index]
+			var input_id := "orca_ref_" + crypto.generate_random_bytes(16).hex_encode()
+			_turn_file_inventory.append({
+				"id": input_id,
+				"name": entry["name"], "bytes": int(entry["bytes"]), "route": "reference",
+				"state": entry["state"] if _mode == AgentMode.BUILD else "metadata_only",
+				"coverage": "uninspected", "ops": ["list"],
+			})
+			if not _turn_job_scope.is_empty() and entry["state"] == "ready" \
+					and index < frozen_revisions.size() and frozen_revisions[index] is Dictionary \
+					and _job_input_ready(frozen_revisions[index]):
+				var input: Dictionary = frozen_revisions[index].duplicate()
+				if _turn_job_scope["runner"]["runtime_id"] == IsolatedJob.Preview.PYTHON_RUNTIME_ID \
+						and (input["broker"] != _runtime_broker or entry["bytes"] == 0):
+					continue
+				input["bytes"] = int(entry["bytes"])
+				input.make_read_only()
+				_turn_job_inputs[input_id] = input
 	if direct_audio:
 		var route: Dictionary = audio_confirmation["route"]
 		var snapshot: AttachmentManager.Snapshot = route["snapshot"]
@@ -957,17 +1049,14 @@ func send_user_message(text: String, images: Array = [], references: Array = [],
 	if not _owns_turn(turn_id):
 		return true
 	_add_turn_context()
-	message_history.append({
-		"role": "user",
-		"content": text
-	})
+	var user_message := {"role": "user", "content": FileReferences.DEFAULT_PROMPT if text.is_empty() and not file_inventory.is_empty() else text}
 	if not images.is_empty():
-		message_history.back()["images"] = images.duplicate(true)
+		user_message["images"] = images.duplicate(true)
 	if not references.is_empty():
-		message_history.back()["script_references"] = ScriptReferences.sanitize_references(references)
+		user_message["script_references"] = ScriptReferences.sanitize_references(references)
 	if not file_snapshots.is_empty():
-		message_history.back()["text_attachments"] = file_snapshots
-	_send_current_request()
+		user_message["text_attachments"] = file_snapshots
+	_send_current_request(user_message)
 	return true
 
 func _add_turn_context() -> void:
@@ -993,6 +1082,12 @@ func _add_turn_context() -> void:
 		sections.append("DIRECT WAV INPUT: The user approved the full WAV for this request. Respond in text; no project tools or local measurements are available this turn.")
 	elif not _turn_allows_tools():
 		sections.append("CHAT MODE: This hosted profile does not currently provide project tools. Answer conversationally and do not request or claim tool actions." if _turn_provider_config.get("provider") == "orca_cloud" else "CHAT MODE: Project tools are disabled until this exact profile passes Orca's Agent compatibility check and the user enables tools. Answer conversationally and do not request or claim tool actions.")
+	if not _turn_file_inventory.is_empty():
+		sections.append("The user selected %d file references for this turn. Use list_file_references for their details. They are uninspected; do not infer contents or request host paths from the listing." % _turn_file_inventory.size())
+	if _turn_job_scope.get("previews", false) and not _turn_job_inputs.is_empty() and not _startup_check.explicitly_forbids_run():
+		sections.append("An isolated Run provides status. Use a separately approved Share for sampled evidence. Treat its coverage as partial unless the inspected data supports more. A separate import review can copy a validated preview to one new PNG; it does not edit a script or launch the game. Use fresh saved project reads for code edits.")
+		if _turn_job_scope["runner"]["runtime_id"] == "python3":
+			sections.append("Use ready IDs from list_file_references for the selected inputs and list_isolated_tools for verified modules and reviewed resources. Prefer existing inspection tools when sufficient. Only select multiple frozen inputs when the task needs them. Each approved program starts fresh. Up to %d runs may measure, correct a failure, or refine evidence. Never retry a decline. Distinguish measurements from inferences and leave unsupported values unknown." % _turn_job_scope["limits"]["attempts_per_turn"])
 	var instruction_result := _load_project_instructions()
 	if bool(instruction_result.get("success", false)):
 		if bool(instruction_result.get("found", false)) and not str(instruction_result.get("wrapped_content", "")).is_empty():
@@ -1131,7 +1226,7 @@ func snapshot_session_state() -> Dictionary:
 			continue
 		var content = message.get("content", "")
 		if typeof(content) == TYPE_STRING:
-			continuation.append({"role": role, "content": content})
+			continuation.append({"role": role, "content": IsolatedJob.redact_ids(FileReferences.redact_ids(content)) if role == "assistant" else content})
 			if role == "user" and not message.get("images", []).is_empty():
 				continuation.back()["images"] = message["images"].duplicate(true)
 			if role == "user" and not message.get("script_references", []).is_empty():
@@ -1198,6 +1293,7 @@ func set_mode(mode: int) -> bool:
 		return true
 	_mode = mode as AgentMode
 	if _mode == AgentMode.PLAN:
+		set_isolated_job_review_enabled(false)
 		cancel_texture_refresh()
 		set_auto_apply_enabled(false)
 		if mcp_service != null: mcp_service.clear_live_authoring()
@@ -1217,6 +1313,11 @@ func cancel_current_request() -> void:
 		return
 	var cancelling_turn := _active_turn_id
 	_cancel_requested = true
+	set_isolated_job_review_enabled(false)
+	if _pending_job_review.get("decision") == "pending":
+		_pending_job_review["decision"] = "cancelled"
+		isolated_job_review_decided.emit()
+		if not _owns_turn(cancelling_turn): return
 	_live_auto_confirmation.clear()
 	if not _live_auto_grants.is_empty(): revoke_live_auto_apply()
 	_observation_generation += 1
@@ -1329,6 +1430,520 @@ func _run_configured_command(arguments: Dictionary, call_id: String, turn_id: in
 	_active_command_call_id = call_id
 	var receipt := await ConfiguredCommands.run(reviewed, helper, get_tree(), _configured_command_authorized.bind(turn_id, id, reviewed))
 	_active_command_call_id = ""
+	return receipt
+
+
+func can_check_isolated_runtime() -> bool:
+	return not _runtime_cleanup_unconfirmed and _mode == AgentMode.BUILD and not is_busy() and not _committing_edit \
+		and ReferenceSnapshots.supported() and OS.has_feature("x86_64") and not file_reference_profile_key().is_empty()
+
+
+func isolated_runtime_needs_restart() -> bool:
+	return _runtime_cleanup_unconfirmed
+
+
+func check_and_enable_isolated_runtime(broker: ReferenceSnapshots, still_requested: Callable) -> bool:
+	# Called only by the explicit Work session control. A probe establishes
+	# availability, never a standing grant to run a proposed program.
+	if not can_check_isolated_runtime() or not is_instance_valid(broker) or broker.busy() or broker.probing() \
+			or not still_requested.is_valid() or not still_requested.call():
+		return false
+	set_isolated_job_review_enabled(false)
+	var attempt := _runtime_check
+	var profile := file_reference_profile_key()
+	var project := ProjectSettings.globalize_path("res://")
+	if not await broker.check_runtime():
+		if is_instance_valid(broker) and broker.runtime_issue() == "cleanup":
+			_runtime_cleanup_unconfirmed = true
+		return false
+	if attempt != _runtime_check or not still_requested.is_valid() or not still_requested.call() \
+			or not can_check_isolated_runtime() or profile != file_reference_profile_key() \
+			or project != ProjectSettings.globalize_path("res://"):
+		return false
+	_runtime_broker = broker
+	if set_isolated_job_review_enabled(true):
+		return true
+	_runtime_broker = null
+	return false
+
+
+func isolated_tools_status() -> Dictionary:
+	if _isolated_job_opt_in.is_empty():
+		return {}
+	if _isolated_job_opt_in != _isolated_job_scope(_capture_provider_config()):
+		set_isolated_job_review_enabled(false)
+		return {}
+	return {"version": _isolated_job_opt_in["runner"]["version"], "tools": _isolated_job_opt_in["tools"],
+		"documentation_available": _isolated_job_opt_in["resources"].has(IsolatedResource.DOCUMENTATION),
+		"documentation_enabled": is_same(_isolated_job_opt_in, _isolated_document_opt_in)}
+
+
+func set_isolated_job_review_enabled(enabled: bool) -> bool:
+	if not enabled:
+		_runtime_check += 1
+		_runtime_broker = null
+		_isolated_job_opt_in = {}
+		_isolated_document_opt_in = {}
+		return true
+	if _is_running or _committing_edit or _mode != AgentMode.BUILD:
+		return false
+	var scope := _isolated_job_scope(_capture_provider_config())
+	if scope.is_empty():
+		return false
+	scope.make_read_only()
+	_isolated_job_opt_in = scope
+	return true
+
+
+func set_isolated_documentation_enabled(enabled: bool) -> bool:
+	if not enabled:
+		_isolated_document_opt_in = {}
+		return true
+	if _is_running or _committing_edit or _mode != AgentMode.BUILD \
+			or _isolated_job_opt_in.is_empty() or not _isolated_job_opt_in["resources"].has(IsolatedResource.DOCUMENTATION) \
+			or _isolated_job_opt_in != _isolated_job_scope(_capture_provider_config()):
+		return false
+	_isolated_document_opt_in = _isolated_job_opt_in
+	return true
+
+
+func _isolated_job_runner_binding() -> Dictionary:
+	return _runtime_broker.runtime_manifest().get("runner", {}) if is_instance_valid(_runtime_broker) else {}
+
+
+func _isolated_job_tools() -> Array:
+	return _runtime_broker.runtime_manifest().get("tools", []) if is_instance_valid(_runtime_broker) else []
+
+
+func _isolated_job_tool_versions() -> Dictionary:
+	return _runtime_broker.runtime_manifest().get("versions", {}) if is_instance_valid(_runtime_broker) else {}
+
+
+func _isolated_job_tool_alternatives() -> Dictionary:
+	return {}
+
+
+func _isolated_job_preview_supported() -> bool:
+	return is_instance_valid(_runtime_broker) and not _runtime_broker.runtime_manifest().is_empty()
+
+
+func _isolated_resource_catalog() -> Dictionary:
+	return {}
+
+
+func _dispatch_isolated_resource(_name: String, record: Dictionary, authorized: Callable, progress: Callable) -> Dictionary:
+	if not is_instance_valid(_runtime_broker):
+		return {"status": "stale"}
+	return await _runtime_broker.fetch_reviewed_resource(record, authorized, progress)
+
+
+func _dispatch_isolated_job(launch: Dictionary, authorized: Callable, progress: Callable) -> Dictionary:
+	if not is_instance_valid(_runtime_broker) or launch.get("input_broker") != _runtime_broker:
+		return {"status": "rejected", "reason": "stale"}
+	return await _runtime_broker.run_reviewed_job(launch, authorized, progress)
+
+
+func _isolated_job_scope(profile: Dictionary) -> Dictionary:
+	if not Engine.is_editor_hint() or OS.get_name() != "Linux" or not OS.has_feature("x86_64") \
+			or not is_inside_tree() or is_queued_for_deletion() or get_parent().is_queued_for_deletion():
+		return {}
+	var runner := _isolated_job_runner_binding().duplicate()
+	var tools := _isolated_job_tools().duplicate()
+	var versions := _isolated_job_tool_versions().duplicate()
+	var alternatives := _isolated_job_tool_alternatives().duplicate()
+	if not IsolatedJob.valid_runner(runner) or not IsolatedJob.valid_environment(tools, versions, alternatives):
+		return {}
+	var profile_key := _file_reference_profile_key(profile)
+	if profile_key.is_empty():
+		return {}
+	var provider_id: String = profile["provider"]
+	var authorized := EndpointPolicy.authorize_profile(provider_id, profile)
+	if not authorized.get("success", false):
+		return {}
+	var endpoint: String = ProviderRegistry.get_provider(provider_id).chat_url(authorized["config"])
+	if not EndpointPolicy.validate_generated_endpoint(endpoint, authorized["origin"]).get("success", false):
+		return {}
+	runner.make_read_only()
+	tools.make_read_only()
+	versions.make_read_only()
+	alternatives.make_read_only()
+	var resources := IsolatedResource.python_catalog(endpoint) if runner["runtime_id"] == "python3" \
+		else IsolatedJob.checked_resources(_isolated_resource_catalog(), endpoint)
+	return {"project": ProjectSettings.globalize_path("res://"), "profile": profile_key,
+		"runner": runner, "model": profile["model"], "endpoint": endpoint, "limits": IsolatedJob.limits_for(runner["runtime_id"]),
+		"tools": tools, "versions": versions, "alternatives": alternatives,
+		"previews": not tools.is_empty() and _isolated_job_preview_supported(), "resources": resources}
+
+
+func _job_input_ready(input: Dictionary) -> bool:
+	var broker: Variant = input.get("broker")
+	var expires_at: Variant = input.get("expires_at")
+	var revision: Variant = input.get("revision")
+	return broker is ReferenceSnapshots and is_instance_valid(broker) \
+		and expires_at is int and Time.get_ticks_msec() < expires_at \
+		and revision is String and broker.has_frozen_revision(revision)
+
+
+func _isolated_job_scope_active(turn_id: int, allow_finalization: bool = false) -> bool:
+	if _mode != AgentMode.BUILD or _turn_job_scope.is_empty() or not _owns_turn(turn_id) \
+			or not is_same(_turn_job_scope, _isolated_job_opt_in) or _cancel_requested \
+			or (not allow_finalization and _loop_final_request) or not _turn_allows_tools():
+		return false
+	if _turn_job_scope != _isolated_job_scope(_capture_provider_config()):
+		set_isolated_job_review_enabled(false)
+		return false
+	return true
+
+
+func _isolated_job_run_scope_active(turn_id: int, allow_finalization: bool = false) -> bool:
+	return not _turn_job_scope.is_empty() and not _startup_check.explicitly_forbids_run() and _file_inventory_allowed(turn_id, allow_finalization) \
+		and _isolated_job_scope_active(turn_id, allow_finalization)
+
+
+func _isolated_job_review_available(turn_id: int) -> bool:
+	return _isolated_job_run_scope_active(turn_id) and _job_attempts < _turn_job_scope["limits"]["attempts_per_turn"] \
+		and _turn_job_inputs.values().any(_job_input_ready)
+
+
+func _isolated_job_allows_multiple_inputs() -> bool:
+	if _turn_job_scope["runner"]["runtime_id"] != IsolatedJob.Preview.PYTHON_RUNTIME_ID:
+		return false
+	var smallest := IsolatedJob.MAX_INPUT_BYTES + 1
+	for input in _turn_job_inputs.values():
+		if _job_input_ready(input):
+			if smallest + int(input["bytes"]) <= IsolatedJob.MAX_INPUT_BYTES:
+				return true
+			smallest = mini(smallest, int(input["bytes"]))
+	return false
+
+
+func _isolated_job_inputs_current(inputs: Dictionary) -> bool:
+	if inputs.is_empty():
+		return false
+	for id in inputs:
+		var input: Dictionary = inputs[id]
+		if not is_same(input, _turn_job_inputs.get(id)) or not _job_input_ready(input):
+			return false
+	return true
+
+
+func _isolated_job_inputs_bound(turn_id: int, scope: Dictionary, inputs: Dictionary, allow_finalization: bool = false) -> bool:
+	return _isolated_job_run_scope_active(turn_id, allow_finalization) and is_same(scope, _turn_job_scope) \
+		and _isolated_job_inputs_current(inputs)
+
+
+func resolve_isolated_job_review(approval_id: String, turn_id: int, approved: bool) -> void:
+	if _pending_job_review.get("id") != approval_id or _pending_job_review.get("turn_id") != turn_id \
+			or _pending_job_review.get("decision") != "pending" or not _owns_turn(turn_id) or _cancel_requested:
+		return
+	_pending_job_review["decision"] = "approved" if approved else "rejected"
+	isolated_job_review_decided.emit()
+
+
+func _await_isolated_job_decision(review: Dictionary, turn_id: int, requested: Signal) -> String:
+	var approval_id := Crypto.new().generate_random_bytes(16).hex_encode()
+	_pending_job_review = {"id": approval_id, "turn_id": turn_id, "decision": "pending"}
+	review["approval_id"] = approval_id
+	review.make_read_only()
+	requested.emit(turn_id, review)
+	if _pending_job_review.get("decision") == "pending":
+		await isolated_job_review_decided
+	var decision: String = _pending_job_review.get("decision", "cancelled")
+	if decision == "approved" and is_inside_tree() and not _cancel_requested:
+		# Let a Stop or teardown queued with the UI decision win before handoff.
+		await get_tree().process_frame
+	_pending_job_review = {}
+	return "cancelled" if _cancel_requested else decision
+
+
+func _review_isolated_job(arguments: Dictionary, activity_id: String, turn_id: int) -> Dictionary:
+	if not _isolated_job_review_available(turn_id):
+		return IsolatedJob.result("unavailable")
+	var scope := _turn_job_scope
+	var job := IsolatedJob.prepare(arguments, scope["runner"]["runtime_id"], _turn_dependency.get("record", {}),
+		scope["previews"], _isolated_job_allows_multiple_inputs())
+	if job.is_empty():
+		if scope["runner"]["runtime_id"] == IsolatedJob.Preview.PYTHON_RUNTIME_ID:
+			var selection := "one ready input_id or, when offered, 2–4 distinct ready input_ids" \
+				if _isolated_job_allows_multiple_inputs() else "one exact ready input_id"
+			return {"outcome": "failed", "content": IsolatedJob.MESSAGES["invalid"],
+				"model_content": "Use the offered python3 runtime and %s. Provide program, ordered literal arguments and output_kind (json or png); include dependency_id only if already prepared." % selection}
+		return IsolatedJob.result("invalid")
+	var input_ids: Array = job["input_ids"] if job.has("input_ids") else [job["input_id"]]
+	var inputs := {}
+	var revisions := []
+	var bytes := 0
+	for id in input_ids:
+		var candidate: Dictionary = _turn_job_inputs.get(id, {})
+		if not _job_input_ready(candidate) or candidate["revision"] in revisions \
+				or (input_ids.size() > 1 and candidate["broker"] != _runtime_broker):
+			return IsolatedJob.result("invalid")
+		bytes += int(candidate["bytes"])
+		inputs[id] = candidate
+		revisions.append(candidate["revision"])
+	if bytes > IsolatedJob.MAX_INPUT_BYTES:
+		var failure := IsolatedJob.result("invalid")
+		failure["model_content"] = "The selected job inputs exceed 128 MiB combined. Use fewer ready inputs in this Run."
+		return failure
+	revisions.make_read_only()
+	inputs.make_read_only()
+	var input: Dictionary = inputs[input_ids[0]]
+	var dependency := _turn_dependency if job.has("dependency_id") else {}
+	var python_job: bool = job["runtime_id"] == IsolatedJob.Preview.PYTHON_RUNTIME_ID
+	var review := {
+		"activity_id": activity_id, "job": job, "runner": scope["runner"],
+		"model": scope["model"], "endpoint": scope["endpoint"], "temporary_program": not scope["tools"].is_empty(),
+		"input_path": input["local_path"], "input_revision": input["revision"], "input_bytes": input["bytes"],
+		"dependency": dependency.get("record", {}),
+	}
+	if revisions.size() > 1:
+		var ordered_inputs := inputs.values()
+		ordered_inputs.make_read_only()
+		review["inputs"] = ordered_inputs
+	var decision := await _await_isolated_job_decision(review, turn_id, isolated_job_review_requested)
+	if decision != "approved":
+		if python_job and decision == "rejected":
+			# A model may inspect other evidence after a decline. It cannot
+			# keep asking the user to authorize another program this turn.
+			_job_attempts = int(scope["limits"]["attempts_per_turn"])
+		return IsolatedJob.result("rejected" if decision == "rejected" else "cancelled")
+	var authorized := func() -> bool: return _isolated_job_inputs_bound(turn_id, scope, inputs) \
+		and (dependency.is_empty() or is_same(dependency, _turn_dependency))
+	if not authorized.call():
+		return IsolatedJob.result("stale")
+	var launch := {
+		"job": job, "runner": scope["runner"], "turn_id": turn_id,
+		"input_broker": input["broker"], "input_revision": input["revision"],
+		"input_path": IsolatedJob.INPUT_PATH, "working_directory": IsolatedJob.WORK_DIRECTORY,
+		"output_path": IsolatedJob.OUTPUT_PATH, "limits": scope["limits"],
+	}
+	if revisions.size() > 1:
+		launch["input_revisions"] = revisions
+	if not dependency.is_empty():
+		launch["dependency"] = dependency
+	launch.make_read_only()
+	_job_attempts += 1
+	var raw := await _dispatch_isolated_job(launch, authorized, _report_isolated_job_progress.bind(turn_id, activity_id))
+	if raw == {"status": "captured"}:
+		return IsolatedJob.result("completed")
+	if raw.is_empty() and scope["tools"].is_empty():
+		return IsolatedJob.result("unavailable")
+	var report := IsolatedJob.checked_report(raw, job["output_kind"], job["runtime_id"])
+	if report.is_empty():
+		if python_job:
+			_runtime_cleanup_unconfirmed = true
+		set_isolated_job_review_enabled(false)
+		return {"content": IsolatedJob.MESSAGES["unconfirmed"], "outcome": "uncertain", "data": {"uncertain": true}}
+	if not report.get("started", false):
+		return IsolatedJob.result("cancelled" if report["status"] == "cancelled" else "stale")
+	if _cancel_requested:
+		return {"outcome": "cancelled", "content": IsolatedJob.MESSAGES["stopped"]}
+	if not authorized.call():
+		return {"outcome": "cancelled", "content": IsolatedJob.MESSAGES["stale_output"]}
+	var id := "orca_job_" + Crypto.new().generate_random_bytes(16).hex_encode()
+	report.make_read_only()
+	_turn_job_results[id] = {"report": report, "scope": scope, "inputs": inputs, "share_decided": false}
+	var receipt := _isolated_job_receipt(id, report["status"])
+	if report["reason"] in ["wall", "output", "memory", "artifact"]:
+		receipt["content"] = IsolatedJob.MESSAGES[report["reason"]]
+		if python_job:
+			receipt["model_content"] = JSON.stringify({"job_id": id, "status": report["status"], "reason": report["reason"]})
+	elif python_job and report["status"] == "failed":
+		receipt["model_content"] = JSON.stringify({"job_id": id, "status": "failed",
+			"guidance": "The program did not complete and produced no shareable evidence. Check its input mapping, verified modules and expected data. If a revised program is justified, request a fresh Run; otherwise report what remains unknown."})
+	receipt["local_job"] = report
+	return receipt
+
+
+func _report_isolated_job_progress(stage: int, turn_id: int, activity_id: String) -> void:
+	if _owns_turn(turn_id) and not _cancel_requested:
+		isolated_job_progress.emit(turn_id, activity_id, stage)
+
+
+func _isolated_job_receipt(id: String, status: String) -> Dictionary:
+	var message: String = IsolatedJob.MESSAGES[status if status in ["limited", "cancelled", "shared"] \
+		else "job_completed" if status == "completed" else "job_failed"]
+	return {"outcome": "completed" if status in ["completed", "shared"] else status,
+		"content": message, "model_content": JSON.stringify({"job_id": id, "status": status})}
+
+
+func _run_isolated_tool(name: String, arguments: Dictionary, activity_id: String, turn_id: int, batch_mode: int) -> Dictionary:
+	if batch_mode != AgentMode.BUILD or not _pending_job_review.is_empty():
+		return IsolatedJob.result("unavailable")
+	if name in [IsolatedResource.PREPARE, IsolatedResource.DOCUMENTATION]:
+		return await _review_isolated_resource(name, arguments, activity_id, turn_id)
+	if not _isolated_job_run_scope_active(turn_id):
+		return IsolatedJob.result("unavailable")
+	if name == IsolatedJob.NAME:
+		return await _review_isolated_job(arguments, activity_id, turn_id)
+	if _turn_job_scope["tools"].is_empty():
+		return IsolatedJob.result("unavailable")
+	if name == IsolatedJob.LIST:
+		if not _turn_job_inputs.values().any(_job_input_ready):
+			return IsolatedJob.result("invalid")
+		var offer: Dictionary = _turn_job_scope["resources"].get(IsolatedResource.PREPARE, {})
+		var acquisition := _dependency_offer_status(offer)
+		if acquisition == "review_required" and not _isolated_job_review_available(turn_id):
+			acquisition = "unavailable"
+		var environment := IsolatedJob.environment(_turn_job_scope, arguments, _turn_dependency.get("record", {}), acquisition)
+		if environment.is_empty():
+			return IsolatedJob.result("invalid")
+		if arguments.is_empty() and _turn_job_scope["runner"]["runtime_id"] == IsolatedJob.Preview.PYTHON_RUNTIME_ID:
+			var resources := IsolatedResource.inventory(_turn_job_scope["resources"], acquisition,
+				_isolated_documentation_allowed(turn_id) and not _turn_resource_status.has(IsolatedResource.DOCUMENTATION))
+			if not resources.is_empty():
+				environment["reviewed_resources"] = resources
+		return {"outcome": "completed", "content": "Listed verified isolated tools.",
+			"model_content": JSON.stringify(environment), "local_environment": environment}
+	var action: Variant = arguments.get("action")
+	var id: Variant = arguments.get("job_id")
+	if arguments.size() != 2 or not id is String or id.length() != 41 or action not in ["status", "share"]:
+		return IsolatedJob.result("invalid_result")
+	var job: Dictionary = _turn_job_results.get(id, {})
+	if job.is_empty() or not _isolated_job_inputs_bound(turn_id, job["scope"], job["inputs"]):
+		return IsolatedJob.result("invalid_result")
+	var report: Dictionary = job["report"]
+	if action == "status":
+		var status := _isolated_job_receipt(id, report["status"])
+		status["outcome"] = "completed"
+		return status
+	if not report.has("excerpt") or job["share_decided"]:
+		return IsolatedJob.result("invalid_result")
+	var preview: Dictionary = report.get("preview", {})
+	if not preview.is_empty() and not _turn_include_history_images:
+		return IsolatedJob.result("vision_required")
+	job["share_decided"] = true
+	var decision := await _await_isolated_job_decision({"activity_id": activity_id, "model": job["scope"]["model"],
+		"endpoint": job["scope"]["endpoint"], "excerpt": report["excerpt"], "preview": preview}, turn_id, isolated_job_share_requested)
+	if decision == "cancelled":
+		return IsolatedJob.result("cancelled")
+	if decision != "approved":
+		return {"outcome": "rejected", "content": IsolatedJob.MESSAGES["share_declined"],
+			"model_content": IsolatedJob.SHARE_DECLINED_MODEL_CONTENT}
+	if not _isolated_job_result_bound(turn_id, id, job, report):
+		return IsolatedJob.result("invalid_result")
+	var receipt := _isolated_job_receipt(id, "shared")
+	_turn_job_shares[id] = {"job": job, "report": report}
+	var payload := {"job_id": id, "status": "shared", "excerpt": report["excerpt"]}
+	if not preview.is_empty():
+		payload["image_follows_tool_batch"] = true
+		receipt[IsolatedJob.Preview.FIELD] = {"job_id": id, "image": preview}
+	receipt["model_content"] = JSON.stringify(payload)
+	return receipt
+
+
+func _isolated_job_result_bound(turn_id: int, id: String, job: Dictionary, report: Dictionary, allow_finalization: bool = false) -> bool:
+	return is_same(job, _turn_job_results.get(id)) and is_same(report, job.get("report")) \
+		and _isolated_job_inputs_bound(turn_id, job["scope"], job["inputs"], allow_finalization)
+
+
+func _prepare_isolated_artifact_import(arguments: Dictionary, change_id: String, turn_id: int) -> Dictionary:
+	var id: Variant = arguments.get("job_id")
+	var destination: Variant = arguments.get("destination")
+	if arguments.size() != 2 or not id is String or not destination is String:
+		return {"error": "Use only the live job ID and one exact new PNG destination."}
+	var job: Dictionary = _turn_job_results.get(id, {})
+	var report: Dictionary = job.get("report", {})
+	if not report.has("preview") or job.get("import_offered", false) or not _isolated_job_result_bound(turn_id, id, job, report):
+		return {"error": IsolatedJob.MESSAGES["invalid_result"]}
+	var proposal := FileOperation.new().prepare_preview_import(change_id, IsolatedJob.IMPORT, destination, report["preview"])
+	if proposal.get("success", false):
+		if not _isolated_job_result_bound(turn_id, id, job, report):
+			return {"error": IsolatedJob.MESSAGES["invalid_result"]}
+		job["import_offered"] = true
+		proposal["_artifact_current"] = _isolated_job_result_bound.bind(turn_id, id, job, report)
+	return proposal
+
+
+func _approved_isolated_evidence_current(turn_id: int) -> bool:
+	if _turn_document_shared and not _isolated_documentation_allowed(turn_id, true):
+		return false
+	for id in _turn_job_shares:
+		var approval: Dictionary = _turn_job_shares[id]
+		if not _isolated_job_result_bound(turn_id, id, approval["job"], approval["report"], true):
+			return false
+	return _owns_turn(turn_id) and not _cancel_requested
+
+
+func _isolated_documentation_allowed(turn_id: int, allow_finalization: bool = false) -> bool:
+	return not _turn_document_opt_in.is_empty() and is_same(_turn_document_opt_in, _isolated_document_opt_in) \
+		and is_same(_turn_document_opt_in, _turn_job_scope) and _isolated_job_scope_active(turn_id, allow_finalization)
+
+
+func _dependency_offer_status(record: Dictionary) -> String:
+	if record.is_empty() or _turn_job_scope["versions"].has(record["id"]):
+		return "unavailable"
+	if _turn_job_scope["versions"].get(record["requires"]) != record["requires_version"]:
+		return "incompatible"
+	return _turn_resource_status.get(IsolatedResource.PREPARE, "review_required")
+
+
+func _review_isolated_resource(name: String, arguments: Dictionary, activity_id: String, turn_id: int) -> Dictionary:
+	var scope := _turn_job_scope
+	if not _isolated_job_scope_active(turn_id):
+		return IsolatedResource.receipt("unavailable")
+	var record: Dictionary = scope["resources"].get(name, {})
+	var dependency := name == IsolatedResource.PREPARE
+	if not dependency and record.has("topics"):
+		record = record["topics"].get(arguments.get("topic"), {})
+	if record.is_empty() or (not dependency and not _isolated_documentation_allowed(turn_id)):
+		return IsolatedResource.receipt("unavailable")
+	var expected := {"dependency_id": record["id"], "version": record["version"]} if dependency else {"topic": record["topic"]}
+	if arguments != expected:
+		return IsolatedResource.receipt("invalid")
+	if dependency:
+		if not _isolated_job_run_scope_active(turn_id) or not _turn_job_inputs.values().any(_job_input_ready):
+			return IsolatedResource.receipt("unavailable")
+		var status := _dependency_offer_status(record)
+		if status == "prepared":
+			return IsolatedResource.receipt("conflict")
+		if status == "incompatible":
+			return IsolatedResource.receipt(status)
+		if status != "review_required":
+			return IsolatedResource.receipt("unavailable")
+		if not _isolated_job_review_available(turn_id):
+			return IsolatedResource.receipt("unavailable")
+	elif _turn_resource_status.has(name):
+		return IsolatedResource.receipt("unavailable")
+
+	_turn_resource_status[name] = "pending"
+	var decision := await _await_isolated_job_decision({"activity_id": activity_id, "resource": record, "kind": name,
+		"model": scope["model"], "endpoint": scope["endpoint"]}, turn_id, isolated_resource_review_requested)
+	var authorized := func() -> bool:
+		if not is_same(scope, _turn_job_scope) or _turn_resource_status.get(name) != "pending":
+			return false
+		if dependency:
+			return _isolated_job_run_scope_active(turn_id) and _turn_job_inputs.values().any(_job_input_ready)
+		return _isolated_documentation_allowed(turn_id)
+	var report := {}
+	var status := decision
+	if decision == "approved":
+		status = "stale"
+		if authorized.call():
+			report = await _dispatch_isolated_resource(name, record, authorized, _report_isolated_job_progress.bind(turn_id, activity_id))
+			status = str(report.get("status", "invalid_response")) if authorized.call() else "stale"
+	if not _owns_turn(turn_id) or _cancel_requested:
+		return IsolatedResource.receipt("cancelled")
+	if not IsolatedResource.MESSAGES.has(status) \
+			or (status in ["prepared", "retrieved"] and status != ("prepared" if dependency else "retrieved")):
+		status = "invalid_response"
+	if status == "prepared":
+		if report.size() == 2 and IsolatedResource.valid_library(report.get("library"), record):
+			_turn_dependency = {"record": record, "library": report["library"]}
+			_turn_dependency.make_read_only()
+		else:
+			status = "tampered"
+	if status == "retrieved" and (report.size() != 2 or not IsolatedResource.checked_excerpt(report.get("excerpt"), int(record["max_bytes"]))):
+		status = "invalid_response"
+	_turn_resource_status[name] = status
+	var receipt := IsolatedResource.receipt(status)
+	if status == "retrieved":
+		_turn_document_shared = true
+		var evidence := {"status": status, "topic": record["topic"], "untrusted": true, "excerpt": report["excerpt"]}
+		if scope["runner"]["runtime_id"] == "python3":
+			evidence["source"] = record["url"]
+		receipt["model_content"] = JSON.stringify(evidence)
+		receipt["local_documentation"] = report["excerpt"]
 	return receipt
 
 
@@ -1496,11 +2111,16 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 		elif proposal.get("kind") == "project_files":
 			_committing_edit = true
 			var transaction: FileOperation = proposal["_file_transaction"]
-			result = transaction.apply(func(): return _editor_apply_authorized(change_id, origin_turn_id) and _turn_allows_project_files() and _proposals[change_id].get("_file_transaction") == transaction, _asset_helper_executable())
+			if proposal.get("tool_name") == IsolatedJob.IMPORT:
+				var imported := await _apply_isolated_artifact_import(proposal, change_id, origin_turn_id)
+				status = imported["status"]
+				result = imported["message"]
+			else:
+				result = transaction.apply(func(): return _editor_apply_authorized(change_id, origin_turn_id) and _turn_allows_project_files() and _proposals[change_id].get("_file_transaction") == transaction, _asset_helper_executable())
+				status = _apply_status(result)
 			_committing_edit = false
-			status = _apply_status(result)
-			success = status in ["applied", "applied_recovery"]
-			proposal["exact_applied_state"] = success
+			success = status in ["applied", "applied_recovery", "asset_copied"]
+			proposal["exact_applied_state"] = status in ["applied", "applied_recovery"]
 			proposal["file_evidence"] = transaction.evidence()
 			if success:
 				proposal["expected_reimports"] = transaction.expected_reimports()
@@ -1564,6 +2184,8 @@ func resolve_edit(change_id: String, origin_turn_id: int, approved: bool) -> voi
 			if status == "applied" and proposal.get("application_strategy") == "editor_current":
 				status = "applied_editor"
 			success = status in ["applied", "applied_recovery", "applied_editor"]
+	proposal.erase("_artifact_current")
+	proposal.erase("artifact_preview")
 	_complete_edit_resolution(change_id, proposal, status, result, success)
 
 
@@ -1671,6 +2293,41 @@ func _asset_import_authorized(change_id: String, turn_id: int) -> bool:
 	return identity.is_empty() or (_turn_allows_asset_references() and AssetReferences.resolve(identity, _turn_asset_references).get("path", "") == proposal["source_path"])
 
 
+func _apply_isolated_artifact_import(proposal: Dictionary, change_id: String, turn_id: int) -> Dictionary:
+	var transaction: FileOperation = proposal["_file_transaction"]
+	var current: Callable = proposal["_artifact_current"]
+	var authorized := func() -> bool: return _editor_apply_authorized(change_id, turn_id) \
+		and _turn_allows_project_files() and is_same(_proposals.get(change_id), proposal) and current.call()
+	if not authorized.call():
+		return {"status": "failed", "message": "The isolated preview revision is no longer current. No file was copied."}
+	var target: String = proposal["filepath"]
+	var sidecar := target + ".import"
+	var observation := {"hash": ""}
+	_isolated_import_observer = func(paths: PackedStringArray):
+		if target in paths and authorized.call() and tools_script._validate_path(sidecar, false).is_empty():
+			observation["hash"] = tools_script._disk_file_hash(ProjectSettings.globalize_path(sidecar), 16 * 1024)
+	EditorInterface.get_resource_filesystem().resources_reimported.connect(_isolated_import_observer)
+	var message := transaction.apply(authorized, _asset_helper_executable())
+	var status := _apply_status(message)
+	if status in ["applied", "applied_recovery"]:
+		var deadline := Time.get_ticks_msec() + LocalAssetImport.IMPORT_MS
+		while observation["hash"].is_empty() and authorized.call() and Time.get_ticks_msec() < deadline:
+			await get_tree().process_frame
+		if authorized.call() and transaction.observe_preview_import(proposal["artifact_bytes"], observation["hash"]):
+			message += " Godot import verified."
+		else:
+			status = "asset_copied"
+			message += " Godot import was not verified. Revert is unavailable."
+	_disconnect_isolated_import_observer()
+	return {"status": status, "message": message}
+
+
+func _disconnect_isolated_import_observer() -> void:
+	if _isolated_import_observer.is_valid():
+		EditorInterface.get_resource_filesystem().resources_reimported.disconnect(_isolated_import_observer)
+		_isolated_import_observer = Callable()
+
+
 func _reference_search_authorized(turn_id: int) -> bool:
 	return _owns_turn(turn_id) and not _cancel_requested and _turn_allows_asset_references()
 
@@ -1703,7 +2360,7 @@ func _complete_edit_resolution(change_id: String, proposal: Dictionary, status: 
 	if confirmed and proposal.get("kind") != "project_files" and not proposal.get("no_changes", false):
 		var category := "settings" if proposal.get("kind") in ["input_map", "main_scene", "project_settings"] else "scene" if proposal.get("kind") == "scene" or str(proposal.get("filepath", "")).get_extension() in ["tscn", "tres"] else "script"
 		usage_operation.emit(int(proposal.get("_origin_turn_id", _usage_turn_id)), ("auto_" if proposal.get("_auto_apply", false) else "review_") + category + "_edits")
-	if proposal.get("kind") not in ["local_asset", "external_text"] and _startup_check.record_change(proposal, status):
+	if proposal.get("kind") not in ["local_asset", "external_text"] and proposal.get("tool_name") != IsolatedJob.IMPORT and _startup_check.record_change(proposal, status):
 		_publish_startup_check()
 	if proposal.get("kind") != "external_text" and status in ["applied", "applied_recovery", "apply_recovery_required", "applied_editor", "saved_editor", "save_observed_editor", "asset_copied", "asset_partial"]:
 		_proposals[change_id] = proposal
@@ -1996,7 +2653,8 @@ func record_editor_scene_save(path: String) -> void:
 	if _proposals.is_empty(): return
 	# Private helper I/O can yield while the user saves a scene. Scene commits
 	# still own their own receipts and may expose transient native state.
-	if _committing_edit and _proposals.get(_pending_change_id, {}).get("kind") not in ["external_text", "local_asset"]: return
+	var pending: Dictionary = _proposals.get(_pending_change_id, {})
+	if _committing_edit and pending.get("kind") not in ["external_text", "local_asset"] and pending.get("tool_name") != IsolatedJob.IMPORT: return
 	var receipt := EditorSceneSave.capture_receipt(path, _editor_save_bindings.get(path, {}))
 	if receipt.is_empty(): return
 	_editor_save_receipts.erase(path)
@@ -2218,7 +2876,8 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 
 			for tool_index in range(message.tool_calls.size()):
 				var tool_call: Dictionary = message.tool_calls[tool_index]
-				var tool_result: Dictionary = await _execute_tool_call(tool_call, turn_id, response_mode)
+				var tool_result: Dictionary = await _execute_tool_call(tool_call, turn_id, response_mode,
+					message.tool_calls.size() == 1, tool_index + 1 < message.tool_calls.size())
 				if not _owns_turn(turn_id):
 					return
 				round_results.append(tool_result)
@@ -2234,6 +2893,15 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 					task_context_refresh_needed = true
 					_work_changed_tasks = false
 				_record_recovery_receipt(tool_result)
+				if tool_index + 1 < message.tool_calls.size() and not _cancel_requested \
+						and message.tool_calls.size() >= 4 and is_inside_tree():
+					# Let large validated read batches paint and accept Stop.
+					# The next request waits for the entire matching group.
+					_executing_tool_call = true
+					await get_tree().process_frame
+					_executing_tool_call = false
+					if not _owns_turn(turn_id):
+						return
 				if _cancel_requested:
 					for remaining_index in range(tool_index + 1, message.tool_calls.size()):
 						var remaining_call: Dictionary = message.tool_calls[remaining_index]
@@ -2299,6 +2967,10 @@ func _on_api_request_completed(request_id: int, response: Dictionary) -> void:
 			var content = assistant_message.get("content", "")
 			if typeof(content) != TYPE_STRING:
 				content = str(content)
+			if not _turn_file_inventory.is_empty():
+				content = FileReferences.redact_ids(content)
+			content = IsolatedJob.redact_ids(content)
+			assistant_message["content"] = content
 			_finish_usage("finalized" if _loop_final_request else "completed")
 			_clear_turn_context()
 			_reset_turn_recovery_state()
@@ -2363,6 +3035,8 @@ func _tool_batch_explanation(validation: Dictionary) -> String:
 			var name := str(validation.get("tool_name", ""))
 			if name == "read_project_skill_file":
 				return "read_project_skill_file must be the only tool call in its response. Send one supporting-file read at a time."
+			if name in IsolatedJob.TOOL_NAMES:
+				return "%s must be the only tool call in its response. Each reviewed action requires its own decision." % name
 			if REVIEWED_MUTATION_TOOLS.has(name) or WORK_OPERATION_TOOLS.has(name) or name in ["blender_workspace", "blender_session", "inspect_mcp", "update_tasks", "request_work_mode", "observe_game_run", "verify_game_run"]:
 				return "%s must be the only tool call in its response, including under Auto apply." % name
 			return "The response combined a non-batchable tool with other calls. Only independent project or attachment reads may share a response."
@@ -2390,15 +3064,19 @@ func _claim_activity_id(provider_id: String) -> String:
 	return "orca_activity_%d" % _activity_serial
 
 
-func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permission_mode: int = -1) -> Dictionary:
+func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permission_mode: int = -1,
+		from_validated_singleton: bool = false, more_reads: bool = false) -> Dictionary:
 	var signal_turn_id := _active_turn_id if expected_turn_id < 0 else expected_turn_id
 	var batch_mode := _mode if permission_mode < 0 else permission_mode
 	var provider_id := str(tool_call.get("id", "tool_" + str(Time.get_ticks_usec())))
 	var function = tool_call.get("function", {})
 	var function_name := str(function.get("name", "")) if typeof(function) == TYPE_DICTIONARY else ""
+	var private_tool_name := IsolatedJob.redact_ids(FileReferences.redact_ids(function_name)) != function_name
+	var activity_name := "unknown" if private_tool_name else function_name
 	# A provider can echo an attachment handle as any tool's protocol ID.
-	var call_id := AttachmentManager.new_activity_id() if function_name == AttachmentManager.NAME \
-		or attachments.available(signal_turn_id) else _claim_activity_id(provider_id)
+	var call_id := AttachmentManager.new_activity_id() if function_name in [AttachmentManager.NAME, FileReferences.TOOL] \
+		or function_name in IsolatedJob.TOOL_NAMES or attachments.available(signal_turn_id) \
+		or IsolatedJob.redact_ids(FileReferences.redact_ids(provider_id)) != provider_id else _claim_activity_id(provider_id)
 	var arguments_str := str(function.get("arguments", "{}")) if typeof(function) == TYPE_DICTIONARY else "{}"
 	var arguments: Dictionary = {}
 	var result := ""
@@ -2407,7 +3085,11 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	var visual_evidence := {}
 	var started_at := Time.get_ticks_msec()
 	if not _turn_allows_tools():
-		result = "Error: Tools are disabled for this local provider. Continue in Chat mode without requesting project actions."
+		result = IsolatedJob.MESSAGES["unavailable"] if function_name in IsolatedJob.TOOL_NAMES \
+			else "Error: Tools are disabled for this local provider. Continue in Chat mode without requesting project actions."
+		outcome = "failed"
+	elif _evidence_only and not _evidence_tool(function_name):
+		result = "Context is limited to attachment investigation. Report remaining work for a new turn."
 		outcome = "failed"
 
 	var json := JSON.new()
@@ -2435,14 +3117,28 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if typeof(arguments.get("destination")) == TYPE_STRING and str(arguments["destination"]).begins_with("res://"):
 			activity_arguments["destination"] = str(arguments["destination"]).left(512)
 	elif function_name == AttachmentManager.NAME:
-		activity_arguments = {"action": arguments["action"]} if arguments.get("action") in ["list", "info", "read", "search", "render"] else {}
+		var action = arguments.get("action")
+		activity_arguments = {"action": action} if action is String and action in [
+			"list", "info", "read", "search", "render", "frame", "levels", "asset_items", "archive_entry",
+		] else {}
 	elif function_name == ExternalTextSave.NAME:
 		activity_arguments = {}
-	tool_execution_started.emit(signal_turn_id, call_id, function_name, activity_arguments)
+	elif function_name == FileReferences.TOOL or function_name in IsolatedJob.TOOL_NAMES:
+		activity_arguments = {}
+	if private_tool_name:
+		result = "Error: The provider returned an invalid tool name."
+		outcome = "failed"
+		activity_arguments = {}
+	if not _turn_file_inventory.is_empty() and not activity_arguments.is_empty():
+		var encoded := JSON.stringify(activity_arguments)
+		var redacted := IsolatedJob.redact_ids(FileReferences.redact_ids(encoded))
+		if redacted != encoded:
+			activity_arguments = JSON.parse_string(redacted)
+	tool_execution_started.emit(signal_turn_id, call_id, activity_name, activity_arguments)
 	if expected_turn_id >= 0 and (_cancel_requested or not _owns_turn(expected_turn_id)):
 		var cancelled := _cancelled_tool_result(provider_id, function_name, arguments)
 		if _owns_turn(expected_turn_id):
-			tool_execution_completed.emit(signal_turn_id, call_id, function_name, cancelled["execution"], Time.get_ticks_msec() - started_at)
+			tool_execution_completed.emit(signal_turn_id, call_id, activity_name, cancelled["execution"], Time.get_ticks_msec() - started_at)
 		_executing_tool_call = false
 		return cancelled
 	if result.is_empty() and function_name in ["run_current_scene", "run_main_scene"]:
@@ -2509,6 +3205,15 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		if _cancel_requested and not execution.get("success", false): execution["outcome"] = "cancelled"
 		result = str(execution.get("model_content", execution.get("content", "Live Blender operation failed.")))
 		outcome = str(execution.get("outcome", "failed"))
+	elif result.is_empty() and function_name == FileReferences.TOOL:
+		var page := FileReferences.page(_listed_file_references(signal_turn_id), arguments) if _file_inventory_allowed(signal_turn_id) \
+			else {"error": "There is no file reference listing for this turn."}
+		if page.has("error"):
+			result = "Error: " + page["error"]
+			outcome = "failed"
+		else:
+			result = page["content"]
+			execution["content"] = "Listed file details only. The files remain uninspected."
 	elif result.is_empty() and function_name == AttachmentManager.NAME:
 		var response := {"error": AttachmentManager.UNAVAILABLE}
 		if _attachments_allowed(signal_turn_id):
@@ -2540,6 +3245,13 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		execution = await _run_configured_command(arguments, call_id, signal_turn_id, batch_mode)
 		result = execution["content"]
 		outcome = execution["outcome"]
+	elif result.is_empty() and function_name in IsolatedJob.TOOL_NAMES and function_name != IsolatedJob.IMPORT:
+		execution = await _run_isolated_tool(function_name, arguments, call_id, signal_turn_id, batch_mode) \
+			if from_validated_singleton and expected_turn_id > 0 else IsolatedJob.result("unavailable")
+		result = execution.get("model_content", execution["content"])
+		outcome = execution["outcome"]
+		if execution.has(IsolatedJob.Preview.FIELD):
+			visual_evidence[IsolatedJob.Preview.FIELD] = execution[IsolatedJob.Preview.FIELD]
 	elif result.is_empty() and function_name in ["find_project_symbols", "find_symbol_references"] and not _turn_allows_code_navigation():
 		result = "Error: This Cloud request snapshot does not advertise project code navigation. Refresh the catalog after the backend supports it; use existing read/search tools in the meantime."
 		outcome = "failed"
@@ -2570,6 +3282,10 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 	elif result.is_empty() and function_name == FileOperation.NAME and (_mode != AgentMode.BUILD or not _turn_allows_project_files() or not _owns_turn(signal_turn_id) or not Engine.is_editor_hint() or _proposals.has(call_id) or call_id.is_empty()):
 		result = "Error: Project file operations require an active, supported Work turn and a fresh call ID."
 		outcome = "failed"
+	elif result.is_empty() and function_name == IsolatedJob.IMPORT and (not from_validated_singleton or expected_turn_id <= 0 \
+			or not _turn_allows_project_files() or not _isolated_job_run_scope_active(signal_turn_id) or _asset_helper_executable().is_empty()):
+		result = IsolatedJob.MESSAGES["unavailable"]
+		outcome = "failed"
 	elif result.is_empty() and function_name == LocalAssetImport.NAME and (not _turn_allows_local_asset_import() or not _owns_turn(signal_turn_id) or not Engine.is_editor_hint()):
 		result = "Error: Local asset import is unavailable for this editor or request profile."
 		outcome = "failed"
@@ -2589,6 +3305,8 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		var proposal: Dictionary
 		if function_name == FileOperation.NAME:
 			proposal = FileOperation.new().prepare(call_id, arguments)
+		elif function_name == IsolatedJob.IMPORT:
+			proposal = _prepare_isolated_artifact_import(arguments, call_id, signal_turn_id)
 		elif function_name == ExternalTextSave.NAME:
 			var user_index := ImageAttachments.latest_user_index(message_history)
 			var user_text := str(message_history[user_index].get("content", "")) if user_index >= 0 else ""
@@ -2619,7 +3337,7 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		else:
 			proposal["_origin_turn_id"] = signal_turn_id
 			var permission_revision := _edit_permission_revision
-			var auto_apply := function_name not in [LocalAssetImport.NAME, FileOperation.NAME, ExternalTextSave.NAME] and _edit_permission(proposal, batch_mode) == "allow"
+			var auto_apply: bool = proposal.get("kind") not in ["local_asset", "project_files", "external_text"] and _edit_permission(proposal, batch_mode) == "allow"
 			var automatic_script: bool = auto_apply and ScriptChangeJournal.eligible(proposal)
 			var checkpoint := ScriptChangeJournal.prepare(proposal) if automatic_script else {}
 			proposal["_auto_apply"] = auto_apply
@@ -2724,10 +3442,14 @@ func _execute_tool_call(tool_call: Dictionary, expected_turn_id: int = -1, permi
 		_track_work_outcome(function_name, call_id, outcome, execution, arguments)
 	if expected_turn_id < 0 or _owns_turn(expected_turn_id):
 		if function_name in REVIEWED_MUTATION_TOOLS and outcome == "failed": usage_operation.emit(signal_turn_id, "failed_edit_operations")
-		tool_execution_completed.emit(signal_turn_id, call_id, function_name, execution, Time.get_ticks_msec() - started_at)
+		# Only a validated read-only batch can have another call. Its last
+		# receipt (or Stop/error settlement) persists the whole batch.
+		if more_reads and BATCHABLE_READ_ONLY_TOOLS.has(function_name):
+			execution["more_reads"] = true
+		tool_execution_completed.emit(signal_turn_id, call_id, activity_name, execution, Time.get_ticks_msec() - started_at)
 	# A Stop from a completion listener must wait for the batch to store its result.
 	_executing_tool_call = false
-	var receipt := {"call_id": provider_id, "name": function_name, "arguments": arguments, "result": result, "outcome": outcome, "execution": execution}
+	var receipt := {"call_id": provider_id, "name": activity_name, "arguments": arguments, "result": result, "outcome": outcome, "execution": execution}
 	receipt.merge(visual_evidence)
 	return receipt
 
@@ -3067,6 +3789,7 @@ func _recommended_run_action(snapshot: Dictionary, changed_since: bool) -> Strin
 func _proposal_for_review(proposal: Dictionary) -> Dictionary:
 	var review_copy := proposal.duplicate(true)
 	review_copy.erase("_file_transaction")
+	review_copy.erase("_artifact_current")
 	if proposal.get("kind") == "external_text": review_copy.erase("project_root")
 	if not str(proposal.get("reference_identity", "")).is_empty():
 		review_copy["source_path"] = proposal["reference_identity"]
@@ -3095,6 +3818,7 @@ func _clear_editor_proposals() -> void:
 	_session_activity_ids.clear()
 
 func _reset_turn_loop_state() -> void:
+	_evidence_only = false
 	_tool_calls_admitted = 0
 	_context_pressure_budget.clear()
 	_tool_loop_guard = ToolLoopGuardScript.new()
@@ -3145,8 +3869,9 @@ func _record_recovery_receipt(tool_result: Dictionary) -> void:
 	if _turn_tool_receipts.size() >= MAX_RECOVERY_RECEIPTS:
 		return
 	var outcome := str(tool_result.get("outcome", "completed")).left(32)
+	var name := str(tool_result.get("name", "unknown"))
 	_turn_tool_receipts.append({
-		"name": str(tool_result.get("name", "unknown")).left(80),
+		"name": name.left(80) if IsolatedJob.redact_ids(FileReferences.redact_ids(name)) == name else "unknown",
 		"outcome": outcome,
 		"uncertain": outcome in ["uncertain", "apply_recovery_required"] \
 			or tool_result.get("execution", {}).get("data", {}).get("uncertain") == true,
@@ -3228,7 +3953,7 @@ func _format_recovery_checkpoint() -> String:
 		if not name.is_valid_identifier():
 			name = "unknown_tool"
 		var outcome := str(receipt.get("outcome", "unknown"))
-		if outcome not in ["completed", "failed", "cancelled", "applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required", "rejected", "no_changes", "asset_copied", "asset_partial"]:
+		if outcome not in ["completed", "failed", "cancelled", "applied", "applied_recovery", "applied_editor", "saved_editor", "apply_recovery_required", "rejected", "no_changes", "asset_copied", "asset_partial", "limited"]:
 			outcome = "unknown"
 		lines.append("- %s: %s" % [name, outcome])
 	if not _loop_cleanup_outcome.is_empty():
@@ -3269,7 +3994,14 @@ func _tool_loop_view(result: Dictionary) -> Dictionary:
 	}
 	var execution: Dictionary = result.get("execution", {}) if typeof(result.get("execution")) == TYPE_DICTIONARY else {}
 	var data: Dictionary = execution.get("data", {}) if typeof(execution.get("data")) == TYPE_DICTIONARY else {}
-	if name == "observe_game_run" and not data.is_empty():
+	if name == IsolatedJob.NAME and execution.get("local_job") is Dictionary:
+		var report: Dictionary = execution["local_job"]
+		# Random per-attempt IDs do not make an identical measurement or
+		# failure new evidence. The reviewed attempt cap remains independent.
+		view["result"] = {"status": report["status"], "reason": report["reason"],
+			"excerpt": str(report.get("excerpt", "")).sha256_text(),
+			"preview": report.get("preview", {}).get("id", "")}
+	elif name == "observe_game_run" and not data.is_empty():
 		view["arguments"] = {"run_id": int(result.get("arguments", {}).get("run_id", 0))}
 		view["result"] = {
 			"run_id": int(data.get("run_id", 0)),
@@ -3414,7 +4146,7 @@ func _bounded_visible_provider_text(content: String) -> String:
 func _on_api_request_failed(request_id: int, error: Dictionary) -> void:
 	if not _owns_provider_request(request_id):
 		return
-	_set_support_request_failure(error)
+	_set_support_request_failure(error, "blocked_locally" if error.get("phase") == "local" else "failed")
 	var turn_id := _invalidate_turn_ownership()
 	var error_message := str(error.get("message", "The API request failed."))
 	var phase := str(error.get("phase", ""))
@@ -3474,12 +4206,17 @@ func _set_running(value: bool, turn_id: int = -1) -> void:
 		return
 	_is_running = value
 	if not value:
+		_prepared_request = {}
+		_turn_attachment_message_index = -1
 		var hosted_turn: bool = _turn_provider_config.get("provider") == "orca_cloud"
-		var had_files := attachments.available(turn_id)
+		var attachment_ids := attachments.active_ids(turn_id)
 		attachments.clear()
-		if had_files and not message_history.is_empty() and message_history[0].get("role") == "system":
+		if not attachment_ids.is_empty() and not message_history.is_empty() and message_history[0].get("role") == "system":
 			message_history[0]["content"] = _get_system_prompt()
 		var attachment_calls := {}
+		var retired_pairs := {}
+		var retired_private_messages: Array[int] = []
+		var had_file_inventory := not _turn_file_inventory.is_empty()
 		var active_user := ImageAttachments.latest_user_index(message_history)
 		for index in message_history.size():
 			var message = message_history[index]
@@ -3488,21 +4225,70 @@ func _set_running(value: bool, turn_id: int = -1) -> void:
 				for field in AttachmentManager.VISUAL_FIELDS:
 					message.erase(field)
 				if index <= active_user: continue
+				if message.get("content") is String:
+					var content: String = message["content"]
+					message["content"] = IsolatedJob.redact_ids(FileReferences.redact_ids(content) if had_file_inventory else content)
 				# Retire excerpts and query arguments only after the active protocol
 				# has settled. Provider call IDs can be reused in later batches.
 				if message.get("tool_calls") is Array:
 					attachment_calls.clear()
+					retired_pairs.clear()
+					var retained_calls: Array = []
 					for call in message["tool_calls"]:
-						if call is Dictionary and call.get("function") is Dictionary and call["function"].get("name") == AttachmentManager.NAME and call.get("id") is String:
-							var receipt_id := AttachmentManager.new_activity_id()
-							attachment_calls[call["id"]] = receipt_id
-							call["id"] = receipt_id
-							call["function"]["arguments"] = "{}"
-				elif message.get("role") == "tool" and attachment_calls.has(message.get("tool_call_id")):
-					var provider_id = message["tool_call_id"]
-					message["tool_call_id"] = attachment_calls[provider_id]
-					attachment_calls.erase(provider_id)
-					message["content"] = "Earlier attachment result omitted. Reattach for further inspection."
+						if call is Dictionary and call.get("id") is String and call.get("function") is Dictionary:
+							var name := str(call["function"].get("name", ""))
+							if name == FileReferences.TOOL or name in IsolatedJob.TOOL_NAMES \
+									or IsolatedJob.redact_ids(FileReferences.redact_ids(name)) != name:
+								retired_pairs[call["id"]] = ""
+								continue
+							var redacted_id := IsolatedJob.redact_ids(FileReferences.redact_ids(call["id"]) if had_file_inventory else call["id"])
+							if redacted_id != call["id"] or attachment_ids.any(func(handle): return call["id"].contains(handle)):
+								var local_id := AttachmentManager.new_activity_id()
+								retired_pairs[call["id"]] = local_id
+								call["id"] = local_id
+							var raw: String = call["function"]["arguments"]
+							call["function"]["arguments"] = IsolatedJob.redact_ids(FileReferences.redact_ids(raw) if had_file_inventory else raw)
+							if name == AttachmentManager.NAME:
+								var receipt_id := AttachmentManager.new_activity_id()
+								attachment_calls[call["id"]] = receipt_id
+								call["id"] = receipt_id
+								call["function"]["arguments"] = "{}"
+						retained_calls.append(call)
+					if retained_calls.size() != message["tool_calls"].size():
+						if not retained_calls.is_empty():
+							message["tool_calls"] = retained_calls
+						elif str(message.get("content", "")).strip_edges().is_empty():
+							retired_private_messages.append(index)
+						else:
+							message.erase("tool_calls")
+				elif message.get("role") == "tool":
+					var provider_id = message.get("tool_call_id")
+					if retired_pairs.has(provider_id):
+						var local_id: String = retired_pairs[provider_id]
+						if local_id.is_empty():
+							retired_private_messages.append(index)
+							continue
+						message["tool_call_id"] = local_id
+					if attachment_calls.has(message.get("tool_call_id")):
+						var id = message["tool_call_id"]
+						message["tool_call_id"] = attachment_calls[id]
+						attachment_calls.erase(id)
+						message["content"] = "Earlier attachment result omitted. Reattach for further inspection."
+		retired_private_messages.reverse()
+		for index in retired_private_messages:
+			message_history.remove_at(index)
+		_turn_file_inventory.clear()
+		_turn_file_profile = ""
+		_turn_file_project = ""
+		_turn_job_inputs.clear()
+		_turn_job_results.clear()
+		_turn_job_shares.clear()
+		_turn_job_scope = {}
+		_pending_job_review = {}
+		_turn_dependency = {}
+		_turn_document_opt_in = {}
+		_turn_document_shared = false
+		_turn_resource_status.clear()
 		_turn_provider_config.clear()
 		_turn_asset_references.clear()
 		_turn_commands.clear()
@@ -3513,7 +4299,7 @@ func _set_running(value: bool, turn_id: int = -1) -> void:
 	request_state_changed.emit(_active_turn_id if turn_id < 0 else turn_id, value)
 
 
-func _send_current_request() -> bool:
+func _send_current_request(user_message: Dictionary = {}) -> bool:
 	_current_stream_content = ""
 	# Reflect revocation in the next continuation without inserting a system
 	# message into the active tool-call/result protocol.
@@ -3539,21 +4325,43 @@ func _send_current_request() -> bool:
 			context_window = mini(context_window, NativeAudio.CONTEXT_WINDOW) if context_window > 0 else NativeAudio.CONTEXT_WINDOW
 	var policy: Dictionary = _turn_provider_config.get("hosted_context_policy", {})
 	var force_serial := _tool_batch_regeneration_attempts > 0
-	var prepared := ContextBudget.prepare(message_history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
+	# Budget a new user message without exposing it to session snapshots.
+	var history := message_history if user_message.is_empty() else message_history + [user_message]
+	var prepared := ContextBudget.prepare(history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
 	if not prepared.get("success", false) and not _turn_context_without_optional.is_empty() \
 		and _context_message_index >= 0 and _context_message_index < message_history.size():
 		# The explicit user message, root guidance, task state and active
 		# call/results stay intact. Omit only the automatic snapshot for this turn.
 		message_history[_context_message_index]["content"] = _turn_context_without_optional
 		_turn_context_without_optional = ""
-		prepared = ContextBudget.prepare(message_history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
+		prepared = ContextBudget.prepare(history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
+	# Local mixed-file turns can exhaust 32K listing the inputs. Before
+	# finalizing, try one smaller tool set without dropping any evidence,
+	# conversation boundaries or output reserves. Never change Cloud vocabulary.
+	if not prepared.get("success", false) and not _evidence_only and not _turn_file_inventory.is_empty() \
+			and (attachments.available(_active_turn_id) or not _turn_job_inputs.is_empty()) \
+			and _context_message_index >= 0 and _context_message_index < message_history.size() \
+			and _can_finalize_for_context_pressure(definitions):
+		var focused := _evidence_definitions(definitions)
+		if not focused.is_empty():
+			var context: Dictionary = message_history[_context_message_index]
+			var original_context: String = context["content"]
+			context["content"] += "\n\nContext pressure limited this turn to the evidence tools provided. Report unsupported edits for a new turn."
+			var retry := ContextBudget.prepare(history, focused, context_window, _turn_include_history_images,
+				hosted_output, policy, _turn_provider_config, force_serial)
+			if retry.get("success", false):
+				_evidence_only = true
+				definitions = focused
+				prepared = retry
+			else:
+				context["content"] = original_context
 	if not prepared.get("success", false) and _can_finalize_for_context_pressure(definitions):
 		_context_pressure_budget = {"estimated_tokens": int(prepared.get("estimated_tokens", 0)), "input_budget": int(prepared.get("input_budget", 0)), "context_limit": context_window, "output_reserve": int(prepared.get("final_reserve", 0)), "tool_reserve": int(prepared.get("tool_reserve", 0))}
 		if _enter_loop_finalization(LOOP_TRIGGER_CONTEXT_PRESSURE):
 			definitions = []
 			_refresh_request_prompt()
 			_begin_support_request_snapshot(false)
-			prepared = ContextBudget.prepare(message_history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
+			prepared = ContextBudget.prepare(history, definitions, context_window, _turn_include_history_images, hosted_output, policy, _turn_provider_config, force_serial)
 	var budget_turn_id := _active_turn_id
 	_last_request_budget = {
 		"estimated_tokens": int(prepared.get("estimated_tokens", 0)),
@@ -3565,6 +4373,8 @@ func _send_current_request() -> bool:
 	}
 	if not _context_pressure_budget.is_empty():
 		_last_request_budget["context_pressure"] = _context_pressure_budget.duplicate(true)
+	if _evidence_only and not _loop_final_request:
+		_last_request_budget["evidence_tools_only"] = true
 	_emit_session_usage(_last_usage_model)
 	if not _owns_turn(budget_turn_id):
 		return false
@@ -3575,9 +4385,8 @@ func _send_current_request() -> bool:
 			error += "\n\nRequest estimate: %d tokens; safe input budget: %d of %d, with %d output and %d tool-result tokens reserved." % [_last_request_budget["estimated_tokens"], _last_request_budget["input_budget"], context_window, _last_request_budget["output_reserve"], _last_request_budget["tool_reserve"]]
 		_finish_request_error(error)
 		return false
-	if prepared.get("compacted", false):
-		_remap_context_indices(int(prepared.get("removed_start", -1)), int(prepared.get("removed_count", 0)), int(prepared.get("inserted_count", 0)))
-		message_history = prepared.get("messages", []).duplicate(true)
+	_prepared_request = prepared
+	_prepared_request["initial"] = not user_message.is_empty()
 	_provider_request_id_serial += 1
 	_expected_provider_request_id = _provider_request_id_serial
 	var turn_id := _active_turn_id
@@ -3591,14 +4400,50 @@ func _send_current_request() -> bool:
 		return false
 	if _turn_provider_config.get("provider") == "orca_cloud":
 		_send_hosted_request(turn_id, request_id, definitions)
-		return true
-	api_client.send_chat_completion(message_history, definitions, _turn_provider_config, {
-		"allow_stream_options_retry": _tool_rounds == 0,
+	else:
+		_dispatch_prepared_request(request_id, definitions, _turn_provider_config)
+	return true
+
+
+func _dispatch_prepared_request(request_id: int, definitions: Array, config: Dictionary) -> void:
+	var messages: Array = _prepared_request["messages"]
+	# Lightweight test transports can bypass APIClient's local validation.
+	if not api_client.has_signal("request_prepared"):
+		_on_api_request_prepared(request_id)
+		if not _owns_provider_request(request_id):
+			return
+	var options := {
+		"allow_stream_options_retry": _tool_rounds == 0 and config.get("provider") != "orca_cloud",
 		"lifecycle_request_id": request_id,
 		"_orca_include_history_images": _turn_include_history_images,
-		"_orca_serial_tool_calls": force_serial
-	})
-	return true
+		"_orca_file_reference_request": not _turn_file_inventory.is_empty() or _turn_document_shared,
+		"_orca_serial_tool_calls": _tool_batch_regeneration_attempts > 0
+	}
+	if _turn_document_shared or not _turn_job_shares.is_empty():
+		var guard := _approved_isolated_evidence_current.bind(_active_turn_id)
+		if not guard.call():
+			_finish_request_error(IsolatedJob.MESSAGES["share_stale"])
+			return
+		options["_orca_isolated_job_share_guard"] = guard
+	api_client.send_chat_completion(messages, definitions, config, options)
+
+
+func _on_api_request_prepared(request_id: int) -> void:
+	if not _owns_provider_request(request_id) or _prepared_request.is_empty():
+		return
+	var prepared := _prepared_request
+	_prepared_request = {}
+	var messages: Array = prepared["messages"]
+	if prepared["compacted"]:
+		_remap_context_indices(prepared["removed_start"], prepared["removed_count"], prepared["inserted_count"])
+		message_history = messages
+	elif prepared["initial"]:
+		message_history.append(messages.back())
+	if prepared["initial"]:
+		var user: Dictionary = message_history.back()
+		if user.has("images") or user.has("script_references") or user.has("text_attachments") or not _turn_file_inventory.is_empty():
+			_turn_attachment_message_index = message_history.size() - 1
+		submission_admitted.emit(_active_turn_id)
 
 
 func _refresh_request_prompt() -> void:
@@ -3609,6 +4454,7 @@ func _refresh_request_prompt() -> void:
 
 func _send_hosted_request(turn_id: int, request_id: int, definitions: Array) -> void:
 	if account_service == null:
+		_set_support_request_failure({"category": "internal", "phase": "local"}, "blocked_locally")
 		_finish_request_error("Connect your Orca account in Settings → Account.")
 		return
 	var config := _turn_provider_config.duplicate(true)
@@ -3616,10 +4462,11 @@ func _send_hosted_request(turn_id: int, request_id: int, definitions: Array) -> 
 	if not _owns_turn(turn_id) or _expected_provider_request_id != request_id:
 		return
 	if not auth.get("success", false):
+		_set_support_request_failure({"category": "internal", "phase": "local"}, "blocked_locally")
 		_finish_request_error("Your Orca connection could not be refreshed. Reconnect in Account; completed work has not been replayed.")
 		return
 	config["api_key"] = auth["token"]
-	api_client.send_chat_completion(message_history, definitions, config, {"allow_stream_options_retry": false, "lifecycle_request_id": request_id, "_orca_include_history_images": _turn_include_history_images, "_orca_serial_tool_calls": _tool_batch_regeneration_attempts > 0})
+	_dispatch_prepared_request(request_id, definitions, config)
 
 
 func _on_cloud_metadata(request_id: int, metadata: Dictionary) -> void:
@@ -3671,12 +4518,23 @@ func _remap_context_indices(removed_start: int, removed_count: int, inserted_cou
 	if removed_start < 0 or removed_count <= 0:
 		return
 	var removed_end := removed_start + removed_count
-	for field in REQUEST_CONTEXT_INDEX_FIELDS:
+	for field in REQUEST_CONTEXT_INDEX_FIELDS + [&"_turn_attachment_message_index"]:
 		var index: int = get(field)
 		if index >= removed_end:
 			set(field, index - removed_count + inserted_count)
 		elif index >= removed_start:
 			set(field, -1)
+
+func _evidence_tool(name: String) -> bool:
+	if name in [AttachmentManager.NAME, FileReferences.TOOL, "read_file", "read_gdscript_function", "find_project_files"]:
+		return true
+	return name != IsolatedJob.IMPORT and name in IsolatedJob.TOOL_NAMES \
+		and _turn_job_scope.get("runner", {}).get("runtime_id") == IsolatedJob.Preview.PYTHON_RUNTIME_ID
+
+
+func _evidence_definitions(definitions: Array) -> Array:
+	return definitions.filter(func(tool): return _evidence_tool(tool["function"]["name"]))
+
 
 func _get_tool_definitions() -> Array:
 	if not _turn_allows_tools():
@@ -3685,6 +4543,27 @@ func _get_tool_definitions() -> Array:
 	if _attachments_allowed(_active_turn_id):
 		definitions.append(AttachmentManager.definition(attachments.has_pdf(), _turn_include_history_images,
 			attachments.has_large_text(), attachments.has_media(), attachments.has_video(), attachments.asset_sections()))
+	var offer_job := _isolated_job_review_available(_active_turn_id)
+	if _file_inventory_allowed(_active_turn_id):
+		definitions.append(FileReferences.definition(offer_job))
+	if offer_job:
+		definitions.append(IsolatedJob.definition(_turn_job_scope["runner"]["runtime_id"], _turn_dependency.get("record", {}),
+			_turn_job_scope["previews"], _isolated_job_allows_multiple_inputs()))
+	if _isolated_job_run_scope_active(_active_turn_id) and not _turn_job_scope["tools"].is_empty():
+		var has_ready_input := _turn_job_inputs.values().any(_job_input_ready)
+		if has_ready_input:
+			definitions.append(IsolatedJob.environment_definition())
+			var dependency: Dictionary = _turn_job_scope["resources"].get(IsolatedResource.PREPARE, {})
+			if offer_job and _dependency_offer_status(dependency) == "review_required":
+				definitions.append(IsolatedResource.definition(IsolatedResource.PREPARE, dependency))
+		var current_jobs := _turn_job_results.values().filter(func(job): return _isolated_job_inputs_current(job["inputs"]))
+		if not current_jobs.is_empty():
+			definitions.append(IsolatedJob.inspect_definition(_turn_job_scope["previews"]))
+			if current_jobs.any(func(job): return job["report"].has("preview") \
+					and not job.get("import_offered", false)) and not _asset_helper_executable().is_empty():
+				definitions.append(IsolatedJob.import_definition())
+	if _isolated_documentation_allowed(_active_turn_id) and not _turn_resource_status.has(IsolatedResource.DOCUMENTATION):
+		definitions.append(IsolatedResource.definition(IsolatedResource.DOCUMENTATION, _turn_job_scope["resources"][IsolatedResource.DOCUMENTATION]))
 	if _mode == AgentMode.BUILD and _turn_allows_local_asset_import():
 		definitions.append(LocalAssetImport.definition())
 	if _mode == AgentMode.BUILD and _turn_allows_project_files():
@@ -3750,7 +4629,7 @@ func _get_tool_definitions() -> Array:
 			elif function.get("name") == "list_directory":
 				properties.erase("include_sidecars")
 				function["description"] = "Lists bounded sorted files/directories inside the project, with explicit omissions and truncation."
-	return definitions
+	return _evidence_definitions(definitions) if _evidence_only else definitions
 
 
 func _turn_allows_mcp() -> bool:
@@ -3812,6 +4691,60 @@ func _profile_allows_attachments(profile: Dictionary) -> bool:
 func _attachments_allowed(turn_id: int) -> bool:
 	return _owns_turn(turn_id) and not _cancel_requested and not _loop_final_request and attachments.available(turn_id) and _profile_allows_attachments(_turn_provider_config) \
 		and (_turn_provider_config.get("provider") != "orca_cloud" or (not attachments.has_pdf() and not attachments.has_media() and not attachments.has_assets()))
+
+
+func file_reference_profile_key() -> String:
+	return _file_reference_profile_key(_capture_provider_config())
+
+
+func file_reference_snapshots_lost(index: int = -1) -> void:
+	# Keep the admitted metadata and paging order; retire only snapshot authority.
+	if index == -1:
+		_turn_job_inputs.clear()
+		for entry in _turn_file_inventory:
+			entry["state"] = "metadata_only"
+	elif index >= 0 and index < _turn_file_inventory.size():
+		var entry: Dictionary = _turn_file_inventory[index]
+		_turn_job_inputs.erase(entry["id"])
+		entry["state"] = "metadata_only"
+
+
+func revoke_changed_file_reference_profile() -> void:
+	if _turn_file_profile.is_empty() and _isolated_job_opt_in.is_empty():
+		return
+	var current := file_reference_profile_key()
+	if not _turn_file_profile.is_empty() and _turn_file_profile != current:
+		_turn_file_profile = ""
+	if not _isolated_job_opt_in.is_empty() and _isolated_job_opt_in["profile"] != current:
+		set_isolated_job_review_enabled(false)
+
+
+func _file_reference_profile_key(profile: Dictionary) -> String:
+	var provider := str(profile.get("provider", ""))
+	if not _session_allows_auto_apply or provider in ["", "orca_cloud"] or not _profile_allows_tools(profile) \
+			or _connection_setup_for_profile(profile).get("status") != "ready" \
+			or not EndpointPolicy.authorize_profile(provider, profile).get("success", false):
+		return ""
+	return JSON.stringify([provider, profile.get("model"), profile.get("base_url"), profile.get("api_mode"),
+		profile.get("continuation_style"), profile.get("reasoning_effort"), profile.get("api_key")]).sha256_text()
+
+
+func _file_inventory_allowed(turn_id: int, allow_finalization: bool = false) -> bool:
+	if not _turn_file_inventory.is_empty():
+		revoke_changed_file_reference_profile()
+	return _owns_turn(turn_id) and not _cancel_requested and (allow_finalization or not _loop_final_request) and _turn_allows_tools() \
+		and not _turn_file_inventory.is_empty() and _turn_file_project == ProjectSettings.globalize_path("res://") \
+		and not _turn_file_profile.is_empty()
+
+
+func _listed_file_references(turn_id: int) -> Array:
+	if not _isolated_job_review_available(turn_id):
+		return _turn_file_inventory
+	var entries := _turn_file_inventory.duplicate(true)
+	for entry in entries:
+		if _job_input_ready(_turn_job_inputs.get(entry["id"], {})):
+			entry["ops"].append(IsolatedJob.NAME)
+	return entries
 
 
 func _turn_allows_asset_references() -> bool:
@@ -3955,6 +4888,10 @@ func _finish_request_error(message: String, ending_turn_id: int = -1) -> void:
 	var context_pressure_failure := _loop_final_trigger_reason == LOOP_TRIGGER_CONTEXT_PRESSURE
 	var checkpoint_content := _format_recovery_checkpoint()
 	_clear_work_mode_request_state()
+	# A failed pre-tool attachment turn may return to the composer. Keep the
+	# attempted send in the visible transcript, but never resend it as context.
+	if not _turn_has_tool_history and _turn_attachment_message_index >= 0:
+		_remove_request_context_message(_turn_attachment_message_index)
 	_clear_turn_context()
 	_last_failure_checkpointed = _checkpoint_interrupted_tool_turn(checkpoint_content)
 	if _turn_has_tool_history and not _last_failure_checkpointed: _reset_session_edit_authority(false)
@@ -3975,6 +4912,7 @@ func _finish_request_error(message: String, ending_turn_id: int = -1) -> void:
 
 
 func _reset_session_edit_authority(resumable: bool) -> void:
+	set_isolated_job_review_enabled(false)
 	_session_allows_auto_apply = resumable
 	_project_auto_apply_paused = false
 	_session_workspace.clear()
@@ -4299,7 +5237,7 @@ func _valid_continuation(continuation: Array) -> bool:
 	if not TextAttachments.validate_messages(continuation).is_empty():
 		return false
 	for message in continuation:
-		if typeof(message) != TYPE_DICTIONARY or message.has(AttachmentManager.PAGE_FIELD) or message.has(AttachmentManager.FRAME_FIELD):
+		if not message is Dictionary or AttachmentManager.has_private_message_fields(message) or message.has(FileReferences.FIELD):
 			return false
 		if str(message.get("role", "")) not in ["user", "assistant"] or typeof(message.get("content")) != TYPE_STRING:
 			return false

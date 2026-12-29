@@ -13,7 +13,7 @@ UI_FILES = (
     "settings_view", "chat_window", "history_view", "change_card",
     "input_map_change_card", "main_scene_change_card", "project_settings_change_card",
     "scene_change_card", "external_text_save_card", "tool_activity_card", "tool_activity_group", "card_header", "task_list_panel",
-    "mode_switch_card", "image_attachment_tray",
+    "mode_switch_card", "isolated_job_review_card", "isolated_tools_panel", "image_attachment_tray",
     "script_reference_tray", "connection_setup_panel", "update_panel", "support_card", "startup_check_card",
     "local_asset_import_card", "asset_reference_panel", "configured_commands_panel", "configured_command_card", "project_file_card",
 )
@@ -103,25 +103,43 @@ class TranslationCatalogTest(unittest.TestCase):
         tooltip = chat.split("func _sync_image_button(", 1)[1].split("\nfunc ", 1)[0]
         labels = [ast.literal_eval(s) for s in STRING.findall(tooltip) if s[1].isupper()]
         labels.extend(re.findall(r'const \w+_ERROR := "([^"]+)"', files))
+        references = (ROOT / "scripts" / "file_references.gd").read_text(encoding="utf-8")
+        labels.extend(ast.literal_eval(s) for s in re.findall(r'const (?:\w+_ERROR|\w+_DETAILS|DETAILS|DRAFT_EXPIRED|EXPIRED_ACTIVITY) := ("[^"]+")', references))
+        freeze_errors = chat.split("func _reference_status_message(", 1)[1].split("\nfunc ", 1)[0]
+        labels.extend(re.findall(r'return "([^"]+)"', freeze_errors))
         manager = (ROOT / "scripts" / "attachment_manager.gd").read_text(encoding="utf-8")
         labels.extend(re.findall(r'const \w+_ERROR := "([^"]+)"', manager))
         worker = (ROOT / "scripts" / "pdf_attachment_worker.gd").read_text(encoding="utf-8")
         labels.extend(re.findall(r'const (?:\w+_ERROR|FAILED|CANCELLED) := "([^"]+)"', worker))
         errors = worker.split("const ERRORS := {", 1)[1].split("\n}", 1)[0]
         labels.extend(re.findall(r'"[^"]+": "([^"]+)"', errors))
+        media_worker = (ROOT / "scripts" / "media_attachment_worker.gd").read_text(encoding="utf-8")
+        media_errors = media_worker.split("const ERRORS := {", 1)[1].split("\n}", 1)[0]
+        labels.extend(re.findall(r'"video_(?:duration|index)": "([^"]+)"', media_errors))
         labels.extend(["Inspect attachments", "List attachments", "Read attachment", "Search attachment",
                        "Render PDF page", "PDF documents", "PDF · %d bytes",
                        "Choose up to four images and four other files or scripts.",
                        "Preparing Orca’s verified PDF worker. Send again when it’s ready.",
-                       "%s · PDF · %d bytes\nReattach for another turn.",
-                       "%s · PDF · %d bytes\nThe model can inspect this PDF during the sending turn.",
                        "Video files", "Audio files", "Media · %d bytes", "Sample video frame", "Measure audio levels",
                        "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept.",
-                       "%s · Media · %d bytes\nReattach for another turn.",
-                       "%s · Media · %d bytes\nThe model can inspect this media during the sending turn.",
                        "3D assets, fonts and ZIP archives", "Structured asset · %d bytes",
                        "List asset structure", "Inspect ZIP entry",
-                       "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."])
+                       "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept.",
+                       "Full text on Send", "Full text attached", "Searchable this turn", "Script source",
+                       "Script snapshot", "PDF pages", "Video samples", "Audio levels", "Structure only",
+                       "ZIP entries", "Uninspected", "File receipt", "List file references",
+                       "Reattach for another turn.", "Unsaved editor snapshot", "Saved disk snapshot",
+                       "A bounded source snapshot is sent when you press Send.", "\nPartial source: lines 1–%d of %d",
+                       "Reference only · %d bytes\nReattach to list this file in a later turn.",
+                       "Reference only · %d bytes\nFrozen locally and still uninspected. An isolated job needs separate Run approval.",
+                       "The model can request page text or selected page images this turn.\nImages require confirmed vision. Local OCR is unavailable.",
+                       "The model can request stream details and audio levels this turn.\nSelected video frames require confirmed vision.",
+                       "The model can request stream details and audio levels this turn.",
+                       "A compatible Agent can inspect this WAV locally.\nOrca asks before sending an eligible WAV in full to OpenAI’s audio model.",
+                       "The model can request structure and eligible ZIP text excerpts this turn.",
+                       "The model can inspect structure this turn. Dependencies stay unopened.",
+                       "Listed file details only. The files remain uninspected.",
+                       "Choose up to four images, four files or scripts, and 24 file references."])
         labels.extend(re.findall(r'\{"error": "([^"]+)"\}', files))
         self.assertGreaterEqual(len(labels), 8)
         self.assertEqual(sorted(set(labels) - catalog.keys()), [])
@@ -133,6 +151,31 @@ class TranslationCatalogTest(unittest.TestCase):
         errors = re.findall(r'(?:return|error =)\s+"([^"\n]+)"', settings)
         self.assertTrue(errors)
         self.assertEqual(sorted(set(errors) - catalog.keys()), [])
+
+    def test_isolated_job_review_details_and_status_have_translations(self):
+        catalog = parse_po((ROOT / "translations" / "es.po").read_text(encoding="utf-8"))
+        card = (ROOT / "scripts" / "isolated_job_review_card.gd").read_text(encoding="utf-8")
+        proposal = (ROOT / "scripts" / "isolated_job_proposal.gd").read_text(encoding="utf-8")
+        resources = (ROOT / "scripts" / "isolated_resource_proposal.gd").read_text(encoding="utf-8")
+        templates = re.findall(r'^\s+\[("(?:[^"\\]|\\.)*"), \[', card, re.M)
+        templates += re.findall(r'(?:details\.insert\(\d+, |details\.(?:append|push_front)\(|details\[\d+\] = |status\.append\()\[("(?:[^"\\]|\\.)*"),', card)
+        # Model-facing tool receipts are protocol text and deliberately never localized.
+        messages = proposal.split("const MESSAGES :=", 1)[1].split("\n}", 1)[0]
+        messages += '\nconst HISTORY_SUMMARY := ' + re.search(
+            r'^const HISTORY_SUMMARY := ("(?:[^"\\]|\\.)*")$', proposal, re.M
+        )[1]
+        messages += resources.split("const MESSAGES :=", 1)[1].split("\n}", 1)[0]
+        templates += re.findall(r'(?:=|":) ("(?:[^"\\]|\\.)*")', messages)
+        templates += re.findall(r'^\s+\[("(?:[^"\\]|\\.)*"),\s*$', card, re.M)
+        labels = {ast.literal_eval(line) for line in templates} | {
+            "List isolated tools", "Inspect isolated result", "Listed verified isolated tools.",
+            "Prepare isolated dependency", "Look up isolated documentation",
+            "Import isolated preview", "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s",
+            "Apply copies these exact preview bytes. Godot import is verified separately.",
+        }
+        self.assertIn("\nLocal log preview: %d of %d observed bytes.", labels)
+        self.assertIn("There is no eligible isolated job result for this turn.", labels)
+        self.assertEqual(sorted(labels - catalog.keys()), [])
 
 
 if __name__ == "__main__":

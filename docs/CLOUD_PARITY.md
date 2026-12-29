@@ -53,6 +53,16 @@ change asks for a model refresh rather than a user compatibility probe.
 
 ## Verification and delivery
 
+The unreleased file-reference inventory and Work Freeze are local/BYOK
+workflows. Managed large-text attachments require the authenticated Boolean
+`text_attachments` capability on an Agent-ready profile; it grants no PDF,
+media or structured asset inspection. Older catalogs keep their previously
+supported tools. Experimental isolated Python analysis, Share, artifact import,
+dependency preparation and documentation lookup are local/BYOK Work features
+only, unavailable on Cloud even with the large-text capability. Synthetic Cloud responses
+exercise the plugin's capability checks; Cloud availability requires its own
+contract and acceptance.
+
 The permanent normal-editor `cloud_context_editor_test.gd` compares direct Foundry
 and Cloud with the same project vocabulary and real linked coin placement. It uses
 synthetic provider replies, an image, packed native tiles, actual source journals,

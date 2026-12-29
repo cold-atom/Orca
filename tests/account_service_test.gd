@@ -422,11 +422,19 @@ func _run() -> void:
 	var transport := CapturingClient.new()
 	controller.set_api_client_for_testing(transport)
 	service._tokens["expires_at"] = 0
-	check(controller.send_user_message("A cancellable hosted request."), "owned authentication wait begins")
+	var auth_draft := [{"name": "connection.txt", "content": "AUTH_PENDING_FIXTURE"}]
+	var earlier: Array = controller.snapshot_session_state().continuation
+	check(controller.send_user_message("A cancellable hosted request.", [], [], auth_draft), "owned authentication wait begins")
+	check(controller.snapshot_session_state().continuation == earlier, "pending managed authorization must not expose the draft to session saves")
 	controller.cancel_current_request()
 	for frame in 4:
 		await process_frame
-	check(not controller.is_busy() and transport.calls == 0, "Stop during refresh launches no orphan inference")
+	check(not controller.is_busy() and transport.calls == 0 and controller.snapshot_session_state().continuation == earlier,
+		"Stop during refresh launches no orphan inference or saves the abandoned draft")
+	controller.profile = profile.merged({"hosted_identity": "different-account"}, true)
+	check(controller.send_user_message("Request with stale identity.", [], [], auth_draft)
+		and not controller.is_busy() and transport.calls == 0 and controller.snapshot_session_state().continuation == earlier
+		and controller.support_request_metadata().get("outcome") == "blocked_locally", "failed managed authorization leaves the draft out of continuation")
 	controller.free()
 	check(not service._accept_tokens({"access_token": "bad\nheader"}), "invalid credentials denied")
 	await service.sign_out()

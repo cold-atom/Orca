@@ -15,6 +15,8 @@ const ExternalTextSaveCard = preload("res://addons/orca/scripts/external_text_sa
 const ProjectFileCard = preload("res://addons/orca/scripts/project_file_card.gd")
 const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
 const ConfiguredCommandCard = preload("res://addons/orca/scripts/configured_command_card.gd")
+const IsolatedJobReviewCard = preload("res://addons/orca/scripts/isolated_job_review_card.gd")
+const IsolatedJob = preload("res://addons/orca/scripts/isolated_job_proposal.gd")
 const AgentController = preload("res://addons/orca/scripts/agent_controller.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const DiagnosticsService = preload("res://addons/orca/scripts/diagnostics_service.gd")
@@ -33,6 +35,8 @@ const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 const ImageAttachmentTray = preload("res://addons/orca/scripts/image_attachment_tray.gd")
 const ScriptReferences = preload("res://addons/orca/scripts/script_references.gd")
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
+const FileReferences = preload("res://addons/orca/scripts/file_references.gd")
+const ReferenceSnapshots = preload("res://addons/orca/scripts/file_reference_snapshots.gd")
 const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
 const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
@@ -60,6 +64,7 @@ const WORKING_ANIMATION_PHASES := 11
 const SCROLL_FOLLOW_FRAMES := 4
 const GROUPABLE_TOOL_NAMES := {
 	AttachmentManager.NAME: true,
+	FileReferences.TOOL: true,
 	"list_directory": true,
 	"read_file": true,
 	"search_files": true,
@@ -194,6 +199,7 @@ var _working_status_label: Label
 var _working_squares: Array[Panel] = []
 var _working_phase := -1
 var _tool_cards: Dictionary = {}
+var _turn_isolated_cards: Array[IsolatedJobReviewCard] = []
 var _active_tool_group
 var _tool_groups_by_call_id: Dictionary = {}
 var _task_tool_arguments: Dictionary = {}
@@ -226,6 +232,20 @@ var _scroll_follow_frames := 0
 var _draft_images: Array = []
 var _draft_script_paths: Array = []
 var _draft_files: Array = []
+# Canonical selection paths serve only as draft-local deduplication keys.
+# Only the metadata values are passed to the tray; neither goes to Send.
+var _draft_file_references: Dictionary = {}
+var _reference_snapshots: ReferenceSnapshots
+var _reference_expiry: Timer
+var _reference_profile := ""
+var _reference_epoch := 0
+var _reference_freeze_dialog: ConfirmationDialog
+var _reference_freeze_picker: ConfirmationDialog
+var _reference_freeze_multiple_button: Button
+var _reference_freeze_offer := {}
+var _reference_freeze_error := ""
+var _reference_copying := false
+var _active_file_references := {}
 var _native_audio_dialog: ConfirmationDialog
 var _native_audio_confirmation := {}
 var _pdf_helper: AttachmentHelper
@@ -235,7 +255,7 @@ var _attachment_tray: PanelContainer
 var _image_picker: FileDialog
 var _image_preview: AcceptDialog
 var _preview_texture: TextureRect
-var _submitted_image_draft: Dictionary = {}
+var _submitted_draft: Dictionary = {}
 var _image_drop_target: Control
 var _image_drop_cue: PanelContainer
 var _image_drop_timer: Timer
@@ -337,7 +357,7 @@ func _ready() -> void:
 	prompt_input.text_changed.connect(_queue_prompt_height_sync)
 	resized.connect(_on_dock_resized)
 
-	agent_controller = AgentController.new()
+	agent_controller = _new_agent_controller()
 	add_child(agent_controller)
 	if analytics_service != null:
 		agent_controller.usage_turn_accepted.connect(analytics_service.accept_turn)
@@ -372,11 +392,16 @@ func _ready() -> void:
 	model_catalog_service = ModelCatalogService.new()
 	add_child(model_catalog_service)
 	model_catalog_service.metadata_updated.connect(_on_model_metadata_updated)
+	agent_controller.submission_admitted.connect(_on_turn_submission_admitted)
 	agent_controller.message_received.connect(_on_turn_message_received)
 	agent_controller.error_occurred.connect(_on_turn_error_occurred)
 	agent_controller.tool_execution_started.connect(_on_turn_tool_execution_started)
 	agent_controller.tool_execution_completed.connect(_on_turn_tool_execution_completed)
 	agent_controller.command_review_requested.connect(_on_command_review_requested)
+	agent_controller.isolated_job_review_requested.connect(_on_isolated_job_review_requested)
+	agent_controller.isolated_job_share_requested.connect(_on_isolated_job_review_requested.bind("share"))
+	agent_controller.isolated_resource_review_requested.connect(_on_isolated_job_review_requested.bind("resource"))
+	agent_controller.isolated_job_progress.connect(_on_isolated_job_progress)
 	agent_controller.edit_proposed.connect(_on_turn_edit_proposed)
 	agent_controller.edit_resolved.connect(_on_edit_resolved)
 	agent_controller.texture_import_stale_changed.connect(_on_texture_import_stale_changed)
@@ -404,6 +429,7 @@ func _ready() -> void:
 	settings_view.analytics_service = analytics_service
 	settings_view.hide()
 	add_child(settings_view)
+	settings_view.isolated_tools_panel.bind_session(agent_controller, _reference_snapshots)
 	settings_view.extensions_view.blender_panel.preview_attachment_requested.connect(_attach_blender_preview)
 	settings_view.extensions_view.blender_panel.chat_requested.connect(agent_controller.reconsider_omitted_workspace)
 	settings_view.done_requested.connect(_on_settings_done)
@@ -457,6 +483,7 @@ func _process(_delta: float) -> void:
 
 func _exit_tree() -> void:
 	_clear_native_audio_confirmation()
+	_reset_reference_preparation()
 	if agent_controller != null:
 		agent_controller.cancel_current_request()
 	if mcp_service != null:
@@ -623,6 +650,14 @@ func _on_prompt_focus_changed(focused: bool) -> void:
 
 
 func _setup_image_attachments() -> void:
+	_reference_snapshots = _new_reference_snapshots()
+	_reference_snapshots.lost.connect(_on_reference_broker_lost)
+	add_child(_reference_snapshots)
+	_reference_expiry = Timer.new()
+	_reference_expiry.wait_time = 1.0
+	_reference_expiry.ignore_time_scale = true
+	_reference_expiry.timeout.connect(_expire_file_references)
+	add_child(_reference_expiry)
 	# MarginContainer owns its direct children's rectangles. A plain Control host
 	# keeps the positioned tray out of that layout contract and contributes no minimum size.
 	var overlay_host := Control.new()
@@ -642,6 +677,15 @@ func _setup_image_attachments() -> void:
 	_script_reference_tray.open_requested.connect(_open_script_reference)
 	_script_reference_tray.preview_requested.connect(_show_text_preview)
 	_script_reference_tray.hide()
+	_reference_freeze_multiple_button = Button.new()
+	_reference_freeze_multiple_button.name = "FreezeMultipleFiles"
+	_reference_freeze_multiple_button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Localization.bind(_reference_freeze_multiple_button, &"text", "Freeze multiple files…")
+	_reference_freeze_multiple_button.pressed.connect(_show_reference_freeze_picker)
+	_reference_freeze_multiple_button.hide()
+	var composer_content := prompt_input.get_parent()
+	composer_content.add_child(_reference_freeze_multiple_button)
+	composer_content.move_child(_reference_freeze_multiple_button, 0)
 	_setup_image_intake(overlay_host)
 	composer.resized.connect(_position_attachment_tray)
 	composer.item_rect_changed.connect(_position_attachment_tray)
@@ -737,9 +781,11 @@ func _close_image_picker() -> void:
 func _attachment_input_available() -> bool:
 	if _image_picker != null or not main_content.is_visible_in_tree() or not _session_resumable or not prompt_input.editable:
 		return false
+	if _reference_copying or (_reference_snapshots != null and _reference_snapshots.busy()):
+		return false
 	if get_last_exclusive_window() != get_window() or mode_overlay.visible:
 		return false
-	for dialog in [_image_preview, _new_session_dialog, _workspace_popup]:
+	for dialog in [_image_preview, _new_session_dialog, _workspace_popup, _reference_freeze_picker, _reference_freeze_dialog]:
 		if dialog != null and dialog.visible:
 			return false
 	return true
@@ -763,17 +809,19 @@ func _selected_image_capability() -> String:
 
 
 func _has_draft_attachments() -> bool:
-	return not _draft_images.is_empty() or not _draft_script_paths.is_empty() or not _draft_files.is_empty()
+	return not _draft_images.is_empty() or not _draft_script_paths.is_empty() \
+		or not _draft_files.is_empty() or not _draft_file_references.is_empty()
 
 
 # Hover is lexical only. External paths are accepted solely from the active
 # picker, never from a Control's arbitrary drag payload.
 func _attachment_batch(paths, from_picker: bool = false) -> Dictionary:
-	if not _attachment_input_available() or typeof(paths) not in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY] or paths.is_empty() or paths.size() > ImageAttachments.MAX_IMAGES + TextAttachments.MAX_FILES:
-		return {"error": "Choose up to four images and four other files or scripts."}
+	if not _attachment_input_available() or typeof(paths) not in [TYPE_ARRAY, TYPE_PACKED_STRING_ARRAY] or paths.is_empty() or paths.size() > ImageAttachments.MAX_IMAGES + TextAttachments.MAX_FILES + FileReferences.MAX_FILES:
+		return {"error": "Choose up to four images, four files or scripts, and 24 file references."}
 	var images: Array = []
 	var files: Array = []
 	var scripts := _draft_script_paths.duplicate()
+	var reference_paths := {}
 	for raw in paths:
 		if typeof(raw) != TYPE_STRING or raw.is_empty() or raw.length() > 4096:
 			return {"error": TextAttachments.PATH_ERROR}
@@ -790,27 +838,38 @@ func _attachment_batch(paths, from_picker: bool = false) -> Dictionary:
 				path = localized
 		if path.simplify_path() != path or path.contains("\\") or path.to_utf8_buffer().has(0):
 			return {"error": TextAttachments.PATH_ERROR}
-		if path.get_extension().to_lower() in ["png", "jpg", "jpeg", "webp"]:
+		var extension := path.get_extension().to_lower()
+		if extension in ImageAttachments.EXTENSIONS:
 			images.append(path)
 		elif path.begins_with("res://") and path.get_extension() == "gd":
 			if not ScriptReferences.path_error(path).is_empty():
 				return {"error": TextAttachments.PATH_ERROR}
 			if path not in scripts:
 				scripts.append(path)
-		elif TextAttachments.valid_name(path if path.begins_with("res://") else path.get_file()):
+		elif TextAttachments.supports_extension(extension):
+			if not TextAttachments.valid_name(path if path.begins_with("res://") else path.get_file()):
+				return {"error": TextAttachments.PATH_ERROR}
 			files.append(path)
 		else:
-			return {"error": TextAttachments.PATH_ERROR}
+			var error := FileReferences.path_error(path)
+			if not error.is_empty():
+				return {"error": error}
+			reference_paths[path] = true
+	var reference_count := _draft_file_references.merged(reference_paths).size()
+	if reference_count > FileReferences.MAX_FILES:
+		return {"error": FileReferences.QUOTA_ERROR}
 	if scripts.size() + _draft_files.size() + files.size() > TextAttachments.MAX_FILES:
 		return {"error": TextAttachments.COUNT_ERROR}
 	if not images.is_empty():
 		var error := _image_intake_error(images.size())
 		if not error.is_empty():
 			return {"error": error}
-	return {"images": images, "scripts": scripts, "files": files}
+	return {"images": images, "scripts": scripts, "files": files, "reference_paths": reference_paths}
 
 
 func _attach_files(paths, from_picker: bool = false) -> bool:
+	if not _draft_file_references.is_empty():
+		_expire_file_references()
 	var batch := _attachment_batch(paths, from_picker)
 	if batch.has("error"):
 		_show_image_intake_error(batch["error"])
@@ -820,6 +879,29 @@ func _attach_files(paths, from_picker: bool = false) -> bool:
 		if path not in _draft_script_paths and not ScriptReferences.path_error(path, true).is_empty():
 			_show_image_intake_error(TextAttachments.PATH_ERROR)
 			return false
+	var file_references := _draft_file_references.duplicate()
+	var observations: Array = []
+	var profile := _current_reference_profile()
+	var anchor_sources: bool = not profile.is_empty() and agent_controller.get_mode() == AgentController.AgentMode.BUILD \
+		and ReferenceSnapshots.supported()
+	for path in batch["reference_paths"]:
+		if file_references.has(path):
+			continue
+		var result := FileReferences.prepare(path)
+		if result.has("error"):
+			_show_image_intake_error(result["error"])
+			return false
+		var record: Dictionary = result["file"]
+		record["selected_at"] = Time.get_ticks_msec()
+		file_references[path] = record
+		if anchor_sources:
+			var token := Crypto.new().generate_random_bytes(16).hex_encode()
+			record["selection"] = token
+			observations.append({"token": token, "path": ProjectSettings.globalize_path(path),
+				"project": path.begins_with("res://"), "bytes": record["bytes"]})
+	if not FileReferences.valid_records(FileReferences.receipts(file_references.values())):
+		_show_image_intake_error(FileReferences.QUOTA_ERROR)
+		return false
 	var files := _draft_files.duplicate()
 	var remaining := AttachmentManager.MAX_TOTAL
 	var remaining_pdf := PdfWorker.MAX_TOTAL
@@ -851,15 +933,56 @@ func _attach_files(paths, from_picker: bool = false) -> bool:
 			_show_image_intake_error(str(result.get("error", "Could not prepare image.")))
 			return false
 		images.append(result["image"])
+	if not observations.is_empty():
+		_observe_reference_batch(observations, profile, files, batch["scripts"], file_references, images)
+		return true
+	return _commit_attachment_batch(files, batch["scripts"], file_references, images)
+
+
+func _commit_attachment_batch(files: Array, scripts: Array, file_references: Dictionary, images: Array) -> bool:
 	if not images.is_empty() and not _accept_prepared_images(images):
 		return false
-	if files.size() != _draft_files.size() or batch["scripts"] != _draft_script_paths:
+	# Broker observation can finish after a reference in the copied draft expired.
+	var expired := _take_expired_reference_records(file_references, Time.get_ticks_msec())
+	_release_reference_records(expired.values())
+	var draft_expired := expired.keys().any(func(path): return _draft_file_references.has(path))
+	var attachments_changed: bool = files.size() != _draft_files.size() or scripts != _draft_script_paths
+	if attachments_changed or file_references != _draft_file_references:
 		_draft_files = files
-		_draft_script_paths = batch["scripts"]
+		_draft_script_paths.assign(scripts)
+		_draft_file_references = file_references
+		if not _draft_file_references.is_empty() and _reference_expiry.is_stopped():
+			_reference_expiry.start()
 		_refresh_script_reference_tray()
-		if files.any(TextAttachments.is_pdf):
+		if attachments_changed and files.any(TextAttachments.is_pdf):
 			_prepare_pdf_worker()
+	if draft_expired:
+		_show_image_intake_error(FileReferences.DRAFT_EXPIRED)
 	return true
+
+
+func _observe_reference_batch(observations: Array, profile: String, files: Array, scripts: Array, references: Dictionary, images: Array) -> void:
+	var session = _session.get("id")
+	var epoch := _reference_epoch
+	_reference_profile = profile
+	var status := await _reference_snapshots.observe(observations)
+	var tokens := observations.map(func(entry): return entry["token"])
+	if not is_inside_tree() or is_queued_for_deletion() or epoch != _reference_epoch or session != _session.get("id") or profile != _current_reference_profile() \
+			or agent_controller.get_mode() != AgentController.AgentMode.BUILD or not _session_resumable or not main_content.is_visible_in_tree():
+		_reference_snapshots.forget(tokens)
+		return
+	if status == "unavailable":
+		# Unsupported filesystems/runtime can still provide metadata. No
+		# selection token or byte authority is available in this case.
+		for record in references.values():
+			if record.get("selection") in tokens:
+				record.erase("selection")
+				record["freeze_error"] = FileReferences.UNAVAILABLE_ERROR
+	elif status != "ok":
+		_show_image_intake_error(_reference_status_message(status))
+		return
+	if not _commit_attachment_batch(files, scripts, references, images):
+		_reference_snapshots.forget(tokens)
 
 
 func _prepare_pdf_worker(retry: bool = false) -> void:
@@ -1038,10 +1161,18 @@ func _prepare_script_references() -> Dictionary:
 
 
 func _remove_script_reference(index: int) -> void:
-	if index >= 0 and index < _draft_script_paths.size():
+	if index < 0 or _reference_copying or (_reference_snapshots != null and _reference_snapshots.busy()):
+		return
+	if index < _draft_script_paths.size():
 		_draft_script_paths.remove_at(index)
-	elif index >= _draft_script_paths.size() and index < _draft_script_paths.size() + _draft_files.size():
-		_draft_files.remove_at(index - _draft_script_paths.size())
+	else:
+		var file_index := index - _draft_script_paths.size()
+		if file_index < _draft_files.size():
+			_draft_files.remove_at(file_index)
+		elif file_index - _draft_files.size() < _draft_file_references.size():
+			var path: String = _draft_file_references.keys()[file_index - _draft_files.size()]
+			_release_reference_records([_draft_file_references[path]])
+			_draft_file_references.erase(path)
 	_refresh_script_reference_tray()
 
 
@@ -1060,7 +1191,17 @@ func _refresh_script_reference_tray() -> void:
 	var records: Array = []
 	for path in _draft_script_paths:
 		records.append({"filepath": path})
-	_script_reference_tray.configure(records + _draft_files)
+	records.append_array(_draft_files)
+	var profile := _current_reference_profile() if not _draft_file_references.is_empty() else ""
+	var eligible := 0
+	for path in _draft_file_references:
+		var record: Dictionary = _draft_file_references[path]
+		var reason := _reference_freeze_reason(path, record, profile)
+		if reason.is_empty() and record.get("state") != "ready":
+			eligible += 1
+		records.append(record.merged({"draft_path": path, "freeze_reason": reason}))
+	_reference_freeze_multiple_button.visible = eligible >= 2
+	_script_reference_tray.configure(records)
 	call_deferred("_position_attachment_tray")
 	_sync_send_availability()
 
@@ -1091,6 +1232,389 @@ func _cancel_attachment_intake() -> void:
 	_end_image_drag()
 
 
+func _new_reference_snapshots() -> ReferenceSnapshots:
+	return ReferenceSnapshots.new()
+
+
+func _new_agent_controller() -> AgentController:
+	return AgentController.new()
+
+
+func _current_reference_profile() -> String:
+	return agent_controller.file_reference_profile_key() if agent_controller is AgentController and _session_resumable else ""
+
+
+func _reference_freeze_reason(path: String, record: Dictionary, profile: String) -> String:
+	if _reference_selection_expired(record, Time.get_ticks_msec()):
+		return FileReferences.DRAFT_EXPIRED
+	if profile.is_empty():
+		return FileReferences.PROFILE_ERROR
+	if agent_controller.get_mode() != AgentController.AgentMode.BUILD:
+		return FileReferences.WORK_ERROR
+	if record.get("state") == "ready":
+		return ""
+	if record.has("freeze_error"):
+		return record["freeze_error"]
+	if not ReferenceSnapshots.supported():
+		return FileReferences.UNAVAILABLE_ERROR
+	if not record.has("selection") or _reference_profile != profile:
+		return FileReferences.RESELECT_ERROR
+	if path.begins_with("res://") and EditorContext.has_unsaved_file(path):
+		return TextAttachments.DIRTY_ERROR
+	return ""
+
+
+func _show_reference_freeze(path: String, record: Dictionary) -> void:
+	if not _attachment_input_available():
+		return
+	_reference_freeze_error = ""
+	_reference_freeze_offer = _new_reference_freeze_offer({path: record.duplicate()}, _current_reference_profile())
+	_prepare_reference_freeze_dialog("Freeze selected file?", "Freeze")
+	_reference_freeze_dialog.popup_message(
+		"Freeze “%s” (%d bytes) as a private temporary copy outside the project?\n\n%s\n\nOn Send, the model can list file details. A program needs separate Run approval. The copy expires at turn end or 15 minutes after selection, whichever comes first.",
+		[FileReferences.safe_name(record["name"]), int(record["bytes"]), path])
+
+
+func _show_reference_freeze_picker() -> void:
+	if not _attachment_input_available():
+		return
+	_expire_file_references()
+	var profile := _current_reference_profile()
+	var entries := {}
+	for path in _draft_file_references:
+		var record: Dictionary = _draft_file_references[path]
+		if record.get("state") != "ready" and _reference_freeze_reason(path, record, profile).is_empty():
+			entries[path] = record.duplicate()
+	if entries.size() < 2:
+		_refresh_script_reference_tray()
+		return
+	var offer := _new_reference_freeze_offer(entries, profile)
+	_reference_freeze_picker = preload("res://addons/orca/scripts/bounded_confirmation.gd").new()
+	add_child(_reference_freeze_picker)
+	Localization.bind(_reference_freeze_picker, &"title", "Choose files to freeze")
+	var review := _reference_freeze_picker.get_ok_button()
+	Localization.bind(review, &"text", "Review")
+	review.disabled = true
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	_reference_freeze_picker.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.add_child(list)
+	var instruction := Label.new()
+	instruction.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	Localization.bind(instruction, &"text", "Choose 2 to %d draft files to review.", [FileReferences.MAX_FREEZE_BATCH])
+	list.add_child(instruction)
+	var choices := {}
+	for path in entries:
+		var choice := CheckBox.new()
+		choice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		choice.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		Localization.bind(choice, &"text", "%s\n%d bytes", [ProjectSettings.globalize_path(path), int(entries[path]["bytes"])])
+		list.add_child(choice)
+		choices[path] = choice
+	for choice in choices.values():
+		choice.toggled.connect(_sync_reference_freeze_picker.bind(choices, review))
+	_reference_freeze_picker.confirmed.connect(_review_reference_freeze_selection.bind(_reference_freeze_picker, choices, offer))
+	_reference_freeze_picker.canceled.connect(_close_reference_freeze_picker)
+	_reference_freeze_picker.body.hide()
+	_reference_freeze_picker.popup_message("")
+
+
+func _sync_reference_freeze_picker(_checked: bool, choices: Dictionary, review: Button) -> void:
+	var count := choices.values().filter(func(choice): return choice.button_pressed).size()
+	review.disabled = count < 2 or count > FileReferences.MAX_FREEZE_BATCH
+	for choice in choices.values():
+		choice.disabled = count >= FileReferences.MAX_FREEZE_BATCH and not choice.button_pressed
+
+
+func _close_reference_freeze_picker() -> void:
+	if is_instance_valid(_reference_freeze_picker):
+		var picker := _reference_freeze_picker
+		_reference_freeze_picker = null
+		picker.hide()
+		picker.queue_free()
+
+
+func _review_reference_freeze_selection(picker: ConfirmationDialog, choices: Dictionary, offer: Dictionary) -> void:
+	if picker != _reference_freeze_picker:
+		return
+	var selected := {}
+	for path in choices:
+		if choices[path].button_pressed:
+			selected[path] = offer["entries"][path]
+	_close_reference_freeze_picker()
+	if selected.size() < 2 or selected.size() > FileReferences.MAX_FREEZE_BATCH or not _reference_freeze_context_current(offer):
+		return
+	for path in selected:
+		var error := _reference_freeze_entry_error(path, selected[path], offer["profile"])
+		if not error.is_empty():
+			_show_reference_freeze_result(selected, path, error)
+			return
+	_reference_freeze_error = ""
+	offer["entries"] = selected
+	_reference_freeze_offer = offer
+	_prepare_reference_freeze_dialog("Freeze selected files?", "Freeze")
+	_reference_freeze_dialog.dialog_hide_on_ok = false
+	var parts := [["Make %d private temporary copies outside the project?\n\n", [selected.size()]]]
+	for path in selected:
+		parts.append(["%s\n%d bytes", [ProjectSettings.globalize_path(path), int(selected[path]["bytes"])]])
+		parts.append(["\n\n", []])
+	parts.append(["Copies finish one at a time. If a copy fails or you cancel, completed copies stay frozen. Each copy expires at turn end or 15 minutes after its own selection, whichever comes first.\n\nOn Send, the model can list file details. A program needs separate Run approval.", []])
+	_reference_freeze_dialog.popup_message("")
+	Localization.bind_parts(_reference_freeze_dialog.body, &"text", parts)
+
+
+func _new_reference_freeze_offer(entries: Dictionary, profile: String) -> Dictionary:
+	return {"entries": entries, "profile": profile, "session": _session.get("id"), "epoch": _reference_epoch}
+
+
+func _prepare_reference_freeze_dialog(title: String, action: String) -> void:
+	if not is_instance_valid(_reference_freeze_dialog):
+		_reference_freeze_dialog = preload("res://addons/orca/scripts/bounded_confirmation.gd").new()
+		add_child(_reference_freeze_dialog)
+		_reference_freeze_dialog.confirmed.connect(_confirm_reference_freeze)
+		_reference_freeze_dialog.canceled.connect(_cancel_reference_freeze)
+	Localization.bind(_reference_freeze_dialog.get_ok_button(), &"text", action)
+	Localization.bind(_reference_freeze_dialog, &"title", title)
+	_reference_freeze_dialog.dialog_hide_on_ok = true
+	_reference_freeze_dialog.get_ok_button().show()
+	_reference_freeze_dialog.get_cancel_button().show()
+
+
+func _reference_freeze_context_current(offer: Dictionary) -> bool:
+	return is_inside_tree() and not is_queued_for_deletion() and offer["epoch"] == _reference_epoch \
+		and offer["session"] == _session.get("id") and _session_resumable and main_content.is_visible_in_tree() \
+		and prompt_input.editable and agent_controller.get_mode() == AgentController.AgentMode.BUILD \
+		and not offer["profile"].is_empty() and offer["profile"] == _current_reference_profile()
+
+
+func _reference_freeze_entry_error(path: String, entry: Dictionary, profile: String) -> String:
+	if _reference_selection_expired(entry, Time.get_ticks_msec()):
+		return FileReferences.DRAFT_EXPIRED
+	var record: Dictionary = _draft_file_references.get(path, {})
+	if record.get("selection") != entry["selection"] or record.get("selected_at") != entry["selected_at"] \
+			or record.get("bytes") != entry["bytes"] or record.get("state") == "ready":
+		return FileReferences.CHANGED_ERROR
+	return _reference_freeze_reason(path, record, profile)
+
+
+func _confirm_reference_freeze() -> void:
+	if _reference_freeze_offer.is_empty() or _reference_copying:
+		return
+	var offer := _reference_freeze_offer
+	_expire_file_references()
+	if not is_same(offer, _reference_freeze_offer):
+		return
+	if not _reference_freeze_context_current(offer):
+		_cancel_reference_freeze()
+		return
+	var entries: Dictionary = offer["entries"]
+	var multiple := entries.size() > 1
+	for path in entries:
+		var error := _reference_freeze_entry_error(path, entries[path], offer["profile"])
+		if not error.is_empty():
+			_cancel_reference_freeze()
+			if multiple:
+				_show_reference_freeze_result(entries, path, error)
+			return
+	_reference_copying = true
+	Localization.bind(_reference_freeze_dialog, &"title", "Freezing selected files" if multiple else "Freezing selected file")
+	if not multiple:
+		_reference_freeze_dialog.popup_message("Copied %d of %d bytes.", [0, int(entries.values()[0]["bytes"])])
+	_reference_freeze_dialog.get_ok_button().hide()
+	_reference_freeze_dialog.get_cancel_button().grab_focus()
+	var stopped_path := ""
+	var error := ""
+	for path in entries:
+		offer["copying_path"] = path
+		_reference_freeze_dialog.body.get_v_scroll_bar().value = 0
+		_set_reference_progress(0, int(entries[path]["bytes"]))
+		# Give the editor a frame to paint progress and handle Cancel before
+		# each private command. The broker rechecks this exact revision.
+		await get_tree().process_frame
+		if not is_same(offer, _reference_freeze_offer) or not is_inside_tree() or is_queued_for_deletion():
+			return
+		error = await _freeze_reference_entry(offer, path, entries[path])
+		if not is_same(offer, _reference_freeze_offer) or not is_inside_tree() or is_queued_for_deletion():
+			return
+		if not error.is_empty():
+			stopped_path = path
+			break
+	_reference_copying = false
+	_reference_freeze_offer = {}
+	_reference_freeze_dialog.hide()
+	_expire_file_references()
+	_refresh_script_reference_tray()
+	if multiple and _reference_freeze_context_current(offer):
+		_show_reference_freeze_result(entries, stopped_path, error)
+	elif not error.is_empty() and error not in [FileReferences.FREEZE_CANCELLED, FileReferences.DRAFT_EXPIRED]:
+		_reference_freeze_error = error
+		_show_image_intake_error(error)
+
+
+func _reference_freeze_dispatch_error(offer: Dictionary, path: String, entry: Dictionary) -> String:
+	if offer.get("cancelled", false):
+		return FileReferences.FREEZE_CANCELLED
+	if not _reference_freeze_context_current(offer):
+		return FileReferences.RESELECT_ERROR
+	return _reference_freeze_entry_error(path, entry, offer["profile"])
+
+
+func _freeze_reference_entry(offer: Dictionary, path: String, entry: Dictionary) -> String:
+	var error := _reference_freeze_dispatch_error(offer, path, entry)
+	if not error.is_empty():
+		return error
+	if _reference_snapshots.busy():
+		return "File reference preparation is busy. Try Freeze again when it finishes."
+	var token: String = entry["selection"]
+	var status := await _reference_snapshots.freeze(token, _show_reference_progress.bind(int(entry["bytes"])))
+	if not is_same(offer, _reference_freeze_offer) or not is_inside_tree() or is_queued_for_deletion():
+		return FileReferences.FREEZE_CANCELLED
+	error = _reference_freeze_dispatch_error(offer, path, entry)
+	var record: Dictionary = _draft_file_references.get(path, {})
+	if error.is_empty() and status == "ok" and _reference_snapshots.has_frozen_revision(token):
+		record["state"] = "ready"
+		return ""
+	if error.is_empty():
+		error = FileReferences.UNAVAILABLE_ERROR if status == "ok" else _reference_status_message(status)
+	if status in ["ok", "discarded", "changed", "unavailable"]:
+		_reference_snapshots.forget([token])
+		if record.get("selection") == token:
+			record.erase("selection")
+			if error != FileReferences.FREEZE_CANCELLED:
+				record["freeze_error"] = error
+	return error
+
+
+func _show_reference_freeze_result(entries: Dictionary, stopped_path: String, error: String) -> void:
+	var frozen := 0
+	for path in entries:
+		var record: Dictionary = _draft_file_references.get(path, {})
+		if record.get("state") == "ready" and record.get("selection") == entries[path]["selection"]:
+			frozen += 1
+	_prepare_reference_freeze_dialog("Freeze result", "Done")
+	_reference_freeze_dialog.get_cancel_button().hide()
+	if error.is_empty():
+		_reference_freeze_dialog.popup_message("Frozen: %d of %d requested files.", [frozen, entries.size()])
+	else:
+		_reference_freeze_dialog.popup_message("Frozen: %d of %d requested files.\n\nStopped at:\n%s\n\n%s",
+			[frozen, entries.size(), ProjectSettings.globalize_path(stopped_path), Localization.source(error)])
+
+
+func _show_reference_progress(copied: int, count: int) -> void:
+	if is_instance_valid(_reference_freeze_dialog) and _reference_freeze_dialog.visible and copied >= 0 and copied <= count:
+		_set_reference_progress(copied, count)
+
+
+func _set_reference_progress(copied: int, count: int) -> void:
+	var entries: Dictionary = _reference_freeze_offer["entries"]
+	if entries.size() > 1:
+		var path: String = _reference_freeze_offer["copying_path"]
+		Localization.bind(_reference_freeze_dialog.body, &"text", "File %d of %d\n\n%s\n\nCopied %d of %d bytes.",
+			[entries.keys().find(path) + 1, entries.size(), ProjectSettings.globalize_path(path), copied, count])
+	else:
+		Localization.bind(_reference_freeze_dialog.body, &"text", "Copied %d of %d bytes.", [copied, count])
+
+
+func _cancel_reference_freeze() -> void:
+	if is_instance_valid(_reference_freeze_dialog):
+		_reference_freeze_dialog.hide()
+	if _reference_copying:
+		_reference_freeze_offer["cancelled"] = true
+		_reference_snapshots.cancel_freeze()
+	else:
+		_reference_freeze_offer = {}
+
+
+func _reference_status_message(status: String) -> String:
+	match status:
+		"cancelled", "discarded": return FileReferences.FREEZE_CANCELLED
+		"changed": return FileReferences.CHANGED_ERROR
+		"quota": return FileReferences.QUOTA_ERROR
+		"file": return FileReferences.FILE_ERROR
+		"busy": return "Close applications writing to the selected file and select it again."
+		"space": return "Not enough space to freeze the file. Your draft has been kept."
+		"timeout": return "The file copy took too long. Your draft has been kept."
+		"unavailable": return FileReferences.UNAVAILABLE_ERROR
+	return "The private file copy could not be prepared. Your draft has been kept."
+
+
+func _release_reference_records(records: Array) -> void:
+	if not records.is_empty() and is_instance_valid(_reference_snapshots):
+		_reference_snapshots.forget(records.map(func(record): return record.get("selection", "")))
+
+
+func _reset_reference_preparation() -> void:
+	_reference_epoch += 1
+	_close_reference_freeze_picker()
+	_cancel_reference_freeze()
+	_reference_freeze_offer = {}
+	_reference_copying = false
+	if is_instance_valid(_reference_snapshots):
+		_reference_snapshots.close()
+	_reference_profile = ""
+	if agent_controller is AgentController:
+		agent_controller.file_reference_snapshots_lost()
+	# Retain the user's labels and prompt, but leave no usable snapshot when
+	# the permission that enabled Work selection or Freeze changes.
+	for collection in [_draft_file_references, _submitted_draft.get("references", {}), _active_file_references]:
+		for record in collection.values():
+			record.erase("state")
+			record.erase("selection")
+			record.erase("freeze_error")
+
+
+func _on_reference_broker_lost() -> void:
+	if _reference_copying:
+		_show_image_intake_error(FileReferences.UNAVAILABLE_ERROR)
+	_reset_reference_preparation()
+	_refresh_script_reference_tray()
+
+
+func _reference_selection_expired(record: Dictionary, now: int) -> bool:
+	return now - int(record.get("selected_at", now)) >= FileReferences.DRAFT_TTL_MS
+
+
+func _take_expired_reference_records(records: Dictionary, now: int) -> Dictionary:
+	var expired := {}
+	for path in records.keys():
+		var record: Dictionary = records[path]
+		if _reference_selection_expired(record, now):
+			expired[path] = record
+			records.erase(path)
+	return expired
+
+
+func _expire_file_references() -> void:
+	_reference_snapshots.check_alive()
+	if not _reference_profile.is_empty() and _reference_profile != _current_reference_profile():
+		_reset_reference_preparation()
+		_refresh_script_reference_tray()
+	var now := Time.get_ticks_msec()
+	var expired_draft := _take_expired_reference_records(_draft_file_references, now)
+	if not expired_draft.is_empty():
+		var entries: Dictionary = _reference_freeze_offer.get("entries", {})
+		# An expired review must be reopened. During a batch, retire only
+		# the expired token; the broker cancels a copy of that token if active.
+		if (not _reference_copying or entries.size() == 1) and expired_draft.keys().any(
+				func(path): return entries.has(path) and entries[path]["selection"] == expired_draft[path].get("selection")):
+			_cancel_reference_freeze()
+		_release_reference_records(expired_draft.values())
+	var submitted: Dictionary = _submitted_draft.get("references", {})
+	for collection in [submitted, _active_file_references]:
+		var expired := _take_expired_reference_records(collection, now).values()
+		_release_reference_records(expired)
+		for record in expired:
+			agent_controller.file_reference_snapshots_lost(record["inventory_index"])
+	if not expired_draft.is_empty():
+		_refresh_script_reference_tray()
+		_show_image_intake_error(FileReferences.DRAFT_EXPIRED)
+	if _draft_file_references.is_empty() and _active_file_references.is_empty() and submitted.is_empty():
+		_reference_expiry.stop()
+
+
 func _remove_draft_image(index: int) -> void:
 	if index >= 0 and index < _draft_images.size():
 		_draft_images.remove_at(index)
@@ -1114,7 +1638,7 @@ func _position_attachment_tray() -> void:
 	if task_list_panel != null and task_list_panel.visible:
 		anchor.y = minf(anchor.y, task_list_panel.global_position.y)
 	_attachment_tray.global_position = anchor - Vector2(0, UiMetrics.scaled(68))
-	if _script_reference_tray != null and (not _draft_script_paths.is_empty() or not _draft_files.is_empty()):
+	if _script_reference_tray != null and _script_reference_tray.visible:
 		if not _draft_images.is_empty():
 			anchor.y -= UiMetrics.scaled(68)
 		_script_reference_tray.size = Vector2(composer.size.x, _script_reference_tray.height_for_width(composer.size.x))
@@ -1136,7 +1660,25 @@ func _show_text_preview(record: Dictionary) -> void:
 	var pdf := TextAttachments.is_pdf(record)
 	var media := TextAttachments.is_media(record)
 	var asset := TextAttachments.is_asset(record)
-	if pdf:
+	if record.get("kind") == FileReferences.KIND:
+		var path: String = record.get("draft_path", "")
+		if not path.is_empty():
+			_expire_file_references()
+			if not _draft_file_references.has(path):
+				return
+			var draft: Dictionary = _draft_file_references[path]
+			var reason := _reference_freeze_reason(path, draft, _current_reference_profile())
+			if reason.is_empty() and draft.get("state") != "ready":
+				_show_reference_freeze(path, draft)
+				return
+			var detail := FileReferences.READY_DETAILS if draft.get("state") == "ready" else FileReferences.DETAILS
+			_preview_text.text = Localization.message(detail) % int(record["bytes"])
+			_preview_text.text += "\n\n" + path
+			if not reason.is_empty():
+				_preview_text.text += "\n\n" + Localization.message(reason)
+		else:
+			_preview_text.text = Localization.message(FileReferences.EXPIRED_DETAILS) % int(record["bytes"])
+	elif pdf:
 		var info := Localization.message("PDF · %d bytes") % TextAttachments.byte_count(record)
 		var detail := AttachmentManager.EXPIRED_ERROR
 		if record.has("snapshot"):
@@ -1211,7 +1753,8 @@ func _sync_composer_availability() -> void:
 
 func _sync_image_button(capability: String) -> void:
 	var text_full := _draft_files.size() + _draft_script_paths.size() >= TextAttachments.MAX_FILES
-	image_button.disabled = not _session_resumable or (text_full and (capability != "supported" or _draft_images.size() >= ImageAttachments.MAX_IMAGES))
+	var references_full := _draft_file_references.size() >= FileReferences.MAX_FILES
+	image_button.disabled = not _session_resumable or (text_full and references_full and (capability != "supported" or _draft_images.size() >= ImageAttachments.MAX_IMAGES))
 	image_icon_view.self_modulate = Color(0.34, 0.36, 0.39, 0.55) if image_button.disabled else Color(0.8, 0.82, 0.85)
 	image_button.mouse_default_cursor_shape = Control.CURSOR_ARROW if image_button.disabled else Control.CURSOR_POINTING_HAND
 	if not _session_resumable:
@@ -1219,6 +1762,7 @@ func _sync_image_button(capability: String) -> void:
 		return
 	var parts := [["Attach UTF-8 text up to 1 MiB. Files over 64 KiB require attachment tools and share excerpts for one turn. Drag project files from Godot's FileSystem.\nGodot imports desktop files dropped here and can overwrite project files with the same name.", []]]
 	parts.append(["PDFs up to 8 MiB use attachment tools for one turn. Selected pages can be rendered for vision-capable models.", []])
+	parts.append(["Choose All Files in the picker to add unfamiliar formats as local references.", []])
 	if text_full:
 		parts.append([TextAttachments.COUNT_ERROR, []])
 	if capability == "unsupported":
@@ -1305,8 +1849,19 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 		return
 	if not _session_resumable:
 		return
+	if _reference_copying or (_reference_snapshots != null and _reference_snapshots.busy()):
+		_show_image_intake_error(FileReferences.BUSY_ERROR)
+		return
+	if not _draft_file_references.is_empty():
+		var reference_count := _draft_file_references.size()
+		_expire_file_references()
+		if _draft_file_references.size() != reference_count:
+			return
 	var text := prompt_input.text.strip_edges()
 	if text.is_empty() and not _has_draft_attachments():
+		return
+	if not _draft_file_references.is_empty() and _current_reference_profile().is_empty():
+		_show_image_intake_error(FileReferences.PROFILE_ERROR)
 		return
 	var setup: Dictionary = agent_controller.connection_setup()
 	if setup.get("status") != "ready":
@@ -1326,7 +1881,24 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 		_show_image_intake_error(str(prepared.get("error", "Could not prepare script references.")))
 		return
 	var references: Array = prepared["references"]
-	var attachment_error: String = agent_controller.submission_error(_draft_images, references, _draft_files, audio_confirmation)
+	var file_reference_draft := _draft_file_references
+	var file_paths := file_reference_draft.keys()
+	var file_records := file_reference_draft.values()
+	var file_receipts := FileReferences.receipts(file_records)
+	var inventory: Array = []
+	var frozen_revisions: Array = []
+	for index in file_receipts.size():
+		var record: Dictionary = file_records[index]
+		# The original row index stays bound to each selection when its peers expire.
+		record["inventory_index"] = index
+		var state: String = record.get("state", "metadata_only")
+		inventory.append(file_receipts[index].merged({"state": state}))
+		frozen_revisions.append({
+			"broker": _reference_snapshots, "revision": record["selection"],
+			"expires_at": int(record["selected_at"]) + FileReferences.DRAFT_TTL_MS,
+			"local_path": file_paths[index],
+		} if state == "ready" and record.has("selection") else {})
+	var attachment_error: String = agent_controller.submission_error(_draft_images, references, _draft_files, audio_confirmation, inventory)
 	if attachment_error == NativeAudio.CONSENT_ERROR:
 		var confirmation: Dictionary = agent_controller.native_audio_confirmation(_draft_images, _draft_files)
 		if not confirmation.is_empty():
@@ -1341,27 +1913,72 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 				attachment_error = "Preparing Orca’s verified PDF worker. Send again when it’s ready."
 		_add_message("Attachments", attachment_error, Color.INDIAN_RED, "error")
 		return
+	if text.is_empty() and not file_receipts.is_empty():
+		text = FileReferences.DEFAULT_PROMPT
 	var images := _draft_images.duplicate(true)
 	var files := _draft_files.duplicate(true)
-	var receipts := AttachmentManager.receipts(files)
 	var script_paths := _draft_script_paths.duplicate()
-	var previous_session := _session.duplicate(true)
-	_submitted_image_draft = {"text": text, "images": images, "script_paths": script_paths, "files": files} if _has_draft_attachments() else {}
+	var event := _message_event("User", text, "user", "complete")
+	if not images.is_empty():
+		event["images"] = images
+	if not references.is_empty():
+		event["script_references"] = references
+	if not files.is_empty():
+		event["text_attachments"] = AttachmentManager.receipts(files)
+	if not file_receipts.is_empty():
+		event[FileReferences.FIELD] = file_receipts
+	# Keep the draft and its event private until the controller admits the send.
+	_submitted_draft = {"text": prompt_input.text, "images": images, "script_paths": script_paths,
+		"files": files, "references": file_reference_draft, "event": event}
 	_clear_prompt_input()
 	prompt_input.placeholder_text = "Describe what you want to build or fix..."
-	_has_session_content = true
-	_sync_metrics_visibility()
-	var event := _message_event("User", text, "user", "complete")
+	_turn_had_tools = false
+	_turn_had_mode_request = false
+	_set_request_active(true)
+	_show_working_indicator("Thinking")
+	_draft_images.clear()
+	_draft_script_paths.clear()
+	_draft_files.clear()
+	_draft_file_references = {}
+	_refresh_attachment_tray()
+	_refresh_script_reference_tray()
+	if not agent_controller.send_user_message(text, images, references, files, audio_confirmation, inventory, frozen_revisions):
+		_restore_submitted_draft()
+		_submitted_draft.clear()
+		_set_request_active(false)
+		_remove_transient_card()
+		_add_message("Attachments", "Submission was not accepted. Your draft has been kept.", Color.INDIAN_RED, "error")
+
+
+func _on_turn_submission_admitted(turn_id: int) -> void:
+	if turn_id != _active_turn_id or not _submitted_draft.has("event"):
+		return
+	var event: Dictionary = _submitted_draft["event"]
+	_submitted_draft.erase("event")
+	var images: Array = event.get("images", [])
+	var references: Array = event.get("script_references", [])
+	var receipts: Array = event.get("text_attachments", [])
+	var file_receipts: Array = event.get(FileReferences.FIELD, [])
+	_active_file_references = _submitted_draft.get("references", {})
+	_submitted_draft.erase("references") # Admitted references never return to a later draft.
+	if not _active_file_references.is_empty():
+		_expire_file_references()
+	if images.is_empty() and references.is_empty() and receipts.is_empty() and file_receipts.is_empty():
+		_submitted_draft.clear() # Only attachment drafts are recovered after admission.
+	var text: String = event["text"]
 	var user_label := _add_message("User", text, Color.LIGHT_SKY_BLUE, "user", event)
 	_add_message_images(user_label, images)
-	_add_message_script_references(user_label, references + receipts)
-	var user_panel := _response_panel(user_label)
+	_add_message_script_references(user_label, references + receipts + file_receipts)
+	if is_instance_valid(_transient_card):
+		chat_feed.move_child(_response_panel(user_label), _transient_card.get_index())
 	_ensure_session()
 	var summary := text
-	if summary.is_empty() and not script_paths.is_empty():
-		summary = script_paths[0].get_file()
-	if summary.is_empty() and not files.is_empty():
-		summary = files[0]["name"].get_file()
+	if summary.is_empty() and not references.is_empty():
+		summary = references[0]["filepath"].get_file()
+	if summary.is_empty() and not receipts.is_empty():
+		summary = receipts[0]["name"].get_file()
+	if summary.is_empty() and not file_receipts.is_empty():
+		summary = file_receipts[0]["name"]
 	if str(_session.get("last_prompt", "")).is_empty():
 		_session["title"] = _session_title(summary)
 	_session["last_prompt"] = summary.left(240)
@@ -1370,37 +1987,8 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}) -> void:
 	_session["model"] = Config.get_model()
 	_session["clean"] = false
 	_session["resumable"] = not _session_resume_tainted
-	_turn_had_tools = false
-	_turn_had_mode_request = false
-	if not images.is_empty():
-		event["images"] = images
-	if not references.is_empty():
-		event["script_references"] = references
-	if not files.is_empty():
-		event["text_attachments"] = receipts
 	_append_session_event(event)
-	_set_request_active(true)
-	_show_working_indicator("Thinking")
-	_draft_images.clear()
-	_draft_script_paths.clear()
-	_draft_files.clear()
-	_refresh_attachment_tray()
-	_refresh_script_reference_tray()
-	if not agent_controller.send_user_message(text, images, references, files, audio_confirmation):
-		_set_request_active(false)
-		_remove_transient_card()
-		if prompt_input.text.is_empty() and not _has_draft_attachments():
-			prompt_input.text = text
-			_draft_images = images
-			_draft_script_paths = script_paths
-			_draft_files = files
-			_refresh_attachment_tray()
-			_refresh_script_reference_tray()
-		user_panel.queue_free()
-		_session = previous_session
-		_submitted_image_draft.clear()
-		_add_message("Attachments", "Submission was not accepted. Your draft has been kept.", Color.INDIAN_RED, "error")
-		return
+	_sync_metrics_visibility()
 	_save_current_session()
 
 
@@ -1490,7 +2078,14 @@ func _on_turn_request_state_changed(turn_id: int, active: bool) -> void:
 	elif turn_id != _active_turn_id:
 		return
 	_set_request_active(active)
+	if not _has_session_content:
+		_sync_metrics_visibility()
 	if not active and agent_controller != null:
+		for card in _turn_isolated_cards:
+			if is_instance_valid(card): card.retire()
+		_turn_isolated_cards.clear()
+		_release_reference_records(_active_file_references.values())
+		_active_file_references = {}
 		_cancel_live_auto_apply_confirmation()
 		if _live_auto_dialog != null: _live_auto_dialog.hide()
 		agent_controller.queue_editor_scene_refresh()
@@ -1536,6 +2131,9 @@ func _on_turn_message_stream_delta(turn_id: int, content: String) -> void:
 func _on_turn_tool_execution_started(turn_id: int, call_id: String, tool_name: String, arguments: Dictionary) -> void:
 	if turn_id == _active_turn_id:
 		_on_tool_execution_started(call_id, tool_name, arguments)
+		if tool_name == FileReferences.TOOL and not _active_file_references.is_empty():
+			# A list request can arrive after the deadline but before the next timer tick.
+			_expire_file_references()
 
 
 func _on_turn_tool_execution_completed(turn_id: int, call_id: String, tool_name: String, execution: Dictionary, duration_ms: int) -> void:
@@ -1664,7 +2262,8 @@ func _on_tool_execution_completed(call_id: String, tool_name: String, execution:
 	elif _tool_cards.has(call_id) and is_instance_valid(_tool_cards[call_id]):
 		_tool_cards[call_id].complete(execution, duration_ms)
 	_update_tool_event(call_id, execution, duration_ms)
-	_save_current_session()
+	if not execution.get("more_reads", false):
+		_save_current_session()
 	_scroll_to_bottom()
 
 
@@ -1697,6 +2296,30 @@ func _on_command_review_requested(turn_id: int, review: Dictionary) -> void:
 	card.stop_requested.connect(agent_controller.cancel_configured_command)
 	_tool_cards[call_id] = card
 	_scroll_to_bottom()
+
+
+func _on_isolated_job_review_requested(turn_id: int, review: Dictionary, kind: String = "run") -> void:
+	if turn_id != _active_turn_id or is_queued_for_deletion() or not _session_resumable:
+		agent_controller.resolve_isolated_job_review(review["approval_id"], turn_id, false)
+		return
+	var id: String = review["activity_id"]
+	if is_instance_valid(_tool_cards.get(id)):
+		_tool_cards[id].queue_free()
+	var card := IsolatedJobReviewCard.new()
+	chat_feed.add_child(card)
+	match kind:
+		"share": card.configure_share(review, turn_id)
+		"resource": card.configure_resource(review, turn_id)
+		_: card.configure(review, turn_id)
+	card.run_decision_requested.connect(agent_controller.resolve_isolated_job_review)
+	_tool_cards[id] = card
+	_turn_isolated_cards.append(card)
+	_scroll_to_bottom()
+
+
+func _on_isolated_job_progress(turn_id: int, id: String, stage: int) -> void:
+	if turn_id == _active_turn_id and _tool_cards.get(id) is IsolatedJobReviewCard:
+		_tool_cards[id].show_progress(stage)
 
 
 func _on_mcp_read_requested(turn_id: int, request: Dictionary) -> void:
@@ -2042,7 +2665,7 @@ func _on_agent_message_received(_role: String, content: String, attribution: Dic
 	var response_attribution := ResponseAttribution.sanitize(attribution)
 	var color := _assistant_color_for_mode(response_attribution["mode"]) if not response_attribution.is_empty() else _assistant_color()
 	var event := _message_event("Orca", content, "assistant", "complete", response_attribution) if not content.strip_edges().is_empty() else {}
-	_submitted_image_draft.clear()
+	_submitted_draft.clear()
 	_close_active_tool_group()
 	_set_request_active(false)
 	_remove_transient_card()
@@ -2067,15 +2690,30 @@ func _on_agent_message_received(_role: String, content: String, attribution: Dic
 	_scroll_to_bottom()
 
 
+func _restore_submitted_draft() -> void:
+	if _submitted_draft.is_empty() or _has_draft_attachments() or not prompt_input.text.is_empty():
+		var unused: Dictionary = _submitted_draft.get("references", {})
+		_release_reference_records(unused.values())
+		return
+	prompt_input.text = str(_submitted_draft.get("text", ""))
+	_draft_images = _submitted_draft.get("images", []).duplicate(true)
+	_draft_script_paths = _submitted_draft.get("script_paths", []).duplicate()
+	_draft_files = _submitted_draft.get("files", []).duplicate(true)
+	_draft_file_references = _submitted_draft.get("references", {})
+	_submitted_draft.erase("references")
+	if not _draft_file_references.is_empty():
+		_expire_file_references()
+		if not _draft_file_references.is_empty() and _reference_expiry.is_stopped():
+			_reference_expiry.start()
+	_refresh_attachment_tray()
+	_refresh_script_reference_tray()
+
+
 func _on_agent_error_occurred(message: String) -> void:
-	if not _submitted_image_draft.is_empty() and not _turn_had_tools and not _turn_had_mode_request and not _has_draft_attachments() and prompt_input.text.is_empty():
-		prompt_input.text = str(_submitted_image_draft.get("text", ""))
-		_draft_images = _submitted_image_draft.get("images", []).duplicate(true)
-		_draft_script_paths = _submitted_image_draft.get("script_paths", []).duplicate()
-		_draft_files = _submitted_image_draft.get("files", []).duplicate(true)
-		_refresh_attachment_tray()
-		_refresh_script_reference_tray()
-	_submitted_image_draft.clear()
+	var rejected_locally := _submitted_draft.has("event")
+	if not _turn_had_tools and not _turn_had_mode_request:
+		_restore_submitted_draft()
+	_submitted_draft.clear()
 	_set_request_active(false)
 	_remove_transient_card()
 	var recovered: bool = (_turn_had_tools or _turn_had_mode_request) and agent_controller != null and agent_controller.has_method("last_failure_was_checkpointed") and bool(agent_controller.last_failure_was_checkpointed())
@@ -2090,15 +2728,16 @@ func _on_agent_error_occurred(message: String) -> void:
 	_stream_label = null
 	_stream_content = ""
 	_add_message("Recovery Ready" if recovered else "System Error", message, Color(0.78, 0.64, 0.36) if recovered else Color.INDIAN_RED, "status" if recovered else "error")
-	if not partial.is_empty():
-		_append_session_event(partial)
-	_append_session_event(_message_event("Recovery Ready" if recovered else "System Error", message, "status" if recovered else "error", "complete"))
-	_session["clean"] = true
-	if _turn_had_tools or _turn_had_mode_request:
-		_set_interrupted_turn_resumability(recovered)
+	if not rejected_locally:
+		if not partial.is_empty():
+			_append_session_event(partial)
+		_append_session_event(_message_event("Recovery Ready" if recovered else "System Error", message, "status" if recovered else "error", "complete"))
+		_session["clean"] = true
+		if _turn_had_tools or _turn_had_mode_request:
+			_set_interrupted_turn_resumability(recovered)
+		_save_current_session()
 	_turn_had_tools = false
 	_turn_had_mode_request = false
-	_save_current_session()
 	print("Orca Error: ", message)
 
 
@@ -2143,7 +2782,10 @@ func _finish_stream_before_activity() -> void:
 
 
 func _on_agent_request_cancelled(recovery: AgentController.CancellationRecovery) -> void:
-	_submitted_image_draft.clear()
+	var pending_admission := _submitted_draft.has("event")
+	if pending_admission:
+		_restore_submitted_draft()
+	_submitted_draft.clear()
 	_set_request_active(false)
 	_remove_transient_card()
 	var partial := _message_event("Orca", _stream_content, "assistant", "cancelled", _response_attribution) if not _stream_content.strip_edges().is_empty() else {}
@@ -2156,17 +2798,19 @@ func _on_agent_request_cancelled(recovery: AgentController.CancellationRecovery)
 			_set_response_footer(panel, _response_attribution)
 	_stream_label = null
 	_stream_content = ""
-	if not partial.is_empty():
-		_append_session_event(partial)
 	var recovered := recovery == AgentController.CancellationRecovery.CHECKPOINTED
 	var sender := "Recovery Ready" if recovered else "Orca"
 	_add_message(sender, "Response stopped.", Color(0.5, 0.53, 0.58), "status")
+	_turn_had_tools = false
+	_turn_had_mode_request = false
+	if pending_admission:
+		return
+	if not partial.is_empty():
+		_append_session_event(partial)
 	_append_session_event(_message_event(sender, "Response stopped.", "status", "complete"))
 	_session["clean"] = true
 	if recovery != AgentController.CancellationRecovery.NOT_NEEDED:
 		_set_interrupted_turn_resumability(recovered)
-	_turn_had_tools = false
-	_turn_had_mode_request = false
 	_save_current_session()
 
 
@@ -2636,6 +3280,10 @@ func _on_mode_selected(mode: int, keep_prompt_focus: bool = false) -> void:
 func _sync_mode_ui(mode: int) -> void:
 	_dismiss_workspace_picker()
 	var is_build := mode == AgentController.AgentMode.BUILD
+	if not is_build and not _reference_profile.is_empty():
+		_reset_reference_preparation()
+	if not _draft_file_references.is_empty():
+		_refresh_script_reference_tray()
 	mode_label.text = "Work" if is_build else "Plan"
 	mode_label.add_theme_color_override(
 		"font_color",
@@ -2677,6 +3325,12 @@ func _on_settings_done() -> void:
 
 func _sync_model_ui() -> void:
 	_cancel_attachment_intake()
+	if agent_controller is AgentController:
+		agent_controller.revoke_changed_file_reference_profile()
+	if not _reference_profile.is_empty() and _reference_profile != _current_reference_profile():
+		_reset_reference_preparation()
+	if not _draft_file_references.is_empty():
+		_refresh_script_reference_tray()
 	var model := Config.get_model().strip_edges()
 	model_label.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 	Localization.clear(model_label, &"text")
@@ -2739,6 +3393,7 @@ func _start_new_session() -> void:
 		return
 	if not agent_controller.start_new_session():
 		return
+	_reset_reference_preparation()
 	_session = session_store.create_session(agent_controller.get_mode(), Config.get_provider(), Config.get_model())
 	_session_resumable = true
 	_session_resume_tainted = false
@@ -2761,9 +3416,10 @@ func _start_new_session() -> void:
 	_draft_images.clear()
 	_draft_script_paths.clear()
 	_draft_files.clear()
+	_draft_file_references.clear()
 	_refresh_script_reference_tray()
 	_refresh_attachment_tray()
-	_submitted_image_draft.clear()
+	_submitted_draft.clear()
 	prompt_input.placeholder_text = "Describe what you want to build or fix..."
 	_has_session_content = false
 	_sync_metrics_visibility()
@@ -2807,6 +3463,7 @@ func _restore_session(session: Dictionary) -> bool:
 	if not agent_controller.restore_session_state(int(session.get("mode", AgentController.AgentMode.BUILD)), session.get("continuation", []), session.get("usage", {}), session.get("tasks", []), resumable):
 		session_store.set_active_session(previous_session_id)
 		return false
+	_reset_reference_preparation()
 	_session = session.duplicate(true)
 	agent_controller.restore_script_changes(_session.get("script_changes", []))
 	agent_controller.restore_project_changes(_session.get("project_changes", []))
@@ -2814,8 +3471,9 @@ func _restore_session(session: Dictionary) -> bool:
 	_draft_images.clear()
 	_draft_script_paths.clear()
 	_draft_files.clear()
+	_draft_file_references.clear()
 	_refresh_script_reference_tray()
-	_submitted_image_draft.clear()
+	_submitted_draft.clear()
 	_refresh_attachment_tray()
 	if task_list_panel != null:
 		task_list_panel.set_tasks(_session.get("tasks", []))
@@ -3007,7 +3665,7 @@ func _message_event(sender: String, text: String, kind: String, completion: Stri
 
 func _safe_tool_arguments(arguments: Dictionary, tool_name: String = "") -> Dictionary:
 	var result := {}
-	if tool_name == AttachmentManager.NAME: return {}
+	if tool_name == AttachmentManager.NAME or tool_name in IsolatedJob.TOOL_NAMES: return {}
 	if tool_name in ["inspect_mcp", "blender_workspace", "blender_session", "import_local_asset", "save_external_text"]:
 		return result # External identities/URIs are not historical navigation.
 	if tool_name == "inspect_animation":
@@ -3100,6 +3758,8 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 	var data: Dictionary = execution.get("data", {})
 	if event.get("name") == AttachmentManager.NAME:
 		event["summary"] = AttachmentManager.EXPIRED_ERROR
+	elif event.get("name") in IsolatedJob.TOOL_NAMES:
+		event["summary"] = IsolatedJob.HISTORY_SUMMARY
 	elif str(event.get("name", "")) in ["inspect_mcp", "blender_workspace", "blender_session"]:
 		event["summary"] = "MCP inspection completed." if outcome == "completed" else "MCP inspection did not complete."
 		if event["name"] == "blender_session": event["summary"] = "Live Blender operation completed." if outcome == "completed" else "Live Blender operation did not complete."
@@ -3265,7 +3925,7 @@ func _render_session_event(event: Dictionary) -> void:
 					_set_response_footer(_response_panel(label), attribution)
 				if kind == "user":
 					_add_message_images(label, event.get("images", []))
-					_add_message_script_references(label, event.get("script_references", []) + event.get("text_attachments", []))
+					_add_message_script_references(label, event.get("script_references", []) + event.get("text_attachments", []) + event.get(FileReferences.FIELD, []))
 		"tool":
 			var tool_name := str(event.get("name", ""))
 			var call_id := str(event.get("id", ""))
@@ -3426,6 +4086,8 @@ func _sync_session_usage(summary: Dictionary) -> void:
 	]]
 	if not request_budget.is_empty():
 		tooltip_parts.append(["\n\nLocal request estimate: %d tokens (%s).\nSafe input budget: %d of %d tokens.\nReserved output: %d; future tool result: %d.\nIncludes request instructions, tool schemas/results, image reserves and private continuation when applicable. This estimate is separate from provider-reported usage and billing reservations.", [int(request_budget.get("estimated_tokens", 0)), Localization.source(str(request_budget.get("status", "prepared"))), int(request_budget.get("input_budget", 0)), int(request_budget.get("context_limit", 0)), int(request_budget.get("output_reserve", 0)), int(request_budget.get("tool_reserve", 0))]])
+		if request_budget.get("evidence_tools_only", false):
+			tooltip_parts.append(["\n\nContext pressure limited this turn to evidence tools. Start a new turn for project changes.", []])
 		var pressure: Dictionary = request_budget.get("context_pressure", {})
 		if not pressure.is_empty():
 			tooltip_parts.append(["\n\nTool continuation stopped locally: estimate %d tokens exceeded safe input %d of %d. Reserved output: %d; future tool result: %d. The latest provider usage is a separate measurement.", [int(pressure.get("estimated_tokens", 0)), int(pressure.get("input_budget", 0)), int(pressure.get("context_limit", 0)), int(pressure.get("output_reserve", 0)), int(pressure.get("tool_reserve", 0))]])
@@ -3442,8 +4104,9 @@ func _sync_session_usage(summary: Dictionary) -> void:
 
 
 func _sync_metrics_visibility() -> void:
-	metrics_row.visible = _has_session_content
-	header_separator.visible = _has_session_content
+	var show_metrics: bool = _has_session_content or _request_active or _last_usage_summary.get("request_budget", {}).get("status") == "blocked"
+	metrics_row.visible = show_metrics
+	header_separator.visible = show_metrics
 	_sync_edit_permission_ui()
 
 

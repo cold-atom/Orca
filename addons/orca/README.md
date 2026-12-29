@@ -65,6 +65,8 @@ for the earlier full feature list.
 
 For a source checkout, a local test ZIP or offline setup, follow the
 [local helper setup](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#local-test-zip-and-offline-helper-setup).
+See [removing Orca and its local data](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#remove-orca)
+if you no longer need the addon.
 
 ### Blender setup
 
@@ -240,6 +242,9 @@ Assistant cards show the full configured model ID on the left and the generating
 
 ## File Attachments
 
+Still images and project-script references are available in 1.13.0. The
+additional file routes below describe the unreleased source.
+
 In Plan or Work, click the **paperclip** to select files, or drag project files
 from Godot's **FileSystem** dock onto the conversation or prompt. For example,
 attach `inventory.md`, `items.csv` and a screenshot, then ask Orca to compare the
@@ -248,11 +253,99 @@ or the beginning of a large file. Use × to remove an item. If any selected file
 whole selection is rejected and the existing draft stays intact.
 
 - Choose up to **four non-image files and project scripts combined** per message. Text files must be nonempty UTF-8. Project `.gd` scripts use the separate [script snapshot rules](#script-references).
+- **Unfamiliar formats:** Choose **All Files** or drag individual project files from the **FileSystem** dock. A compatible local or bring-your-own-key (BYOK) Agent in Plan or Work can list the selected names, sizes and readiness for one turn. Cloud and Chat-only profiles cannot list references. A recognized file that fails validation will be rejected.
 - **Up to 64 KiB:** Orca sends the complete text, even in Chat-only mode. You can preview the submitted copy in History.
 - **Over 64 KiB, up to 1 MiB:** use an Agent model with attachment tools. Vision is optional. The model gets file details and can search for literal text and read numbered excerpts during that turn. Try attaching a log and asking “Find `E347`, read the surrounding lines and tell me where it first appears.” A search may cover only part of the file. Limits: 2 MiB of text per message, 131,072 lines per large file, 16,384 characters per line. If the model lacks these tools, Send keeps the draft so you can change models or remove the file. Orca Cloud needs an updated service catalog.
 - Supported text includes TXT, Markdown, logs, CSV, TSV, JSON, JSONL, XML, YAML, TOML, INI, CFG, GDScript, shaders, text scenes/resources, `project.godot`, C#, Python, JavaScript, TypeScript, HTML, CSS, SVG source, C/C++, Lua, Rust, Java and SQL. Save pending changes to project files before attaching them, except for supported active GDScript buffers.
 - Orca captures text when you attach it. To use later changes, remove and reattach the file. **Reattach large files for each new turn**, including after Stop or a restart. History keeps their name, size and line count. Replies may quote excerpts. The selected provider receives project paths or external filenames. Review the whole file for secrets before sending; the large-file preview shows only the start. Attachments do not copy files into your project or authorize edits.
+- If Orca blocks a send locally, the message and files stay out of History and future model requests. When a provider request fails before tools, the attempted message stays visible in History and is excluded from later model requests. Orca returns the attachment draft when the composer is empty. Newer drafts take precedence, and retrying requires **Send**.
 - **For external files, use the paperclip.** Godot imports desktop files dropped onto its editor, including the Orca dock, and can overwrite a same-named file in the selected project folder.
+
+### File references and Freeze (unreleased)
+
+In Work on supported Linux systems, select the file in Work, click its chip and
+confirm **Freeze** to keep a private temporary disk copy of that revision.
+When two or more drafts are eligible, **Freeze multiple files…** lets you
+choose and review two to four exact paths together. Copies finish in order;
+cancelling or failing partway keeps the completed copies.
+Orca uses the existing `/usr/bin/python3` (3.9+) and a compatible local
+filesystem. Other platforms, Plan and systems without those prerequisites use
+metadata only. To Freeze a Plan selection, remove the chip and reselect in Work.
+The lock icon means the copy is held locally. It remains **uninspected**.
+By default the Agent can only list file details. Freeze does not enable
+analysis or upload the file.
+
+There are **24 separate reference slots**, with ceilings of **128 MiB per
+file** and **160 MiB per draft**. One confirmed copy runs at a time, for up to
+30 seconds. A sending turn and a separate next draft can hold nearly **320 MiB
+of snapshot data** together, plus filesystem overhead. Each copy expires
+15 minutes after selection or when its turn ends, whichever comes first.
+An expired in-turn row still shows file details. Remove a draft chip to
+release its copy early. Reattach to use one again. History can show
+the name and size but cannot recreate a copy or recover access. For folders,
+select individual files; **Asset reference folders** in System Settings can
+help locate supported filenames.
+
+Selection limits and request limits are independent. An otherwise valid
+combination can exceed a model's safe context budget, especially with images.
+Each serialized request is also capped at 16 MiB. Remove attachments, shorten
+the prompt or start a new conversation if Send is blocked. Under context
+pressure, a mixed-file investigation may continue with just evidence tools
+and focused code reads. Start a new turn for remaining edits. Orca can use
+one final request without tools to summarize completed work when the next
+request would not fit. History has a separate 16 MiB cap per conversation;
+truncated conversations reopen view-only.
+
+### Isolated file analysis (experimental)
+
+For example, attach a custom binary telemetry file and a text note explaining
+its record layout. Ask: “Which checkpoint took longest? Show the timestamps
+you used and say whether the recording was complete.”
+
+1. Choose **Work** with a compatible local or bring-your-own-key Agent.
+   Under **Settings → System → Isolated file analysis**, choose **Check and
+   enable for this session**. This runs a local self-test using synthetic data.
+   The first supported configuration requires specific verified Ubuntu 24.04
+   x86-64 Python 3.12.3, bubblewrap and library builds, user namespaces, seccomp
+   and delegated cgroup limits. See [runtime requirements](native/README.md#isolated-python-analysis).
+   A different package build can leave analysis unavailable. Orca does not
+   install a runtime or run the program on the host instead.
+2. Use the paperclip to select the unfamiliar files. Confirm **Freeze** and
+   send your question. The Agent can list the verified Python modules and
+   propose a short program. Check the frozen files, their order, the code and
+   arguments before choosing **Run once**. Each run starts fresh with one to
+   four read-only files (128 MiB combined), no network, private temporary
+   storage and a ten-second execution limit. Up to three approved attempts
+   are available in one turn.
+3. The Agent initially receives status and a temporary ID. Review the local
+   result. **Share for this turn** permits the exact text, table or structured
+   excerpt and any preview to travel to the displayed model and endpoint,
+   including on later requests in that turn. PNGs require confirmed vision.
+   Coverage is reported by the program; a successful run does not prove the
+   analysis is correct. Declining keeps the output local.
+4. To copy an eligible preview to a new project PNG, review its destination
+   and choose **Apply** separately. Check the Godot import status before use.
+   Existing project operations and Auto apply do not approve these jobs.
+
+The verified Python modules include `sqlite3` for querying standalone
+databases and `xml.etree.ElementTree` for structured content such as selected
+parts of an Office document. For SQLite, use a clean standalone copy or an
+export with all intended changes included. A single snapshot excludes
+uncommitted or WAL-only changes and does not perform journal recovery.
+
+The Agent can discover the fixed resource catalog with its runtime inventory.
+The optional **Prepare once** action retrieves one pinned Kaitai Struct
+Python reader for this turn without installing a package. Documentation
+lookups have another off-by-default switch and a one-request review for
+one of six Python reference topics. These requests go to the exact public
+URLs shown in review without sending file data. Neither action grants Run
+permission. There is no general web search, package manager or FFmpeg in
+the sandbox. Recognized attachments still use their existing size and format
+checks; an oversized MP4 cannot be processed as an unfamiliar reference.
+
+Choose **Disable isolated analysis** to turn it off. Stop, a new or restored
+session, switching to Plan, or changing the profile also clears permission.
+This feature is unavailable to Chat-only profiles and Orca Cloud.
 
 ### PDF documents (unreleased)
 
@@ -268,9 +361,13 @@ unsupported.
   could be scanned, blank, or use an unsupported encoding. Orca has no local
   OCR. With a confirmed vision model, ask it to inspect a specific page image
   (up to four distinct pages per turn). Text-only models can use the embedded
-  text or a searchable copy of the PDF.
+  text or a searchable copy of the PDF. Dense pages can reach the turn's
+  16-operation PDF limit partway through a range; check the reported pages
+  and use targeted searches or reattach for another turn.
 - Parsing happens locally with Orca’s separately verified PDF worker. A
-  packaged add-on can install the matching worker on first PDF selection.
+  release with a matching PDF worker in its catalog can prepare it on first
+  PDF selection. For development/offline setup, see the
+  [PDF worker instructions](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#optional-pdf-worker-unreleased).
   Without a ready worker or a compatible model, Send keeps the draft. This
   PDF workflow does not yet run on Orca Cloud.
 - The selected provider receives the filename/details and only the evidence
@@ -282,15 +379,20 @@ unsupported.
 
 Attach a clip and ask, “Show frames around 1.5 seconds and tell me when the
 target changes color,” or attach audio and ask for peak and RMS levels between
-two times. The local Linux x86_64 media worker supports selected MP4, MOV, WebM,
-OGV, WAV, MP3, Ogg and FLAC codecs. It is provisioned separately from a source
-checkout; see [Media worker](native/README.md#media-worker).
+two times. The experimental Linux x86_64 media worker supports selected
+codecs in MP4, MOV, WebM, OGV, WAV, MP3, Ogg and FLAC. It requires separate
+local provisioning from source; the addon does not download it. See
+[Media worker](native/README.md#media-worker).
 
 - Compatible BYOK/local Agents can read duration, stream/channel details and
   levels. Selected video frames require confirmed vision; their actual decoded
-  timestamps can differ from those requested. Limits: 16 MiB per file, 24 MiB
-  per message, 120 seconds per file, eight selected frames per turn, ten seconds
-  per level measurement.
+  timestamps can differ from those requested. The worker accepts 16 MiB per
+  file and 24 MiB per message. Indexed MP4/WebM metadata and frames support
+  clips up to 300 seconds; other formats and audio-level inspection retain
+  the 120-second limit. A turn allows eight selected frames, and a level
+  measurement covers up to ten seconds. Indexed video can seek to a preceding keyframe.
+  Some clips may still reach the processing limits. Check decoded times
+  and sample coverage for the selected range.
 - During local inspection the selected provider receives file details and the
   evidence requested by the model. Orca keeps the original file local and
   does not transcribe speech.
@@ -298,11 +400,12 @@ checkout; see [Media worker](native/README.md#media-worker).
   evidence. Reattach to inspect the media in a later turn.
 
 **Direct WAV input:** Select `gpt-audio-1.5` on the official OpenAI connection
-and attach a plain 16-bit PCM WAV (one or two channels, up to 10 seconds and
-1 MiB). Orca asks for confirmation before sending the entire recording in
-the request. The model responds in text without tools; the recording is not
-saved in Orca History. Use a compatible Agent and the media worker to inspect
-locally instead.
+(`https://api.openai.com/v1`, Chat Completions) and attach one plain 16-bit PCM
+WAV: mono or stereo, 8–48 kHz, up to 10 seconds and 1 MiB, with `fmt ` and
+`data` chunks only. Orca asks for fresh confirmation before each send of
+the entire recording, with text output, no tools and `store=false`. The
+recording and consent are not saved in Orca History. Use a compatible Agent
+and the media worker for local inspection.
 
 ### 3D assets, fonts and ZIP archives (unreleased)
 
@@ -310,8 +413,9 @@ Use the same picker or project drop to attach GLB/glTF 2.0, TTF/OTF, or ZIP.
 Click a draft chip to preview its structure. With a BYOK/local Agent in Plan
 or Work, ask for a mesh or animation list, font names and table sizes, or
 ZIP entry details. Small stored UTF-8 entries can provide a text excerpt;
-compressed entries provide metadata. Inspection is read-only and does not
-open dependencies or extract, render, or import assets. Reattach for a new turn.
+compressed entries provide metadata. Limits are 8 MiB per file and 16 MiB
+per message. Inspection is read-only and does not open dependencies or
+extract, render, or import assets. Reattach for a new turn.
 
 ## Image Attachments
 
@@ -320,7 +424,7 @@ open dependencies or extract, render, or import assets. Reattach for a new turn.
 - Thumbnails float above the input with Remove and larger-preview actions; submitted images restore with conversation history.
 - Image capability is model/endpoint-specific. Unconfirmed profiles offer an explicit setting under Provider; vision support does not enable Agent tools.
 - Sessions can switch between vision and text-only models. Earlier images become placeholders only in text-only request copies; original previews/history remain intact and images return to vision requests when retained in context. New drafts still require confirmed image input, and active tool turns retain one model/image policy.
-- Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Office files, animation, audio and video analysis, and automatic screenshots are not supported.
+- Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Animated images, Office document parsing and automatic screenshots are unavailable. See [Video and audio](#video-and-audio-unreleased) for the separate, bounded media workflows.
 
 ## Project Code Navigation (1.5.0)
 
@@ -341,7 +445,7 @@ Drag up to four project `.gd` scripts from the FileSystem dock or open-script li
 ## Plugin Updates
 
 Stable GitHub Releases are checked daily; a small notice offers **What's new**,
-**Update & Restart**, and **Later**. General Settings includes manual checking, the automatic
+**Update & Restart**, and **Later**. **Settings → System** includes manual checking, the automatic
 check preference, progress/cancellation and rollback. Save editor work and finish
 Orca/game activity before confirming a restart. The updater verifies the official
 ZIP and release manifest, preserves local addon modifications, and replaces only
@@ -481,7 +585,20 @@ The **Request Timeouts** card in **Settings → Provider** groups response timin
 
 Hosted BYOK profiles use Orca's original 30-second response-header wait, 60-second body-inactivity wait and 45-second Agent test by default. Enable **Use custom timeouts** to reveal/use your own limits; turning it off retains custom values and restores the original policy. Local/customized two-step checks get one bounded total budget based on the selected waits, without invalidating protocol passes. Full requests remain capped at ten minutes and can be stopped. Orca Cloud keeps fixed timing and hides the whole card.
 
-Prompts, attachments, relevant editor context, and project content returned by Orca's tools may be sent to the selected provider. BYOK API keys are saved through Godot Editor Settings; managed account refresh/session credentials use the OS vault and access tokens stay in memory. Project-scoped session history (including submitted images, text and script snapshots) is plaintext JSON under Godot's `user://` storage. Submitted attachments are removed with conversation deletion/retention; pending drafts are memory-only. Provider EditorSettings and conversation JSON are not encrypted OS credential-vault storage.
+Prompts, attachments, relevant editor context, and project tool results may be
+sent to the selected provider. Submitted images, inline text and script
+snapshots are kept in project-scoped plaintext History under Godot's `user://`
+storage and can appear in later requests, including after a provider switch.
+Large text, PDFs, local media and structured assets send file details and
+bounded requested evidence. File references send details by default; their
+private Freeze copies are temporary disk data. Isolated analysis can send
+separately approved results for the current turn. Ordinary replies can quote material
+the model has seen. History deletion or retention removes the local record;
+it cannot undo disclosures to a provider or remove project files.
+
+BYOK API keys are saved through Godot EditorSettings. Managed account
+refresh/session credentials use the OS vault and access tokens stay in memory.
+Provider EditorSettings and conversation JSON are not encrypted vault storage.
 
 If present, `res://AGENTS.md` and skill catalog metadata from `res://skills/<slug>/SKILL.md` are automatically sent as private request context. A skill body is sent only after an explicit tool call. Request-scoped guidance is not retained in resumable conversation history.
 
@@ -489,6 +606,9 @@ If present, `res://AGENTS.md` and skill catalog metadata from `res://skills/<slu
 
 - Website: https://www.aiorca.dev/
 - Documentation: https://www.aiorca.dev/docs/
+- In the editor, use **Settings → About → Documentation** for general help.
+  The [attachment guide](#file-attachments) above describes current source
+  behavior and its limits.
 - Source and releases: https://github.com/cold-atom/Orca
 - Issues: https://github.com/cold-atom/Orca/issues
 - Ideas and feature requests: https://github.com/cold-atom/Orca/discussions

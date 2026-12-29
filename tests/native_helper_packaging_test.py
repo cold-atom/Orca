@@ -1,10 +1,11 @@
 """Release assembly checks; synthetic headers do not stand in for native execution."""
 from __future__ import annotations
 
-import importlib.util
 import hashlib
+import importlib.util
 import json
 import os
+import re
 import stat
 import struct
 import tempfile
@@ -16,6 +17,21 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package_release.py")
 packaging = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(packaging)
+
+ISOLATED_SCRIPTS = (
+    "file_references",
+    "file_reference_snapshots",
+    "isolated_job_preview",
+    "isolated_job_proposal",
+    "isolated_job_review_card",
+    "isolated_resource_catalog",
+    "isolated_resource_proposal",
+    "isolated_tools_panel",
+)
+ISOLATED_EDITOR_FILES = tuple(f"scripts/{name}.gd{suffix}" for name in ISOLATED_SCRIPTS for suffix in ("", ".uid"))
+ISOLATED_PYTHON_FILES = ("native/file_reference_snapshots.py",) + tuple(
+    f"native/isolated_{name}.py" for name in ("bridge", "results", "runtime", "resources")
+)
 
 
 def headers() -> dict[str, bytes]:
@@ -93,6 +109,104 @@ class NativePackagingTests(unittest.TestCase):
                 self.assertFalse((self.source / packaging.MANIFEST).exists())
                 (self.source / missing).write_bytes(data)
 
+    def copy_isolated_components(self) -> None:
+        for name in ISOLATED_EDITOR_FILES + ISOLATED_PYTHON_FILES:
+            destination = self.source / name
+            destination.parent.mkdir(exist_ok=True)
+            destination.write_bytes((ROOT / "addons/orca" / name).read_bytes())
+
+    def assert_isolated_build_rejected(self, error: str) -> None:
+        archive = self.root / "rejected.zip"
+        assets = self.root / "rejected-assets"
+        with self.assertRaisesRegex(ValueError, error):
+            packaging.build(self.source, archive, require_platform_helpers=True,
+                            write_manifest=True, helper_assets=assets)
+        self.assertFalse(archive.exists())
+        self.assertFalse(archive.with_suffix(".zip.sha256").exists())
+        self.assertFalse(assets.exists())
+        self.assertFalse((self.source / packaging.MANIFEST).exists())
+        self.assertFalse((self.source / packaging.HELPER_CATALOG).exists())
+
+    def test_isolated_runtime_package_records_every_component_as_source(self) -> None:
+        self.copy_isolated_components()
+        archive = self.root / "complete.zip"
+        result = packaging.build(self.source, archive, version="1.4.0")
+        with zipfile.ZipFile(archive) as reader:
+            manifest = json.loads(reader.read("addons/orca/" + packaging.MANIFEST))
+            self.assertEqual((manifest["version"], manifest["min_godot"]), ("1.4.0", "4.7.2"))
+            entries = {entry["path"]: entry for entry in manifest["files"]}
+            self.assertEqual(len(entries), result["files"])
+            self.assertEqual(set(reader.namelist()), {"addons/orca/" + name for name in (*entries, packaging.MANIFEST)})
+            for name in ISOLATED_EDITOR_FILES + ISOLATED_PYTHON_FILES:
+                with self.subTest(name=name):
+                    data = (self.source / name).read_bytes()
+                    info = reader.getinfo("addons/orca/" + name)
+                    self.assertEqual(reader.read(info), data)
+                    self.assertEqual(stat.S_IMODE(info.external_attr >> 16), 0o644)
+                    self.assertEqual(entries[name], {
+                        "path": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
+                        "executable": False,
+                    })
+        self.assertEqual(result["sha256"], hashlib.sha256(archive.read_bytes()).hexdigest())
+        self.assertEqual(archive.with_suffix(".zip.sha256").read_text(), f'{result["sha256"]}  {archive.name}\n')
+
+    def test_each_missing_isolated_component_stops_packaging(self) -> None:
+        self.copy_isolated_components()
+        for name in ISOLATED_EDITOR_FILES + ISOLATED_PYTHON_FILES:
+            with self.subTest(name=name):
+                path = self.source / name
+                original = path.read_bytes()
+                path.unlink()
+                try:
+                    self.assert_isolated_build_rejected("Isolated runtime is incomplete: .*" + re.escape(name))
+                finally:
+                    path.write_bytes(original)
+
+    def test_legacy_package_works_but_a_stripped_referenced_runtime_does_not(self) -> None:
+        packaging.build(self.source, self.root / "legacy.zip")
+        consumer = self.source / "scripts/agent_controller.gd"
+        consumer.parent.mkdir()
+        for name in ISOLATED_SCRIPTS:
+            with self.subTest(name=name):
+                consumer.write_text(f'const Component = preload("res://addons/orca/scripts/{name}.gd")\n')
+                self.assert_isolated_build_rejected("Isolated runtime is incomplete")
+
+    def test_isolated_runtime_package_requires_the_exact_pinned_sources(self) -> None:
+        self.copy_isolated_components()
+        for name in ISOLATED_PYTHON_FILES:
+            with self.subTest(name=name):
+                path = self.source / name
+                original = path.read_bytes()
+                path.write_bytes(original + b"\n")
+                self.assert_isolated_build_rejected("Missing or mismatched")
+                path.write_bytes(original)
+
+    def test_isolated_pin_must_be_a_unique_source_declaration(self) -> None:
+        self.copy_isolated_components()
+        client = self.source / packaging.SNAPSHOT_CLIENT
+        broker = self.source / packaging.SNAPSHOT_BROKER
+        client_source, broker_source = client.read_bytes(), broker.read_bytes()
+        digest = hashlib.sha256(broker_source).hexdigest().encode()
+        with self.subTest("second client pin"):
+            client.write_bytes(client_source + b'\nconst BROKER_SHA256 := "' + b"0" * 64 + b'"\n')
+            self.assert_isolated_build_rejected("Missing or mismatched file reference broker")
+        with self.subTest("wrong broker path"):
+            client.write_bytes(client_source.replace(b"native/file_reference_snapshots.py", b"native/other.py"))
+            self.assert_isolated_build_rejected("Missing or mismatched file reference broker")
+        with self.subTest("second module pin"):
+            modified = broker_source + b'\nRUNTIME_PIN: str = "' + b"0" * 64 + b'"\n'
+            broker.write_bytes(modified)
+            client.write_bytes(client_source.replace(digest, hashlib.sha256(modified).hexdigest().encode()))
+            self.assert_isolated_build_rejected("RUNTIME_PIN")
+
+    def test_isolated_runtime_and_dependency_catalog_must_agree_on_version(self) -> None:
+        self.copy_isolated_components()
+        catalog = self.source / "scripts/isolated_resource_catalog.gd"
+        changed, count = re.subn(rb'("requires_version": )"[^"]+"', rb'\1"0.0.0"', catalog.read_bytes())
+        self.assertGreater(count, 0)
+        catalog.write_bytes(changed)
+        self.assert_isolated_build_rejected("Isolated Python runtime version")
+
     def test_wrong_native_format_architecture_and_truncated_pe_are_rejected(self) -> None:
         good = headers()
         for name in good:
@@ -117,10 +231,16 @@ class NativePackagingTests(unittest.TestCase):
         self.assertFalse((self.source / "release.zip").exists())
 
     def test_extensionless_and_disguised_native_files_are_rejected(self) -> None:
-        for name, data in [("hidden-tool", headers()["native/credential_helper_linux.x86_64"]), ("asset.png", b"MZ" + bytes(64)), ("extra.dll", b"not text source")]:
+        for name, data in [
+            ("hidden-tool", headers()["native/credential_helper_linux.x86_64"]),
+            ("asset.png", b"MZ" + bytes(64)),
+            ("extra.dll", b"not text source"),
+            ("native/isolated_runtime.pyc", b"Python bytecode is not source"),
+            ("native/runtime.dat", b"\0asm\x01\0\0\0"),
+        ]:
             path = self.source / name
             path.write_bytes(data)
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Compiled native files"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Compiled files"):
                 packaging.build(self.source, self.root / "bad.zip")
             path.unlink()
 
@@ -152,6 +272,27 @@ class NativePackagingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Source helper catalog differs"):
             packaging.build(self.source, self.root / "changed.zip", helper_assets=self.root / "changed-assets", require_platform_helpers=True)
         self.assertFalse((self.root / "changed.zip").exists())
+
+    def test_plain_packaging_preserves_only_a_version_matched_source_catalog(self) -> None:
+        packaging.build(self.source, self.root / "first.zip", helper_assets=self.root / "assets", write_manifest=True)
+        path = self.source / packaging.HELPER_CATALOG
+        original = path.read_bytes()
+        archive = self.root / "plain.zip"
+        packaging.build(self.source, archive)
+        with zipfile.ZipFile(archive) as reader:
+            self.assertEqual(reader.read("addons/orca/" + packaging.HELPER_CATALOG), original)
+        path.write_bytes(original.replace(b'"1.4.0"', b'"1.3.0"'))
+        with self.assertRaisesRegex(ValueError, "Source helper catalog.*version"):
+            packaging.build(self.source, self.root / "wrong-catalog.zip")
+        self.assertFalse((self.root / "wrong-catalog.zip").exists())
+
+    def test_manifest_version_must_match_quoted_plugin_metadata(self) -> None:
+        config = self.source / "plugin.cfg"
+        config.write_bytes(config.read_bytes().replace(b'"1.4.0"', b'1.4.0'))
+        archive = self.root / "invalid-version.zip"
+        with self.assertRaisesRegex(ValueError, "Stable release version must match plugin.cfg"):
+            packaging.build(self.source, archive, version="1.4.0")
+        self.assertFalse(archive.exists())
 
     def test_pdf_worker_assets_and_required_notices(self) -> None:
         fixtures = {name.replace("credential_helper_", "pdf_worker_"): data for name, data in headers().items()}

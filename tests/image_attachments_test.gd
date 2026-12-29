@@ -146,10 +146,10 @@ func _run() -> void:
 	_expect(content.get_child_count() == 2 and content.get_child(1) is ImageAttachmentTray, "the sent message should retain its thumbnail tray below the text")
 	view._remove_draft_image(0)
 	_expect(not view._attachment_tray.visible, "removing last image must hide the overlay")
-	view._submitted_image_draft = {"text": "Retry screenshot", "images": [record]}
+	view._submitted_draft = {"text": "Retry screenshot", "images": [record]}
 	view._on_agent_error_occurred("Synthetic image rejection")
 	_expect(view.prompt_input.text == "Retry screenshot" and view._draft_images.size() == 1, "provider rejection before tools should restore submitted image draft")
-	view._submitted_image_draft = {"text": "Old draft", "images": [record]}
+	view._submitted_draft = {"text": "Old draft", "images": [record]}
 	view.prompt_input.text = "New draft"
 	view._on_agent_error_occurred("Synthetic image rejection")
 	_expect(view.prompt_input.text == "New draft" and view._draft_images.size() == 1, "provider failure must preserve newer draft")

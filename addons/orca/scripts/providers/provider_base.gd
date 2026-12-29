@@ -93,7 +93,7 @@ func normalize_models(response) -> Array[Dictionary]:
 		if typeof(item) != TYPE_DICTIONARY:
 			continue
 		var model_id := str(item.get("id", "")).strip_edges()
-		if model_id.is_empty() or model_id.length() > MAX_MODEL_ID_CHARS:
+		if model_id.is_empty() or model_id.length() > MAX_MODEL_ID_CHARS or not _discovery_model_allowed(model_id):
 			continue
 		models.append({
 			"id": model_id,
@@ -109,6 +109,11 @@ func normalize_models(response) -> Array[Dictionary]:
 			models.back()["image_input"] = "image" in modalities
 	models.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a["name"]).naturalnocasecmp_to(str(b["name"])) < 0)
 	return models
+
+
+func _discovery_model_allowed(_model_id: String) -> bool:
+	# Filter within the bounded input scan so only eligible entries use output slots.
+	return true
 
 
 func sanitize_messages(messages: Array) -> Array:

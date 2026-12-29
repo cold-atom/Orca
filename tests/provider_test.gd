@@ -2,6 +2,7 @@ extends SceneTree
 
 const ModelCatalogService = preload("res://addons/orca/scripts/model_catalog_service.gd")
 const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
+const ProviderBase = preload("res://addons/orca/scripts/providers/provider_base.gd")
 const ProviderModelService = preload("res://addons/orca/scripts/provider_model_service.gd")
 const ProviderRegistry = preload("res://addons/orca/scripts/provider_registry.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
@@ -17,6 +18,7 @@ func _init() -> void:
 	_test_registry()
 	_test_local_providers()
 	_test_local_message_layout()
+	_test_openai_discovery()
 	_test_deepseek_provider()
 	_test_gemini_provider()
 	_test_xai_provider()
@@ -141,6 +143,44 @@ func _test_local_message_layout() -> void:
 	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "trustedrouter", "martllm", "custom"]:
 		var hosted: Array = ProviderRegistry.get_provider(provider_id).sanitize_messages(initial)
 		_expect(hosted == initial, provider_id + " should retain its own message-layout contract")
+
+
+func _test_openai_discovery() -> void:
+	var provider = ProviderRegistry.get_provider("openai")
+	var audio := {"id": "gpt-audio-1.5", "name": "Direct audio", "context_window": 128000}
+	var source: Array = []
+	for index in ProviderBase.MAX_DISCOVERED_MODELS:
+		source.append({"id": "text-embedding-fixture-%d" % index})
+	source.append_array([
+		{"id": "gpt-5-mini", "name": "Text chat"},
+		{"id": "gpt-audio-1.5-preview"},
+		{"id": "gpt-4o-audio-preview"},
+		{"id": "GPT-AUDIO-1.5"},
+		audio,
+	])
+	var models: Array[Dictionary] = provider.normalize_models({"data": source})
+	_expect(models.map(func(model): return model["id"]) == ["gpt-audio-1.5", "gpt-5-mini"],
+		"OpenAI discovery must retain late eligible models in display order and exclude similar audio IDs")
+	if models.size() == 2:
+		_expect(models[0]["context_window"] == 128000 and models[0]["efforts"].is_empty()
+			and models[1]["efforts"] == PackedStringArray(["minimal", "low", "medium", "high"]),
+			"OpenAI discovery must preserve exact audio metadata and ordinary GPT reasoning options")
+
+	var eligible: Array = []
+	for index in ProviderBase.MAX_DISCOVERED_MODELS + 1:
+		eligible.append({"id": "gpt-4o-fixture-%d" % index})
+	models = provider.normalize_models({"data": eligible})
+	_expect(models.size() == ProviderBase.MAX_DISCOVERED_MODELS
+		and not models.any(func(model): return model["id"] == eligible.back()["id"]),
+		"OpenAI discovery still stops after 200 eligible models")
+
+	source.resize(ProviderBase.MAX_DISCOVERY_ITEMS - 1)
+	source.fill({"id": "text-embedding-fixture"})
+	source.append(audio)
+	source.append({"id": "gpt-4o"})
+	models = provider.normalize_models({"data": source})
+	_expect(models.map(func(model): return model["id"]) == ["gpt-audio-1.5"],
+		"OpenAI discovery reaches the last in-bound item but does not inspect item 1001")
 
 
 func _test_deepseek_provider() -> void:

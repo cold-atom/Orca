@@ -10,12 +10,13 @@ const MAX_IMAGE_BYTES := 1024 * 1024
 const MAX_SESSION_IMAGES := 32
 const MAX_SESSION_IMAGE_BYTES := 8 * 1024 * 1024
 const MAX_REQUEST_BYTES := 16 * 1024 * 1024
+const EXTENSIONS := ["png", "jpg", "jpeg", "webp"]
 const PNG_PREFIX := "data:image/png;base64,"
 const HISTORY_IMAGE_PLACEHOLDER := "[Earlier attachment: %d image(s). Image pixels are unavailable to this model. Use any earlier text descriptions; do not claim direct image inspection.]"
 
 
 static func prepare_file(path: String) -> Dictionary:
-	if path.get_extension().to_lower() not in ["png", "jpg", "jpeg", "webp"]:
+	if path.get_extension().to_lower() not in EXTENSIONS:
 		return _failure("Choose a PNG, JPEG, or WebP still image.")
 	var file := FileAccess.open(path, FileAccess.READ)
 	if file == null or file.get_length() <= 0 or file.get_length() > MAX_SOURCE_BYTES:

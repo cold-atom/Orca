@@ -38,21 +38,21 @@ func apply_serial_tool_options(body: Dictionary, config: Dictionary) -> void:
 
 func normalize_models(response) -> Array[Dictionary]:
 	var models := super.normalize_models(response)
-	var chat_models: Array[Dictionary] = []
 	for model in models:
 		if model["id"] == NativeAudio.MODEL:
-			chat_models.append(model)
 			continue
-		var model_id := str(model["id"]).to_lower()
-		if not CHAT_MODEL_PREFIXES.any(func(prefix: String) -> bool: return model_id == prefix or model_id.begins_with(prefix + "-")):
-			continue
-		if INCOMPATIBLE_MODEL_TERMS.any(func(term: String) -> bool: return term in model_id):
-			continue
-		var reasoning_family := _reasoning_family(model_id)
+		var reasoning_family := _reasoning_family(str(model["id"]).to_lower())
 		if not reasoning_family.is_empty():
 			model["efforts"] = PackedStringArray(REASONING_EFFORTS[reasoning_family])
-		chat_models.append(model)
-	return chat_models
+	return models
+
+
+func _discovery_model_allowed(model_id: String) -> bool:
+	if model_id == NativeAudio.MODEL:
+		return true
+	var lower_id := model_id.to_lower()
+	return CHAT_MODEL_PREFIXES.any(func(prefix: String) -> bool: return lower_id == prefix or lower_id.begins_with(prefix + "-")) \
+		and not INCOMPATIBLE_MODEL_TERMS.any(func(term: String) -> bool: return term in lower_id)
 
 
 func _reasoning_family(model_id: String) -> String:

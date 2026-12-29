@@ -1797,6 +1797,81 @@ msgstr "添加附件"
 msgid "Drop files to attach"
 msgstr "松开以添加文件"
 
+msgid "Full text on Send"
+msgstr "发送时附上全文"
+
+msgid "Full text attached"
+msgstr "已附上全文"
+
+msgid "Searchable this turn"
+msgstr "本轮可搜索"
+
+msgid "Script source"
+msgstr "脚本源码"
+
+msgid "Script snapshot"
+msgstr "脚本快照"
+
+msgid "PDF pages"
+msgstr "PDF 页面"
+
+msgid "Video samples"
+msgstr "视频采样"
+
+msgid "Audio levels"
+msgstr "音频电平"
+
+msgid "Structure only"
+msgstr "仅结构"
+
+msgid "ZIP entries"
+msgstr "ZIP 条目"
+
+msgid "Uninspected"
+msgstr "未检查"
+
+msgid "File receipt"
+msgstr "文件记录"
+
+msgid "Reattach for another turn."
+msgstr "要在之后的轮次使用此文件，请重新附加。"
+
+msgid "Unsaved editor snapshot"
+msgstr "编辑器中未保存的快照"
+
+msgid "Saved disk snapshot"
+msgstr "磁盘上已保存的快照"
+
+msgid "A bounded source snapshot is sent when you press Send."
+msgstr "点击发送时会附上一份大小受限的源码快照。"
+
+msgid "\nPartial source: lines 1–%d of %d"
+msgstr "\n部分源码：第 1–%d 行，共 %d 行"
+
+msgid "Reference only · %d bytes\nReattach to list this file in a later turn."
+msgstr "仅引用 · %d 字节\n要在之后的轮次列出此文件，请重新附加。"
+
+msgid "Reference only · %d bytes\nFrozen locally and still uninspected. An isolated job needs separate Run approval."
+msgstr "仅引用 · %d 字节\n已在本地冻结，尚未检查。运行隔离作业需要单独批准。"
+
+msgid "The model can request page text or selected page images this turn.\nImages require confirmed vision. Local OCR is unavailable."
+msgstr "本轮中，模型可以请求页面文本或指定页面的图像。\n图像需要已确认的视觉能力。不支持本地 OCR。"
+
+msgid "The model can request stream details and audio levels this turn.\nSelected video frames require confirmed vision."
+msgstr "本轮中，模型可以请求媒体流信息和音频电平。\n指定的视频帧需要已确认的视觉能力。"
+
+msgid "The model can request stream details and audio levels this turn."
+msgstr "本轮中，模型可以请求媒体流信息和音频电平。"
+
+msgid "A compatible Agent can inspect this WAV locally.\nOrca asks before sending an eligible WAV in full to OpenAI’s audio model."
+msgstr "兼容的 Agent 可以在本地检查此 WAV。\n将符合条件的 WAV 整个发送给 OpenAI 的音频模型前，Orca 会先征求确认。"
+
+msgid "The model can request structure and eligible ZIP text excerpts this turn."
+msgstr "本轮中，模型可以请求查看结构或符合条件的 ZIP 文本条目摘录。"
+
+msgid "The model can inspect structure this turn. Dependencies stay unopened."
+msgstr "本轮中，模型可以检查结构。依赖资源不会被打开。"
+
 msgid "Remove file"
 msgstr "移除文件"
 
@@ -1958,6 +2033,489 @@ msgstr "搜索附件"
 
 msgid "Choose a supported local file outside protected folders and symbolic links."
 msgstr "请在受保护文件夹之外选择支持的本地文件，路径不能包含符号链接。"
+
+msgid "Choose All Files in the picker to add unfamiliar formats as local references."
+msgstr "在文件选择器中选择“所有文件”，即可将未识别的格式添加为本地引用。"
+
+msgid "Reference only · %d bytes\nUninspected. The model can list file details for this turn only."
+msgstr "仅作引用 · %d 字节\n尚未检查。模型仅能在本轮列出文件信息。"
+
+msgid "Reference only · %d bytes\nFrozen locally, uninspected. The model can list file details only."
+msgstr "仅作引用 · %d 字节\n已冻结本地副本，尚未检查。模型只能列出文件信息。"
+
+msgid "Reference only · %d bytes\nTurn ended. Reattach to list this file again."
+msgstr "仅作引用 · %d 字节\n本轮已结束。如需再次列出此文件，请重新附加。"
+
+msgid "%s · Uninspected"
+msgstr "%s · 未检查"
+
+msgid "%s · Ready"
+msgstr "%s · 已就绪"
+
+msgid "%s · Reference"
+msgstr "%s · 引用"
+
+msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
+msgstr "文件引用需要支持代理工具的本地或自带密钥配置。请移除引用或切换模型。"
+
+msgid "Switch to Work and select this file again to enable Freeze."
+msgstr "切换到工作模式并重新选择此文件，即可冻结副本。"
+
+msgid "Remove and select this file again in Work to enable Freeze."
+msgstr "请移除此文件并在工作模式中重新选择，即可冻结副本。"
+
+msgid "Local Freeze is unavailable on this system. You can still list file details."
+msgstr "此系统不支持冻结本地副本。仍可列出文件信息。"
+
+msgid "The selected file changed. Remove it and select it again."
+msgstr "所选文件已发生变化。请移除后重新选择。"
+
+msgid "Choose up to 24 file references, at most 128 MiB each and 160 MiB together."
+msgstr "最多选择 24 个文件引用，单个不超过 128 MiB，合计不超过 160 MiB。"
+
+msgid "Choose up to four images, four files or scripts, and 24 file references."
+msgstr "最多选择四张图片、四个文件或脚本，以及 24 个文件引用。"
+
+msgid "Wait for file reference preparation or cancel Freeze before sending."
+msgstr "请等待文件引用准备完成，或取消冻结后再发送。"
+
+msgid "Freeze"
+msgstr "冻结"
+
+msgid "Freeze selected file?"
+msgstr "冻结所选文件？"
+
+msgid "Freeze “%s” (%d bytes) as a private temporary copy outside the project?\n\n%s\n\nOn Send, the model can list file details. A program needs separate Run approval. The copy expires at turn end or 15 minutes after selection, whichever comes first."
+msgstr "在项目之外为“%s”（%d 字节）冻结一个私有临时副本？\n\n%s\n\n发送后，模型可以查看文件信息。运行程序需要单独批准。副本在本轮结束或选择后 15 分钟失效，以较早者为准。"
+
+msgid "Freeze multiple files…"
+msgstr "冻结多个文件…"
+
+msgid "Choose files to freeze"
+msgstr "选择要冻结的文件"
+
+msgid "Choose 2 to %d draft files to review."
+msgstr "从草稿中选择 2 至 %d 个文件以供审核。"
+
+msgid "%s\n%d bytes"
+msgstr "%s\n%d 字节"
+
+msgid "Freeze selected files?"
+msgstr "冻结所选文件？"
+
+msgid "Make %d private temporary copies outside the project?\n\n"
+msgstr "在项目之外创建 %d 个私有临时副本？\n\n"
+
+msgid "Copies finish one at a time. If a copy fails or you cancel, completed copies stay frozen. Each copy expires at turn end or 15 minutes after its own selection, whichever comes first.\n\nOn Send, the model can list file details. A program needs separate Run approval."
+msgstr "副本将逐个创建。如果复制失败或你取消操作，已完成的副本仍保持冻结。每个副本在本轮结束或相应文件被选中 15 分钟后失效，以较早者为准。\n\n发送后，模型可以列出文件信息。运行程序需要单独批准。"
+
+msgid "Freezing selected files"
+msgstr "正在冻结所选文件"
+
+msgid "File reference preparation is busy. Try Freeze again when it finishes."
+msgstr "正在准备文件引用。请等待准备完成后再尝试冻结。"
+
+msgid "Freeze result"
+msgstr "冻结结果"
+
+msgid "Frozen: %d of %d requested files."
+msgstr "已冻结 %d 个文件（共请求 %d 个）。"
+
+msgid "Frozen: %d of %d requested files.\n\nStopped at:\n%s\n\n%s"
+msgstr "已冻结 %d 个文件（共请求 %d 个）。\n\n在以下文件处停止：\n%s\n\n%s"
+
+msgid "File %d of %d\n\n%s\n\nCopied %d of %d bytes."
+msgstr "文件 %d / %d\n\n%s\n\n已复制 %d / %d 字节。"
+
+msgid "Freeze was cancelled."
+msgstr "已取消冻结。"
+
+msgid "This file starts with a PDF header. Attach it with a .pdf extension."
+msgstr "此文件以 PDF 文件头开头。请使用 .pdf 扩展名添加附件。"
+
+msgid "Isolated file analysis (experimental)"
+msgstr "隔离文件分析（实验性）"
+
+msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
+msgstr "检查本地 Python 沙盒，允许此智能体为工作模式下冻结的文件提出分析程序。每次运行、下载和共享结果都需分别审核。停止请求或更换会话、模式或配置后将关闭此功能。"
+
+msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
+msgstr "需要 Linux x86-64 和内容匹配的软件包文件（已在 Ubuntu 24.04 的 Python 3.12.3 和 bubblewrap 0.9.0 上测试），且需要非特权命名空间、seccomp 和已委派的 cgroup v2 控制。"
+
+msgid "Offer reviewed Python documentation lookups"
+msgstr "允许经审核的 Python 文档查询"
+
+msgid "Disable isolated analysis"
+msgstr "关闭隔离分析"
+
+msgid "Check and enable for this session"
+msgstr "检查并在本次会话中启用"
+
+msgid "Checking the local sandbox…"
+msgstr "正在检查本地沙盒…"
+
+msgid "\n\nContext pressure limited this turn to evidence tools. Start a new turn for project changes."
+msgstr "\n\n上下文空间不足，本轮仅可使用证据检查工具。如需修改项目，请开启新一轮对话。"
+
+msgid "Enabled · Python %s\nAvailable: %s"
+msgstr "已启用 · Python %s\n可用：%s"
+
+msgid "Unavailable. Requires a supported Linux x86-64 environment."
+msgstr "不可用。需要受支持的 Linux x86-64 环境。"
+
+msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
+msgstr "请在可继续的会话中使用工作模式，并为本地或自带密钥的模型启用智能体工具。"
+
+msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
+msgstr "已关闭 · 检查使用示例数据离线运行，不会打开所选文件，也不会安装任何组件。"
+
+msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
+msgstr "先前的结果或清理状态无法验证，分析已暂停。请重新打开 Orca 后再检查。"
+
+msgid "Unavailable · Orca could not verify its local components or the system packages. Use a supported installation with matching package files, then check again. Matching version numbers alone are insufficient."
+msgstr "不可用 · Orca 无法验证本地组件或系统软件包。请使用受支持的安装和内容匹配的软件包文件，再重新检查。仅有版本号相同还不够。"
+
+msgid "Unavailable · Sandbox controls are missing or could not be verified. Use a Linux session with unprivileged namespaces, seccomp and delegated cgroup v2 CPU, memory, swap and process controls, then check again."
+msgstr "不可用 · 缺少沙盒控制功能或无法验证它们。请在支持非特权命名空间、seccomp 以及已委派的 cgroup v2 CPU、内存、交换空间和进程控制的 Linux 会话中重新检查。"
+
+msgid "Unavailable · The local sandbox self-test did not pass. Reopen Orca and check again. If it still fails, you can still list file details."
+msgstr "不可用 · 本地沙盒自测未通过。请重新打开 Orca 后再检查。如果仍无法通过，仍可列出文件信息。"
+
+msgid "The check did not enable isolated analysis. Confirm the Work session and Agent are still active, then check again."
+msgstr "检查未能启用隔离分析。请确认工作会话和智能体仍处于活动状态，再重新检查。"
+
+msgid "Freezing selected file"
+msgstr "正在冻结所选文件"
+
+msgid "Copied %d of %d bytes."
+msgstr "已复制 %d / %d 字节。"
+
+msgid "Close applications writing to the selected file and select it again."
+msgstr "请关闭正在写入所选文件的应用，然后重新选择文件。"
+
+msgid "Not enough space to freeze the file. Your draft has been kept."
+msgstr "没有足够的空间冻结文件。已保留草稿。"
+
+msgid "The file copy took too long. Your draft has been kept."
+msgstr "文件复制超时。已保留草稿。"
+
+msgid "The private file copy could not be prepared. Your draft has been kept."
+msgstr "无法准备私有文件副本。已保留草稿。"
+
+msgid "List file references"
+msgstr "列出文件引用"
+
+msgid "Listed file details only. The files remain uninspected."
+msgstr "仅列出了文件信息，尚未检查文件内容。"
+
+msgid "File reference listing expired."
+msgstr "文件引用列表已失效。"
+
+msgid "Review isolated job"
+msgstr "审核隔离作业"
+
+msgid "The model receives only the job status. Input bytes, logs and output stay local."
+msgstr "模型仅接收作业状态。输入数据、日志和输出都保留在本地。"
+
+msgid "Isolated job details"
+msgstr "隔离作业详情"
+
+msgid "Proposed program"
+msgstr "拟运行的程序"
+
+msgid "In escaped text, \\u{…} marks a Unicode code point and \\\\ marks a literal backslash."
+msgstr "在经过转义的文本中，\\u{…} 表示 Unicode 码位，\\\\ 表示反斜杠本身。"
+
+msgid "Run once"
+msgstr "运行一次"
+
+msgid "Runtime: %s · Runner version: %s\nRunner SHA-256: %s\n"
+msgstr "运行时：%s · 执行器版本：%s\n执行器 SHA-256：%s\n"
+
+msgid "Frozen input: %s (%d bytes)\nRevision: %s\nRead-only input: %s\n"
+msgstr "已冻结的输入：%s（%d 字节）\n修订标识：%s\n只读输入：%s\n"
+
+msgid "Read-only input: %s\nFrozen file: %s (%d bytes)\nRevision: %s\n\n"
+msgstr "只读输入：%s\n已冻结的文件：%s（%d 字节）\n修订标识：%s\n\n"
+
+msgid "Frozen files: %d · Total: %d bytes (limit: %d MiB)\n\n"
+msgstr "已冻结的文件：%d 个 · 总计：%d 字节（上限：%d MiB）\n\n"
+
+msgid "Arguments: %s\nProgram SHA-256: %s\n"
+msgstr "参数：%s\n程序 SHA-256：%s\n"
+
+msgid "Private working area: %s · Network: off\nDeclared output: %s (%s, up to %d KiB)\n"
+msgstr "私有工作区：%s · 网络：关闭\n声明的输出：%s（%s，最多 %d KiB）\n"
+
+msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
+msgstr "实际耗时：%d 秒 · CPU：每 100 ms 可用 %d ms（突发：%d ms） · 内存：%d MiB（交换空间：%d MiB） · 任务数：%d\n"
+
+msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
+msgstr "临时空间：%d MiB / %d 个 inode · 合并日志：总计 %d KiB，保留 %d KiB · 清理目标：%d 秒\n"
+
+msgid "Concurrent jobs: %d · Approved attempts per turn: %d\n"
+msgstr "并发作业数：%d · 每轮获批尝试上限：%d\n"
+
+msgid "Status recipient: %s\nEndpoint: %s"
+msgstr "接收状态的模型：%s\n端点：%s"
+
+msgid "Earlier isolated job review."
+msgstr "此前的隔离作业审核。"
+
+msgid "Isolated job review is unavailable for this turn."
+msgstr "本轮无法审核隔离作业。"
+
+msgid "Use the offered runtime, a bounded program and argument list, one frozen input ID, and the JSON output kind."
+msgstr "请使用提供的运行时、符合大小限制的程序和参数列表、一个已冻结的输入 ID，以及 JSON 输出类型。"
+
+msgid "The isolated job review is no longer current. No job was started."
+msgstr "隔离作业的审核已失效。未启动作业。"
+
+msgid "The isolated job was declined. No job was started."
+msgstr "隔离作业已被拒绝。未启动作业。"
+
+msgid "The isolated job was cancelled. No job was started."
+msgstr "隔离作业已取消。未启动作业。"
+
+msgid "The offline fixture captured the approved Run. No process was started."
+msgstr "离线测试已记录获批的运行请求。未启动进程。"
+
+msgid "There is no eligible isolated job result for this turn."
+msgstr "本轮没有可用的隔离作业结果。"
+
+msgid "The output was not shared."
+msgstr "未共享输出。"
+
+msgid "Approved the exact excerpt for the selected model."
+msgstr "已批准将此摘录原样发送给所选模型。"
+
+msgid "The isolated output approval is no longer current. The request was not sent."
+msgstr "隔离作业的输出共享批准已失效。未发送请求。"
+
+msgid "The isolated job reached a limit."
+msgstr "隔离作业已达到限制。"
+
+msgid "The isolated job reached its wall-time limit."
+msgstr "隔离作业已达到运行时间上限。"
+
+msgid "The isolated job reached its log output limit."
+msgstr "隔离作业已达到日志输出上限。"
+
+msgid "The isolated job reached its memory limit."
+msgstr "隔离作业已达到内存上限。"
+
+msgid "The declared artifact failed validation."
+msgstr "声明的输出文件未通过验证。"
+
+msgid "The isolated job outcome or cleanup could not be confirmed."
+msgstr "无法确认隔离作业的结果或清理状态。"
+
+msgid "The isolated job did not complete successfully."
+msgstr "隔离作业未成功完成。"
+
+msgid "The isolated job finished. Its output is local."
+msgstr "隔离作业已完成，输出保留在本地。"
+
+msgid "Listed verified isolated tools."
+msgstr "已列出在隔离环境中验证的工具。"
+
+msgid "List isolated tools"
+msgstr "列出隔离工具"
+
+msgid "Inspect isolated result"
+msgstr "查看隔离作业结果"
+
+msgid "Prepare isolated dependency"
+msgstr "准备隔离依赖项"
+
+msgid "Look up isolated documentation"
+msgstr "查询隔离环境文档"
+
+msgid "Prepare isolated dependency?"
+msgstr "准备隔离依赖项？"
+
+msgid "Only the pinned archive is requested. Private inputs stay local. A separate Run is required."
+msgstr "仅请求已固定的归档文件。私有输入保留在本地。运行需要另行批准。"
+
+msgid "Prepare once"
+msgstr "准备一次"
+
+msgid "Look up isolated documentation?"
+msgstr "查询隔离环境文档？"
+
+msgid "Send only this fixed query. Return bounded untrusted text to the selected model."
+msgstr "仅发送这条固定查询。所选模型将收到长度受限且未经信任的文本。"
+
+msgid "Look up once"
+msgstr "查询一次"
+
+msgid "Retrieving reviewed resource…"
+msgstr "正在获取已审核的资源…"
+
+msgid "\nRead-only dependency: %s %s at %s\nSHA-256: %s"
+msgstr "\n只读依赖项：%s %s，路径：%s\nSHA-256：%s"
+
+msgid "Dependency: %s %s · License: %s\nRequires: %s %s\n"
+msgstr "依赖项：%s %s · 许可证：%s\n需要：%s %s\n"
+
+msgid "Source: %s\nArchive: %d bytes · SHA-256: %s\n"
+msgstr "来源：%s\n归档文件：%d 字节 · SHA-256：%s\n"
+
+msgid "Verified member: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "已验证的归档成员：%d 字节 · SHA-256：%s\n运行时的只读目标：%s\n"
+
+msgid "Memory-only for this turn. Stop or turn completion discards it."
+msgstr "仅在本轮保留于内存中。停止或结束本轮即丢弃。"
+
+msgid "Lookup destination: %s\nExact query: %s\nMaximum response: %d bytes of plain text\n"
+msgstr "查询目标：%s\n实际查询：%s\n响应上限：%d 字节纯文本\n"
+
+msgid "Excerpt recipient: %s\nEndpoint: %s"
+msgstr "摘录接收方：%s\n端点：%s"
+
+msgid "Isolated resources are unavailable for this platform, profile or turn."
+msgstr "隔离资源不适用于此平台、配置或轮次。"
+
+msgid "Use the exact offered dependency and version or documentation topic."
+msgstr "请使用所提供的确切依赖项和版本，或所提供的文档主题。"
+
+msgid "That dependency is already prepared for this turn."
+msgstr "本轮已准备好该依赖项。"
+
+msgid "The dependency requires a different pinned utility version."
+msgstr "该依赖项需要另一个已固定的工具版本。"
+
+msgid "The isolated resource approval is no longer current."
+msgstr "隔离资源的批准已失效。"
+
+msgid "The isolated resource request was declined."
+msgstr "隔离资源请求已被拒绝。"
+
+msgid "The isolated resource request was cancelled."
+msgstr "隔离资源请求已取消。"
+
+msgid "The reviewed resource source is offline."
+msgstr "已审核的资源来源离线。"
+
+msgid "The reviewed resource request timed out."
+msgstr "已审核的资源请求超时。"
+
+msgid "The resource destination or redirect was blocked."
+msgstr "已阻止资源目标或重定向。"
+
+msgid "The dependency did not match its reviewed integrity pins."
+msgstr "依赖项与已审核的完整性校验值不符。"
+
+msgid "The dependency archive failed validation."
+msgstr "依赖项归档未通过验证。"
+
+msgid "The resource response failed validation."
+msgstr "资源响应未通过验证。"
+
+msgid "Verified the dependency for this isolated turn. A separate Run is required to use it."
+msgstr "已验证本轮隔离环境所需的依赖项。使用前须另行批准运行。"
+
+msgid "Retrieved bounded untrusted documentation."
+msgstr "已获取长度受限且未经信任的文档。"
+
+msgid "Local isolated job result"
+msgstr "隔离作业的本地结果"
+
+msgid "Read-only program: %s\n"
+msgstr "只读程序：%s\n"
+
+msgid "The model receives job status and a temporary ID. Output requires separate Share approval."
+msgstr "模型会收到作业状态和临时 ID。共享输出需要单独批准。"
+
+msgid "Run this Python program once with read-only access to the frozen inputs and no network. The model receives the job status and a temporary ID. Sharing the output requires separate approval."
+msgstr "此 Python 程序仅运行一次，只能以只读方式访问冻结的输入，且不能联网。模型会收到作业状态和临时 ID。共享输出需要单独批准。"
+
+msgid "Share isolated job output?"
+msgstr "共享隔离作业的输出？"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "批准一次，即可在本轮中将这段 JSON 摘录原样多次发送给所选模型。批准仅在本轮有效。模型可能在回复中引用结果。"
+
+msgid "Recipient: %s\nEndpoint: %s"
+msgstr "接收方：%s\n端点：%s"
+
+msgid "\nJSON excerpt: %d bytes (UTF-8)"
+msgstr "\nJSON 摘录：%d 字节（UTF-8）"
+
+msgid "Exact excerpt"
+msgstr "将发送的摘录"
+
+msgid "Import isolated preview"
+msgstr "导入隔离任务预览"
+
+msgid "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "%s\nPNG：%d × %d · %d 字节\nSHA-256：%s"
+
+msgid "Apply copies these exact preview bytes. Godot import is verified separately."
+msgstr "应用会原样复制此预览的字节。Godot 导入将单独验证。"
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d bytes)\n"
+msgstr "预览：%s（RGB PNG，最大 %d × %d 和 %d 字节）\n"
+
+msgid "Private working area: %s · Network: off\nRequired JSON output: %s (up to %d KiB)\nJSON fields: %s, %s\n"
+msgstr "私有工作区：%s · 网络：关闭\n必需的 JSON 输出：%s（最多 %d KiB）\nJSON 字段：%s、%s\n"
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d KiB)\n"
+msgstr "预览：%s（RGB PNG，最大 %d × %d 和 %d KiB）\n"
+
+msgid "\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "\nPNG：%d × %d · %d 字节\nSHA-256：%s"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt and preview image to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "批准一次，即可在本轮中将这段 JSON 摘录和预览图像原样多次发送给所选模型。批准仅在本轮有效。模型可能在回复中引用结果。"
+
+msgid "Sharing this preview requires confirmed image input. The preview stays local."
+msgstr "共享此预览前须确认模型支持图像输入。此预览将保留在本地。"
+
+msgid "Share for this turn"
+msgstr "在本轮共享"
+
+msgid "Only the pinned Python file is requested. Private inputs stay local. A separate Run is required."
+msgstr "仅请求已固定哈希的 Python 文件。私有输入保留在本地，运行需要单独批准。"
+
+msgid "Source: %s\nPinned file: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "来源：%s\n已固定哈希的文件：%d 字节 · SHA-256：%s\n运行时的只读路径：%s\n"
+
+msgid "Request only this exact URL. Return bounded untrusted text to the selected model."
+msgstr "仅请求所列的确切网址。所选模型会收到长度受限的不可信文本。"
+
+msgid "Exact URL: %s\nDownload: up to %d KiB\nExcerpt to model: up to %d bytes of plain text\n"
+msgstr "确切网址：%s\n下载上限：%d KiB\n发给模型的摘录：最多 %d 字节纯文本\n"
+
+msgid "Preparing isolated job…"
+msgstr "正在准备隔离作业…"
+
+msgid "Running isolated job…"
+msgstr "正在运行隔离作业…"
+
+msgid "Receiving local job output…"
+msgstr "正在接收本地作业输出…"
+
+msgid "\nExit code: %d"
+msgstr "\n退出代码：%d"
+
+msgid "\nNo complete result."
+msgstr "\n没有完整结果。"
+
+msgid "\nLocal log preview: %d of %d observed bytes."
+msgstr "\n本地日志预览：显示 %d 字节，共观察到 %d 字节。"
+
+msgid "\nThe log preview is truncated."
+msgstr "\n日志预览已截断。"
+
+msgid "Unsent file references expired. Select them again to include them."
+msgstr "未发送的文件引用已过期。请重新选择后再加入。"
+
+msgid "Choose an existing regular file for a reference."
+msgstr "请选择一个已存在的常规文件作为引用。"
+
+msgid "Select individual files, or use Asset reference folders in System Settings to find supported filenames."
+msgstr "请选择单个文件，或通过系统设置中的“资源引用文件夹”查找受支持的文件名。"
 
 msgid "Save this project file before attaching it."
 msgstr "添加此项目文件前请先保存。"
@@ -3377,3 +3935,15 @@ msgstr "文本文件、PDF、媒体文件和脚本合计最多可附加四个。
 
 msgid "Choose up to four images and four text files, PDFs, media files or scripts."
 msgstr "最多选择四张图片，文本文件、PDF、媒体文件和脚本合计最多四个。"
+
+msgid "The isolated job ended, but access to an input or its approval expired. The output was discarded."
+msgstr "隔离任务已结束，但某个输入的访问权限或批准已过期，输出已丢弃。"
+
+msgid "The isolated job stopped. Its output was discarded."
+msgstr "隔离任务已停止，输出已丢弃。"
+
+msgid "MP4 or WebM video inspection needs a known positive duration of at most 300 seconds."
+msgstr "检查 MP4 或 WebM 视频时，视频时长必须已知、大于零且不超过 300 秒。"
+
+msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
+msgstr "超过 120 秒的视频需要可用的 MP4 或 WebM 跳转索引。"

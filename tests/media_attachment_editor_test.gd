@@ -7,6 +7,7 @@ const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Manager = preload("res://addons/orca/scripts/attachment_manager.gd")
 const Files = preload("res://addons/orca/scripts/text_attachments.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
+const Media = preload("res://addons/orca/scripts/media_attachment_worker.gd")
 const Vision = preload("res://addons/orca/scripts/image_capability.gd")
 const PROJECT_CLIP := "res://tests/arena.mp4"
 
@@ -60,6 +61,7 @@ func _run() -> void:
 	await process_frame
 	var before := FileAccess.get_sha256(PROJECT_CLIP)
 	if await _test_gameplay():
+		await _test_long_gameplay()
 		await _test_audio()
 		await _test_text_and_stop()
 	_check(not before.is_empty() and FileAccess.get_sha256(PROJECT_CLIP) == before, "project clip is unchanged")
@@ -105,10 +107,14 @@ func _invoke(calls: Array) -> Array:
 	return _client.bodies.back().get("messages", []) if _client.bodies.size() > count else []
 
 
-func _action_schema(body: Dictionary) -> Array:
+func _attachment_properties(body: Dictionary) -> Dictionary:
 	for tool in body.get("tools", []):
-		if tool.function.name == Manager.NAME: return tool.function.parameters.properties.action.enum
-	return []
+		if tool.function.name == Manager.NAME: return tool.function.parameters.properties
+	return {}
+
+
+func _action_schema(body: Dictionary) -> Array:
+	return _attachment_properties(body).get("action", {}).get("enum", [])
 
 
 func _test_gameplay() -> bool:
@@ -177,11 +183,70 @@ func _test_gameplay() -> bool:
 	return true
 
 
-func _sample(attachment: String, requested: Array, actual: Array, green: Array) -> Array:
+func _test_long_gameplay() -> void:
+	var paths: Array[String] = [_fixtures.path_join("Arena run.mp4"), _fixtures.path_join("Arena run.webm")]
+	var movement := _fixtures.path_join("movement.gd")
+	_select([paths[0], paths[1], movement])
+	if _view._draft_files.size() != paths.size() + 1:
+		_check(false, "the normal picker attaches both 150-second recordings and an external script")
+		return
+	_check(DirAccess.remove_absolute(movement) == OK, "remove the selected script before Send")
+	var receipts := Manager.receipts(_view._draft_files)
+	for index in paths.size():
+		var receipt: Dictionary = receipts[index]
+		_check(receipt.get("name") == paths[index].get_file() and receipt.get("kind") == "video"
+			and receipt.get("bytes", 0) > 0 and receipt["bytes"] <= Media.MAX_SOURCE, "indexed video remains within the snapshot cap")
+		_check(DirAccess.remove_absolute(paths[index]) == OK, "remove the original indexed recording after selection")
+	var count := _client.bodies.size()
+	_view.prompt_input.text = "Compare both recordings around 02:15 and report the configured jump velocity."
+	_view._on_send_button_pressed()
+	if _client.bodies.size() != count + 1:
+		_check(false, "the indexed video turn was sent")
+		return
+	var initial: Dictionary = _client.bodies.back()
+	var schema := _attachment_properties(initial)
+	var wire := JSON.stringify(initial)
+	_check(schema.get("time_ms", {}).get("maximum") == 299999 and schema.get("start_ms", {}).get("maximum") == 119999
+		and schema.get("end_ms", {}).get("maximum") == 120000, "wire schema extends frame timestamps and preserves the audio timeline")
+	_check(wire.contains("Arena run.mp4") and wire.contains("Arena run.webm") and not wire.contains(_fixtures)
+		and not wire.contains("image_url") and not wire.contains("duration_us\":"), "long recordings enter the turn as receipts only")
+	_check(wire.contains("movement.gd") and wire.contains("velocity.y = -247.0"), "the script accompanies the videos as inline text")
+	var messages := await _invoke([_call("list_indexed", {"action": "list"})])
+	if messages.is_empty(): return
+	var listed: Array = _report(messages.back()).get("files", [])
+	if listed.size() != paths.size():
+		_check(false, "both deleted sources retain one current handle")
+		return
+	for index in listed.size():
+		var attachment: String = listed[index].id
+		var info_call := _call("info_indexed_%d" % index, {"action": "info", "id": attachment})
+		messages = await _invoke([info_call])
+		if messages.is_empty(): return
+		var info := _report(messages.back())
+		var streams: Array = info.get("streams", [])
+		_check(messages.back().get("tool_call_id") == info_call.id and info.get("duration_us") == 150000000
+			and not streams.is_empty() and streams[0].get("codec") == ["h264", "vp9"][index],
+			"indexed gameplay reports exact duration and codec")
+		print("indexed gameplay %s: %d bytes, %d µs" % [receipts[index]["name"], int(receipts[index]["bytes"]), int(info.get("duration_us", -1))])
+		messages = await _sample(attachment, [134999, 135000, 135037], [134900000, 135000000, 135000000],
+			[false, true, true], 150000)
+		if messages.is_empty(): return
+	_check(JSON.stringify(messages).count("image_url") == 12 and JSON.stringify(messages).contains("velocity.y = -247.0"),
+		"the continuation carries the script and only the six requested samples")
+	_client.answer({"content": "The target is red just before 02:15 and green at the exact 02:15 sample in both recordings."})
+	var history: Dictionary = _view.session_store.load_session(_view._session["id"])
+	var saved := JSON.stringify(history)
+	_check(not history.get("truncated", true) and saved.contains("Arena run.mp4") and saved.contains("Arena run.webm")
+		and saved.contains("velocity.y = -247.0") and not saved.contains(_fixtures)
+		and not saved.contains(listed[0].id) and not saved.contains(listed[1].id)
+		and not saved.contains("actual_us") and not saved.contains("data:image"), "long video evidence stays out of saved History")
+
+
+func _sample(attachment: String, requested: Array, actual: Array, green: Array, end_ms: int = 3000) -> Array:
 	var calls := []
 	for time in requested:
 		calls.append(_call("time-%d" % time, {"action": "frame", "id": attachment, "stream_index": 0, "time_ms": time}))
-	calls.append(_call("range-error", {"action": "frame", "id": attachment, "stream_index": 0, "time_ms": 3000}))
+	calls.append(_call("range-error", {"action": "frame", "id": attachment, "stream_index": 0, "time_ms": end_ms}))
 	var messages := await _invoke(calls)
 	if messages.size() < calls.size() + 2: return []
 	var parts = messages.back().content

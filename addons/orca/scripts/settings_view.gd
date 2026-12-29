@@ -80,6 +80,7 @@ var refresh_button: Button
 var settings_scroll: ScrollContainer
 var about_scroll: ScrollContainer
 var system_scroll: ScrollContainer
+var isolated_tools_panel: VBoxContainer
 var provider_tab_button: Button
 var system_tab_button: Button
 var about_tab_button: Button
@@ -795,6 +796,10 @@ func _build_system_view() -> ScrollContainer:
 	content.add_child(preload("res://addons/orca/scripts/asset_reference_panel.gd").new())
 	content.add_child(HSeparator.new())
 	content.add_child(preload("res://addons/orca/scripts/configured_commands_panel.gd").new())
+	content.add_child(HSeparator.new())
+	isolated_tools_panel = preload("res://addons/orca/scripts/isolated_tools_panel.gd").new()
+	isolated_tools_panel.name = "IsolatedTools"
+	content.add_child(isolated_tools_panel)
 	content.add_child(HSeparator.new())
 	update_panel = UpdatePanel.new()
 	update_panel.name = "PluginUpdates"

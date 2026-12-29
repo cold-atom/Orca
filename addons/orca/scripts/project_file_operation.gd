@@ -6,7 +6,10 @@ const Diagnostics = preload("res://addons/orca/scripts/diagnostics_service.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
 const References = preload("res://addons/orca/scripts/project_file_references.gd")
 const SpriteTransaction = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
+const LocalAssetImport = preload("res://addons/orca/scripts/local_asset_import.gd")
+const JobPreview = preload("res://addons/orca/scripts/isolated_job_preview.gd")
 const NAME := "propose_file_operation"
+const IMPORT_PREVIEW := "import_preview"
 const OPERATIONS := ["create_folder", "move", "rename", "duplicate", "delete"]
 const IMPORTED := ["png", "jpg", "jpeg", "webp", "wav", "ogg", "mp3", "ttf", "otf", "svg"]
 const SOURCE := ["tscn", "tres", "gd", "gdshader", "gdshaderinc", "txt", "md", "json", "cfg"]
@@ -73,6 +76,31 @@ func prepare(id: String, arguments: Dictionary) -> Dictionary:
 	var summary := _operation + ": " + _source + (" → " + _destination if needs_target else "")
 	return {"success": true, "kind": "project_files", "tool_name": NAME, "id": id, "filepath": _source,
 		"operation": _operation, "destination": _destination, "summary": summary, "review": _review.duplicate(),
+		"validation": {"valid": true}, "_file_transaction": self}
+
+
+func prepare_preview_import(id: String, tool: String, path: String, image: Dictionary) -> Dictionary:
+	# Only the controller's live result path uses this entry point. It is
+	# deliberately absent from OPERATIONS and cannot accept a source pathname.
+	if not _operation.is_empty() or path.get_extension().to_lower() != "png" \
+			or not _safe(path) or not LocalAssetImport.destination_error(path).is_empty():
+		return {"error": "Choose one unoccupied project PNG path in an existing folder."}
+	var checked := JobPreview.checked_image(image.get("data"), image.get("id"))
+	if checked.is_empty():
+		return {"error": "The isolated preview no longer matches its validated bytes."}
+	var bytes := Marshalls.base64_to_raw(checked["data"])
+	_operation = IMPORT_PREVIEW
+	_source = path
+	_before[path] = null
+	_after[path] = bytes
+	_deadline = Time.get_ticks_msec() + MAX_MS
+	var error := _check(_before, _after)
+	if not error.is_empty():
+		return {"error": error}
+	_prepared = true
+	return {"success": true, "kind": "project_files", "tool_name": tool, "id": id, "filepath": path,
+		"operation": IMPORT_PREVIEW, "summary": "Import preview: " + path, "review": [path],
+		"artifact_preview": checked, "artifact_bytes": bytes.size(),
 		"validation": {"valid": true}, "_file_transaction": self}
 
 
@@ -356,6 +384,8 @@ func apply(authorized: Callable, helper: String = "") -> String:
 	_deadline = Time.get_ticks_msec() + MAX_MS
 	var error := _check(_before, _after)
 	if not error.is_empty(): return "Conflict: " + error
+	if _operation == IMPORT_PREVIEW and not LocalAssetImport._validate_bytes(_after[_source], "png"):
+		return "Error: The preview did not pass PNG validation."
 	if _operation in ["move", "rename", "delete"]:
 		var references := References.new()
 		error = references.scan(_mapping, _uids, _deadline)
@@ -369,15 +399,39 @@ func apply(authorized: Callable, helper: String = "") -> String:
 	if result.is_empty() or result.begins_with("Cleanup required:"):
 		var cleanup := result
 		_applied_hashes = _hashes(_after)
-		result = "Applied %s: %s%s." % [_operation, _source, " → " + _destination if not _destination.is_empty() else ""]
+		result = "Copied " + _source + "." if _operation == IMPORT_PREVIEW \
+			else "Applied %s: %s%s." % [_operation, _source, " → " + _destination if not _destination.is_empty() else ""]
 		if not _reviewed_references.is_empty(): result += " Updated references in %d saved files." % _reviewed_references.size()
-		if _operation != "create_folder": result += " Dynamic paths are not verified."
+		if _operation not in ["create_folder", IMPORT_PREVIEW]: result += " Dynamic paths are not verified."
 		if not _reimport_hashes.is_empty(): result += " Godot import requested; wait for it to finish."
 		if not cleanup.is_empty(): result = "Cleanup required: " + result + " " + cleanup.trim_prefix("Cleanup required: ")
 	_before.clear()
 	_after.clear()
 	_reviewed_references.clear()
 	return result
+
+
+func observe_preview_import(bytes: int, observed_hash: String) -> bool:
+	if _operation != IMPORT_PREVIEW or observed_hash.is_empty() or _applied_hashes.size() != 1 \
+			or not LocalAssetImport._verified_import(_source, _applied_hashes.get(_source, ""), bytes):
+		return false
+	var sidecar := _source + ".import"
+	if not _safe(sidecar):
+		return false
+	var metadata = _read(sidecar, 16 * 1024)
+	if metadata == null:
+		return false
+	var config := ConfigFile.new()
+	if config.parse(metadata.get_string_from_utf8()) != OK or config.get_value("deps", "source_file", "") != _source:
+		return false
+	var uid: Variant = config.get_value("remap", "uid", "")
+	if not uid is String or not References.valid_uid(uid) or _digest(metadata) != observed_hash or not _matches(sidecar, observed_hash):
+		return false
+	_original_hashes[sidecar] = ""
+	_applied_hashes[sidecar] = observed_hash
+	_uids[uid] = _source
+	_mapping[_source] = ""
+	return true
 
 
 func evidence() -> Dictionary:
@@ -432,7 +486,11 @@ func revert(authorized: Callable, helper: String = "") -> String:
 	var error := _check(current, original)
 	if not error.is_empty(): return _block_revert(error)
 	# Do not undo a move or remove a duplicate beneath a new dependent.
-	if not _destination.is_empty():
+	if _operation == IMPORT_PREVIEW:
+		if _mapping.is_empty(): return "Error: Godot import evidence was not confirmed; no automatic Revert is available."
+		error = References.new().scan(_mapping, _uids, _deadline)
+		if not error.is_empty(): return _block_revert(error)
+	elif not _destination.is_empty():
 		var inverse := {}
 		var ids := {}
 		for path in _mapping:
@@ -469,7 +527,7 @@ func _valid_backup_path(path: String) -> bool:
 
 
 func _save_originals() -> bool:
-	if _operation in ["create_folder", "duplicate"]: return true
+	if _operation in ["create_folder", "duplicate", IMPORT_PREVIEW]: return true
 	_recovery_id = _project.sha256_text().left(16) + "/" + Crypto.new().generate_random_bytes(16).hex_encode()
 	_backup = OS.get_data_dir().path_join("Orca/file-recovery").path_join(_recovery_id)
 	if _backup.begins_with(_project) or not _valid_backup_path(_backup) or DirAccess.dir_exists_absolute(_backup): return false
@@ -527,7 +585,10 @@ func _commit(current: Dictionary, desired: Dictionary, authorized: Callable, hel
 		if Time.get_ticks_msec() >= _deadline or not authorized.call():
 			failure = path
 			break
-		var step := _replace(path, current[path], desired[path], helper)
+		var before_publish := Callable()
+		if _operation == IMPORT_PREVIEW and path == _source and desired[path] is PackedByteArray:
+			before_publish = func(): return authorized.call() and LocalAssetImport.destination_error(path).is_empty()
+		var step := _replace(path, current[path], desired[path], helper, before_publish)
 		if not Paths._safe_write_committed(step):
 			failure = path
 			failed_step = step
@@ -596,14 +657,14 @@ func _sync_editor_paths(current: Dictionary, desired: Dictionary) -> void:
 		filesystem.update_file(registered_moves[path])
 
 
-static func _replace(path: String, original, candidate, helper: String) -> Dictionary:
+static func _replace(path: String, original, candidate, helper: String, authorized: Callable = Callable()) -> Dictionary:
 	var expected := _digest(original)
 	if not _safe(path):
 		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The project path is now unsafe.")
 	if not DirAccess.dir_exists_absolute(path.get_base_dir()):
 		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The required parent directory is missing.")
 	if candidate is PackedByteArray or original is PackedByteArray:
-		return Paths._commit_disk_file(path, candidate, expected, helper, MAX_BYTES, Callable(), false)
+		return Paths._commit_disk_file(path, candidate, expected, helper, MAX_BYTES, authorized, false)
 	if not _matches(path, expected):
 		return Paths._safe_write_result(Paths.SafeWriteOutcome.CONFLICT, "The directory state changed.")
 	var error := DirAccess.remove_absolute(path) if candidate == null else DirAccess.make_dir_absolute(path)

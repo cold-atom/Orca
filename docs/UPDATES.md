@@ -46,7 +46,7 @@ correction remain separate reviewer work.
 
 - A dismissible dock notice announces a newer plugin version. **What's new** opens
   its official release page; **Later** dismisses that version.
-- **Settings → General Settings** provides checking, daily-check preference,
+- **Settings → System** provides checking, daily-check preference,
   download progress/cancellation, **Update & Restart** and previous-addon rollback.
 - Confirm an update after saving editor work and closing other editors of this
   project. Active requests/approvals, game runs, account/helper operations, unsaved
@@ -188,8 +188,13 @@ visibly and are separate from a missing helper.
    and `blender/workspace_contract.py`. Live-authoring packages additionally need
    `blender/live_session.py` and `blender/live_export.py`. All four are
    non-executable Python runtime source. The packager and updater manifest checks
-   reject incomplete runtime sets, while historical packages without these
-   services remain supported.
+    reject incomplete runtime sets, while historical packages without these
+    services remain supported.
+    The file-reference client pins its broker, which pins the four isolated
+    Python modules. The packager checks the complete scripts and Godot UIDs,
+    unique source pins, and the dependency catalog's Python version.
+    The existing platform helper assets are still required. Python,
+    bubblewrap and the optional fetched library are outside the ZIP.
 4. Publish the exact output set under the matching stable GitHub Release:
 
    ```text
@@ -246,8 +251,9 @@ complete addon, importing its assets before enabling the plugin as on a new inst
 
 ### Optional PDF worker (unreleased)
 
-The first PDF selection can prepare the matching worker from the same official
-release as the addon. The verified worker is cached in its own hash directory.
+In a release with a matching PDF worker in its catalog, the first PDF
+selection can prepare the worker from the same official release as the addon.
+The verified worker is cached in its own hash directory.
 It does not share an executable with the credential bridge. Offline
 provisioning uses the same exact `asset`/`sha256` procedure above. For a local
 test ZIP, run `python3 scripts/build_pdf_worker.py` and copy the worker for your
@@ -255,6 +261,38 @@ platform plus `PDF-WORKER-NOTICES.txt` from `.ci/pdf-worker/` to `addons/orca/na
 in a disposable source copy before running `package_release.py --helper-assets …`.
 The ZIP includes the notices and catalog; the worker stays separate. No
 downloads or model calls are needed for offline provisioning.
+
+### Local media worker (unreleased)
+
+Experimental video-frame and audio-level inspection uses the separately built
+[Linux x86_64 media worker](../addons/orca/native/README.md#media-worker).
+The ordinary ZIP contains no decoder and does not download it. Provision it
+only in a source checkout or local fixture: changing an installed official
+addon's catalog makes it differ from that release's manifest. The PDF and
+credential helpers use separate executables and independent cache entries.
+
+### Remove Orca
+
+1. Finish or stop active Orca work and save project changes you want to keep.
+   To remove the local transcript, choose **History → Delete All** for this
+   project while Orca is enabled. Use **Settings → Account → Sign out** to
+   erase the saved Cloud connection if it is no longer needed on this editor
+   profile. Remove unneeded BYOK keys in Provider settings. These connection
+   settings are shared across projects.
+2. Disable **Orca** in **Project → Project Settings → Plugins**, close the
+   project's editors, and remove only `addons/orca/`. An unreleased Work
+   Freeze releases its held copies when the dock unloads. Experimental
+   analysis grants and prepared libraries are memory-only. The addon uses
+   existing system components; it does not install Python or bubblewrap.
+   Files previously
+   edited or imported in your project remain ordinary project files.
+3. The per-user `Orca/native/<sha256>/` cache is separate and may serve other
+   projects or a rollback. With those editors closed, remove only cache
+   entries you no longer need. Keep `res://.orca-update/` while any update
+   or recovery is pending or if you may need its retained previous addon.
+
+Removing the addon alone leaves local History, EditorSettings and vault
+records in place. Local deletion cannot recall data sent to a provider.
 
 ## Builds and downloads from GitHub Actions
 
@@ -382,10 +420,12 @@ transaction and are never deleted by plugin rollback.
 
 ## Verification and remaining acceptance
 
-Set `GODOT_BIN` to Godot 4.7.2 and use isolated tests:
+Set `GODOT_BIN` to Godot 4.7.2 or 4.8 and use disposable projects and isolated
+HOME/XDG state:
 
 ```bash
 export ORCA_DISABLE_ACCOUNT_RESTORE=1 ORCA_DISABLE_UPDATE_CHECKS=1 ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1
+export ORCA_DISABLE_ANALYTICS=1
 "$GODOT_BIN" --headless --editor --path . --quit
 "$GODOT_BIN" --headless --path . --script res://tests/native_helper_service_test.gd
 python3 tests/run_editor_test.py native_helper_editor_test.gd

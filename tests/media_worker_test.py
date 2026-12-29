@@ -15,6 +15,9 @@ from pathlib import Path
 
 CONTAINERS = {"mp4": 1, "mov": 2, "webm": 3, "ogv": 4, "wav": 5, "mp3": 6, "ogg": 7, "flac": 8}
 CLIP = "Arena replay.mp4"
+LONG_CLIP = "Arena run"
+LONG_DURATION_MS = 150_000
+LONG_CHANGE_MS = 135_000
 FRAME_MS = [0, 200, 400, 600, 800, 1000, 1200, 1400, 1475, 1550, 1625, 1700, 1850, 2000, 2200, 2400, 2600, 2800]
 CHANGE_MS = 1475
 AUDIO = "Engine tone.wav"
@@ -60,6 +63,21 @@ def generate_fixtures(root, matrix=False):
                "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
                "-t", "3", "-fps_mode", "vfr", "-c:v", "libx264", "-pix_fmt", "yuv420p",
                "-enc_time_base:v", "1/1000", "-c:a", "aac", root / CLIP)
+    # The transition is a real keyframe on both timelines. MP4 also has
+    # reordered pictures and an AAC track; WebM must load its deferred cues.
+    duration = LONG_DURATION_MS // 1000
+    change = LONG_CHANGE_MS // 1000
+    timeline = (f"testsrc2=size=192x108:rate=10:duration={duration},"
+                "drawbox=x=78:y=30:w=39:h=35:color=red:t=fill,"
+                rf"drawbox=x=78:y=30:w=39:h=35:color=lime:t=fill:enable=gte(t\,{change})")
+    mp4 = root / f"{LONG_CLIP}.mp4"
+    ffmpeg("-f", "lavfi", "-i", timeline,
+           "-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={duration}",
+           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-g", "20",
+           "-sc_threshold", "0", "-bf", "2", "-threads:v", "1", "-force_key_frames", change,
+           "-c:a", "aac", mp4)
+    ffmpeg("-i", mp4, "-an", "-c:v", "libvpx-vp9", "-deadline", "realtime", "-cpu-used", "6",
+           "-g", "20", "-threads", "1", "-force_key_frames", change, root / f"{LONG_CLIP}.webm")
     (root / "Broken.mp4").write_bytes(b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00")
     with wave.open(str(root / AUDIO), "wb") as audio:
         audio.setparams((2, 2, 48000, 0, "NONE", "not compressed"))
@@ -116,6 +134,156 @@ def insert_theora_repeat(source):
 
 
 class MediaTest(unittest.TestCase):
+    def assert_video_frame(self, path, requested, actual_us, width, height, is_green):
+        report, png = request(self.worker, path, op=2, start=requested)
+        self.assertEqual(report, dict(stream_index=0, requested_ms=requested, actual_us=actual_us,
+                                      width=width, height=height))
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual(struct.unpack_from(">II", png, 16), (width, height))
+        rgb = ffmpeg("-i", "pipe:0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-threads", "1", "pipe:1", data=png)
+        self.assertEqual(len(rgb), width * height * 3)
+        pixel = ((height // 2) * width + width // 2) * 3
+        red, green, _ = rgb[pixel:pixel + 3]
+        self.assertGreater(green - red if is_green else red - green, 100)
+        return report, png
+
+    def test_indexed_recordings_at_two_minutes_fifteen(self):
+        for ext, codec in [("mp4", "h264"), ("webm", "vp9")]:
+            with self.subTest(ext=ext):
+                path = self.root / f"{LONG_CLIP}.{ext}"
+                self.assertLess(path.stat().st_size, 16 * 1024 * 1024)
+                info, png = request(self.worker, path)
+                self.assertFalse(png)
+                self.assertEqual(info.get("duration_us"), LONG_DURATION_MS * 1000, info)
+                self.assertEqual(info["streams"][0]["codec"], codec)
+                for requested, actual, green in [(0, 0, False), (134_999, 134_900_000, False),
+                                                 (135_000, 135_000_000, True), (135_037, 135_000_000, True),
+                                                 (149_999, 149_900_000, True)]:
+                    with self.subTest(requested=requested):
+                        self.assert_video_frame(path, requested, actual, 192, 108, green)
+                self.assertEqual(request(self.worker, path, op=2, start=LONG_DURATION_MS),
+                                 ({"error": "range"}, b""))
+
+    def test_long_webm_without_cues_is_unsupported(self):
+        source = self.root / f"{LONG_CLIP}.webm"
+        data = source.read_bytes()
+        cues_id = bytes.fromhex("1c53bb6b")
+        # Change the SeekHead reference and the Cues element to an unknown
+        # four-byte EBML ID, keeping the duration, cluster bytes and offsets.
+        self.assertEqual(data.count(cues_id), 2)
+        path = self.root / "uncued.webm"
+        path.write_bytes(data.replace(cues_id, bytes.fromhex("1c53bb6a")))
+        for operation, timestamp in [(1, 0), (2, LONG_CHANGE_MS)]:
+            with self.subTest(operation=operation):
+                self.assertEqual(request(self.worker, path, op=operation, start=timestamp),
+                                 ({"error": "video_index"}, b""))
+
+    def test_indexed_video_duration_ceiling(self):
+        over = self.root / "over-duration.webm"
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=64x48:r=1:d=301", "-c:v", "libvpx",
+               "-deadline", "realtime", "-g", "2", "-threads", "1", over)
+        limit = self.root / "max-duration.webm"
+        ffmpeg("-i", over, "-t", "300", "-c", "copy", limit)
+        self.assertEqual(request(self.worker, limit)[0]["duration_us"], 300_000_000)
+        self.assert_video_frame(limit, 299_999, 299_000_000, 64, 48, False)
+        self.assertEqual(request(self.worker, over), ({"error": "video_duration"}, b""))
+
+    def test_nonextended_media_keep_duration_and_levels_limits(self):
+        mov = self.root / "old-duration.mov"
+        mp4 = self.root / f"{LONG_CLIP}.mp4"
+        ffmpeg("-i", mp4, "-an", "-c:v", "copy", mov)
+        self.assertEqual(request(self.worker, mov), ({"error": "duration"}, b""))
+        self.assertEqual(request(self.worker, mp4, op=3, stream=1, end=250), ({"error": "duration"}, b""))
+        path = self.root / "duration-limit.wav"
+        for extra_samples in (0, 1):
+            with wave.open(str(path), "wb") as audio:
+                audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
+                audio.writeframes(bytes(2 * (120 * 8000 + extra_samples)))
+            if extra_samples:
+                self.assertEqual(request(self.worker, path), ({"error": "duration"}, b""))
+                continue
+            self.assertEqual(request(self.worker, path)[0]["duration_us"], 120_000_000)
+            levels, png = request(self.worker, path, op=3, start=119_999, end=120_000)
+            self.assertFalse(png)
+            self.assertEqual((levels["first_us"], levels["end_us"], levels["sample_count"], levels["complete"]),
+                             (119_999_000, 120_000_000, 8, True))
+
+    def test_late_video_frames_past_packet_budget(self):
+        path = self.root / "late-keyframe.mp4"
+        # The transition is on a keyframe, after more than 24,000 packets.
+        # Sampling it must not depend on how fast the machine decodes them.
+        timeline = r"color=red:s=64x48:r=240:d=110,drawbox=color=lime:t=fill:enable=gte(n\,25440)"
+        ffmpeg("-f", "lavfi", "-i", timeline,
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+               "-g", "240", "-sc_threshold", "0", "-bf", "2", "-threads", "1", path)
+        self.assertLess(path.stat().st_size, 16 * 1024 * 1024)
+        for requested, actual, green in [(0, 0, False), (105_999, 105_995_833, False),
+                                         (106_000, 106_000_000, True), (106_007, 106_004_167, True)]:
+            with self.subTest(requested=requested):
+                self.assert_video_frame(path, requested, actual, 64, 48, green)
+
+    def test_late_video_without_a_nearby_keyframe_stays_bounded(self):
+        path = self.root / "single-keyframe.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=64x48:r=240:d=110",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+               "-g", "26400", "-sc_threshold", "0", "-threads", "1", path)
+        self.assert_video_frame(path, 1000, 1_000_000, 64, 48, False)
+        self.assertEqual(request(self.worker, path, op=2, start=106_000), ({"error": "decode"}, b""))
+
+    def test_vfr_with_nonzero_timeline_origin(self):
+        path = self.root / "offset-vfr.mp4"
+        ffmpeg("-i", self.root / CLIP, "-an", "-fps_mode", "passthrough",
+               "-enc_time_base:v", "1/1000", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+               "-force_key_frames", "1.475,2.2", "-output_ts_offset", "4", "-threads", "1", path)
+        for requested, actual, green in [(0, 0, False), (1474, 1_400_000, False), (1475, 1_475_000, True),
+                                         (1849, 1_700_000, True), (2200, 2_200_000, True)]:
+            with self.subTest(requested=requested):
+                self.assert_video_frame(path, requested, actual, 192, 108, green)
+
+    def test_short_video_does_not_cover_trailing_audio(self):
+        path = self.root / "short-video.mp4"
+        ffmpeg("-f", "lavfi", "-i", "color=red:s=64x48:r=20:d=1",
+               "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=3",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-g", "5", "-c:a", "aac", "-threads", "1", path)
+        self.assert_video_frame(path, 999, 950_000, 64, 48, False)
+        for requested in (1000, 2000, 2999):
+            with self.subTest(requested=requested):
+                self.assertEqual(request(self.worker, path, op=2, start=requested), ({"error": "decode"}, b""))
+
+    def test_h264_pixel_limits(self):
+        for width, height, scaled in [(1080, 1920, (450, 800)), (1920, 1080, (800, 450)), (1082, 1920, None)]:
+            with self.subTest(width=width, height=height):
+                path = self.root / f"pixel-limit-{width}x{height}.mp4"
+                ffmpeg("-f", "lavfi", "-i", f"color=lime:s={width}x{height}:r=4:d=1",
+                       "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-threads", "1", path)
+                info, png = request(self.worker, path)
+                self.assertFalse(png)
+                video = info["streams"][0]
+                self.assertEqual((video["codec"], video["width"], video["height"]), ("h264", width, height))
+                if scaled is None:
+                    self.assertEqual(request(self.worker, path, op=2, start=500), ({"error": "stream"}, b""))
+                    continue
+                self.assertTrue(video["decodable"])
+                for requested in (0, 500):
+                    with self.subTest(requested=requested):
+                        self.assert_video_frame(path, requested, requested * 1000, *scaled, True)
+
+    def test_h264_resolution_change_cannot_exceed_frame_limit(self):
+        for name, dimensions, length in [("small.mp4", "64x48", 3), ("large.mp4", "1082x1920", 1)]:
+            ffmpeg("-f", "lavfi", "-i", f"color=lime:s={dimensions}:r=4:d={length}",
+                   "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "ultrafast",
+                   "-threads", "1", self.root / name)
+        timeline = self.root / "changing-size.ffconcat"
+        timeline.write_text("ffconcat version 1.0\nfile small.mp4\nfile large.mp4\n")
+        path = self.root / "changing-size.mp4"
+        ffmpeg("-f", "concat", "-i", timeline, "-c", "copy", path)
+        # The MP4 declares the small dimensions; the last GOP has a new SPS.
+        info, _ = request(self.worker, path)
+        video = info["streams"][0]
+        self.assertEqual((video["width"], video["height"]), (64, 48))
+        self.assert_video_frame(path, 100, 0, 64, 48, True)
+        self.assertEqual(request(self.worker, path, op=2, start=3500), ({"error": "decode"}, b""))
+
     def test_gameplay_vfr_and_end(self):
         path = self.root / CLIP
         info, png = request(self.worker, path)
@@ -148,9 +316,8 @@ class MediaTest(unittest.TestCase):
         source = self.root / "arena.ogv"
         repeated = self.root / "arena-with-repeat.ogv"
         repeated.write_bytes(insert_theora_repeat(source.read_bytes()))
-        actual, png = request(self.worker, repeated, op=2, start=1531)
+        actual, png = self.assert_video_frame(repeated, 1531, 1_500_000, 192, 108, True)
         expected, original_png = request(self.worker, source, op=2, start=1531)
-        self.assertEqual(actual.get("actual_us"), 1_500_000, actual)
         self.assertEqual((actual, png), (expected, original_png))
 
     def test_malformed_and_wrong_stream(self):
@@ -182,6 +349,82 @@ class MediaTest(unittest.TestCase):
             self.assertTrue(os.readlink(proc / "fd/1").startswith("pipe:"))
             self.assertEqual(child.wait(timeout=10), -signal.SIGALRM)
             self.assertEqual((child.stdout.read(), child.stderr.read()), (b"", b""))
+
+    @staticmethod
+    def decode_mono_samples(path):
+        pcm = ffmpeg("-i", path, "-map", "0:a:0", "-c:a", "pcm_f32le", "-f", "f32le", "pipe:1")
+        return struct.unpack(f"<{len(pcm) // 4}f", pcm)
+
+    def assert_mono_levels(self, report, samples):
+        self.assertEqual(report.get("sample_count"), len(samples), report)
+        channel, = report["channels"]
+        self.assertEqual(channel["index"], 0)
+        self.assertAlmostEqual(channel["peak_ppm"], 1_000_000 * max(map(abs, samples)), delta=2000)
+        rms = math.sqrt(sum(sample * sample for sample in samples) / len(samples))
+        self.assertAlmostEqual(channel["rms_ppm"], 1_000_000 * rms, delta=2000)
+
+    def test_opus_onset_uses_first_decoded_samples(self):
+        rate = 48000
+        onset = struct.pack("<240h", *(round(22500 * math.sin(math.tau * i / 48)) for i in range(240)))
+        path = self.root / "onset.ogg"
+        ffmpeg("-f", "s16le", "-ar", rate, "-ac", 1, "-i", "pipe:0", "-c:a", "libopus", path,
+               data=onset + bytes(2 * rate - len(onset)))
+        samples = self.decode_mono_samples(path)
+        self.assertEqual(len(samples), rate)
+        self.assertGreater(max(map(abs, samples[:240])), 0.6)
+        for end in (1, 5):
+            with self.subTest(end=end):
+                report, image = request(self.worker, path, op=3, end=end)
+                self.assertFalse(image)
+                self.assertEqual((report["first_us"], report["end_us"], report["complete"]),
+                                 (0, end * 1000, True))
+                self.assert_mono_levels(report, samples[:end * rate // 1000])
+
+    def test_primed_audio_full_and_end_ranges(self):
+        for name, encoder, rate in [("full.mp3", "libmp3lame", 44100), ("full.ogg", "libopus", 48000)]:
+            path = self.root / name
+            ffmpeg("-i", self.root / AUDIO, "-ar", rate, "-ac", 1, "-c:a", encoder, path)
+            samples = self.decode_mono_samples(path)
+            self.assertEqual(len(samples), 2 * rate)
+            for start, end in [(0, 1), (0, 2000), (500, 505), (1999, 2000)]:
+                with self.subTest(name=name, start=start, end=end):
+                    first = (start * rate + 999) // 1000
+                    last = (end * rate + 999) // 1000
+                    report, image = request(self.worker, path, op=3, start=start, end=end)
+                    self.assertFalse(image)
+                    self.assertEqual((report.get("first_us"), report.get("end_us"), report.get("complete")),
+                                     (first * 1_000_000 // rate, end * 1000, True), report)
+                    self.assert_mono_levels(report, samples[first:last])
+
+    def test_coarse_audio_timestamps_keep_real_gaps(self):
+        for gap_ms, start, end in [(0, 500, 1500), (1, 950, 970), (250, 500, 1500)]:
+            with self.subTest(gap_ms=gap_ms):
+                path = self.root / f"vorbis-{gap_ms}.webm"
+                gap_samples = gap_ms * 48
+                # WebM rounds 1024-sample Vorbis steps to 21 or 22 ms. The
+                # filter introduces a separate real gap near the one-second mark.
+                audio_filter = f"asetnsamples=n=1024:p=0,asetpts=PTS+{gap_samples}*gte(N\\,45500)"
+                ffmpeg("-i", self.root / "arena-vp8.webm", "-i", self.root / AUDIO,
+                       "-map", "0:v", "-map", "1:a", "-af", audio_filter, "-c:v", "copy", "-c:a", "libvorbis", path)
+                report, image = request(self.worker, path, op=3, stream=1, start=start, end=end)
+                self.assertFalse(image)
+                self.assertEqual((report["first_us"], report["end_us"], report["complete"]),
+                                 (start * 1000, end * 1000, gap_ms == 0), report)
+                # A new segment's first timestamp can be rounded by a WebM tick.
+                self.assertAlmostEqual(report["sample_count"], (end - start) * 48 - gap_samples,
+                                       delta=48 if gap_ms else 0)
+                if gap_ms == 250:
+                    self.assertEqual(request(self.worker, path, op=3, stream=1, start=1100, end=1200),
+                                     ({"error": "decode"}, b""))
+
+    def test_audio_timestamps_with_sample_precision_keep_one_sample_gap(self):
+        path = self.root / "one-sample-gap.mp4"
+        ffmpeg("-i", self.root / CLIP, "-i", self.root / AUDIO, "-map", "0:v", "-map", "1:a",
+               "-af", "asetnsamples=n=1024:p=0,asetpts=PTS+gte(N\\,48000)", "-c:v", "copy", "-c:a", "aac", path)
+        report, image = request(self.worker, path, op=3, stream=1, start=750, end=1250)
+        self.assertFalse(image)
+        self.assertEqual((report["first_us"], report["end_us"], report["sample_count"], report["complete"]),
+                         (750_000, 1_250_000, 23_999, False), report)
 
     def test_audio_matrix(self):
         for file, codec in [(AUDIO, "pcm_s16le"), ("tone.mp3", "mp3"), ("tone.ogg", "vorbis"),

@@ -25,6 +25,7 @@ func _init() -> void:
 	_test_tool_call_validation()
 	_test_serial_tool_requests()
 	_test_completion_validation()
+	_test_prepared_request_cancellation()
 	_test_terminal_signal_ownership()
 	if _failures.is_empty():
 		print("api_client_test: PASS")
@@ -299,6 +300,21 @@ func _test_completion_validation() -> void:
 	_expect(not client._json_has_partial_response({"choices": [{"message": {"content": "", "reasoning_content": null, "reasoning_details": []}}]}), "empty optional reasoning fields must not claim partial output")
 	client._generation_deadline_ms = Time.get_ticks_msec() - 1
 	_expect(client._response_generation_timed_out(), "the total generation deadline should expire independently of stream activity")
+	client.free()
+
+
+func _test_prepared_request_cancellation() -> void:
+	var client := RequestCapture.new()
+	var prepared: Array[int] = []
+	var cancelled: Array[int] = []
+	client.request_prepared.connect(func(request_id: int):
+		prepared.append(request_id)
+		client.cancel_request())
+	client.request_cancelled.connect(func(request_id: int): cancelled.append(request_id))
+	var config := {"provider": "local_openai", "base_url": "http://127.0.0.1:18473/v1", "model": "fixture"}
+	client.send_chat_completion([{"role": "user", "content": "Prepared fixture"}], [], config, {"lifecycle_request_id": 74})
+	_expect(prepared == [74] and cancelled == [74] and client.bodies.is_empty() and not client.last_request_may_have_usage(),
+		"cancellation at the owned preparation signal must prevent transport and usage")
 	client.free()
 
 

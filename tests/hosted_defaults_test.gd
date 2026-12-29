@@ -13,7 +13,8 @@ class ReadyHostedController extends Controller:
 	func _turn_allows_external_save() -> bool: return _turn_provider_config.get("hosted_external_text_save") == true
 	func _asset_helper_executable() -> String: return "verified-helper-fixture"
 	var sent := {}
-	func _send_hosted_request(_turn: int, _request: int, definitions: Array) -> void:
+	func _send_hosted_request(_turn: int, request_id: int, definitions: Array) -> void:
+		_on_api_request_prepared(request_id)
 		sent = {"messages": message_history.duplicate(true), "tools": definitions.duplicate(true)}
 
 func _init() -> void:

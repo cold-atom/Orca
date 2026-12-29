@@ -274,6 +274,219 @@ Managed models require strict authenticated `orca.configured_commands` alongside
 the normal turn-fixed Agent gate. Older catalogs omit this command schema.
 General-purpose shell access remains a separate feature.
 
+## Isolated job Run and Share (experimental Linux x86-64)
+
+The addon now has an opt-in Python route. **Settings → System → Isolated
+file analysis** checks the runtime in a resumable local/BYOK Work session.
+`isolated_tools_panel.gd` keeps that user action separate from the optional
+documentation switch. No check runs on startup, from Plan, or on request
+from the model. A stale callback, hidden panel, profile/session change or
+failed self-test leaves the tools off. Failures with a confirmed local reply
+distinguish mismatched packages, unavailable OS controls, an incomplete
+self-test, and unconfirmed cleanup without exposing paths or raw exceptions.
+An opt-in is scoped to this project,
+profile, live broker and controller session. Stop, Plan, disabling, profile
+change, restoration and reload clear it. Uncertain runtime cleanup blocks
+reuse. The existing command and project/Blender grants are independent.
+
+- `file_reference_snapshots.gd` executes the verified broker source. Only
+  an explicit check loads the four fixed `native/isolated_*.py` components
+  from separately pinned bytes. Packaging checks those same pins. The
+  `isolated_runtime.py` manifest pins the existing Linux loader, interpreter,
+  launcher, libraries and selected modules. The runtime self-test exercises
+  imports, isolated namespaces, syscall policy, cgroup placement and
+  termination. A missing prerequisite disables analysis. See
+  [runtime requirements](addons/orca/native/README.md#isolated-python-analysis).
+- `list_isolated_tools` exposes the tested module inventory, virtual guest
+  paths, and the currently available reviewed resource offers. The pinned
+  module tree includes `sqlite3` (tested SQLite 3.45.1), `hashlib` for
+  file digests, `binascii`, and `xml.etree.ElementTree` (listed as `xml`).
+  Standalone SQLite reads use
+  `file:/inputs/0?mode=ro&immutable=1` and `uri=True`; a frozen main file
+  contains no WAL-only transactions or sidecar recovery.
+  `propose_isolated_job` takes `runtime_id: "python3"`, a ready `input_id`
+  or two to four distinct ordered `input_ids` when offered, exact Python
+  source (≤8 KiB UTF-8), up to eight literal
+  arguments (≤256 bytes each), `output_kind` (`json` or `png`) and optionally
+  the prepared `dependency_id`. Each proposal is a singleton with fresh Run
+  review. At most three approved attempts allow a measurement, correction
+  and refinement. Declining a Run stops new Run reviews for this turn.
+  Intermediate information is available to the model
+  through approved evidence, not a persistent guest filesystem.
+- `isolated_bridge.py` uses the original selection descriptors and the
+  reviewed source digests. The supervisor verifies and seals the selected
+  inputs (128 MiB combined), mounts them in order at `/inputs/0` onward,
+  stages the pinned runtime read-only and parks the child in a new
+  controlled cgroup under an already delegated ancestor. A release handshake
+  rechecks the current grant and every exact revision. A stale input
+  invalidates Run, Share and artifact publication. The guest has no network
+  or project mount. It has a 10 s wall limit, one CPU of bandwidth, 256 MiB
+  of cgroup memory, no swap, eight tasks, 32 MiB/128 inodes of private
+  scratch, 1 MiB combined output and at most 2 KiB of local log preview.
+  A separate supervisor owns cancellation and verifies empty/reaped state
+  before inspecting artifacts, including on owner loss. Unconfirmed work
+  is never retried. The host OS and editor installation remain trusted.
+  Release and resource-commit replies are kept out of the ordinary pipe
+  queue until earlier commands have drained and authority is rechecked at
+  the write boundary. An unsent approval is discarded on revocation. A
+  lost preflight reply after possible dispatch pauses analysis; a late job
+  receipt cannot restore expired output or its ID.
+- `isolated_results.py` accepts only the declared regular files. Require
+  `/work/summary.json` (≤16 KiB) with exactly `coverage` (`partial`,
+  `complete`, `unknown`) and `data` (nonblank text or a nonempty JSON
+  object/array, including tables). Reject duplicate keys, controls,
+  unrepresentable numbers and excessive depth, nodes or nested wire size.
+  `isolated_job_preview.gd` independently validates these records. Coverage
+  describes the program's claim. It is not a measurement by the validator.
+  The Share receipt reserves up to 4 KiB per JSON report including escaping.
+  A PNG job also declares `/work/preview.png`, bare non-interlaced 8-bit
+  RGB ≤256 × 256 and ≤96 KiB. Merge checked IDAT chunks before review.
+- `prepare_isolated_dependency` and `lookup_isolated_documentation` use
+  `isolated_resource_catalog.gd` and a separate input-free resource worker.
+  The model supplies only an offered ID/version or topic. Each action needs
+  its own exact review. The worker uses fixed public HTTPS origins, checks
+  a public IPv4 address before connecting, verifies TLS, refuses redirects
+  and stops at 64 KiB. Its independent 6 s alarm is backed by an 8 s broker
+  deadline. The catalog offers the unchanged MIT Kaitai Struct 0.11 reader
+  from a pinned upstream commit (see the notice in `isolated_resources.py`).
+  Verify size/hash before retaining bytes for this turn and recheck before
+  a new approved Run mounts `/fixture/dependency.py` read-only. There is
+  no install hook, global change or package cache. Optional documentation
+  uses one approved `docs.python.org` topic (`csv`, `json`, `struct`, `wave`,
+  `zipfile`, `zlib`) per turn, returning ≤1 KiB of untrusted reference text
+  with its source URL. Stop may discard a result but cannot recall a GET.
+- `inspect_isolated_job` returns status or requests **Share for this turn**.
+  Sharing covers the displayed evidence on repeated same-turn requests, with
+  separate vision eligibility for previews. Recheck approvals before the
+  provider POST. The model's declined-Share receipt says that measurements
+  remain unknown and asks it to explain the gap and leave unsupported values
+  unknown. Raw logs, exit codes, input paths and broker records stay
+  local. The model receives the temporary job ID and status, including a
+  fixed resource-limit or artifact rejection category when applicable.
+  Only a separate project review can publish an eligible PNG. On settlement
+  retire all isolated tool pairs and handles. History has non-actionable
+  receipts; ordinary replies can quote evidence.
+
+### Earlier fixed and BusyBox test profiles
+
+The controller and `isolated_job_review_card.gd` implement separate Run and
+Share decisions. Two disposable Linux x86-64 fixtures exercise these
+boundaries: one captures the handoff and one connects to the rootless test
+runner and an offline loopback provider. The following limits describe
+those test profiles. They have no installation or activation route in the
+normal addon.
+
+- The fixture uses a resumable Work turn with an eligible local/BYOK Agent,
+  a separate in-memory opt-in, and a currently frozen paperclip or FileSystem
+  reference. The approved session scope binds the exact project, profile and
+  runner identity. Plan, Chat-only, Cloud and view-only sessions cannot opt
+  in. Freeze, project and Blender edit permission, configured commands and
+  History grant no Run authority.
+- `propose_isolated_job` must be alone in its response. It accepts only the
+  offered `runtime_id`, exact decoded `program` (up to 8 KiB UTF-8), ordered literal
+  string `arguments` (up to eight at 256 bytes each), one current frozen
+  `input_id`, and `output_kind: "json"`. The model cannot supply a host
+  executable, working directory, mount, environment, or approval. The
+  controller rejects other shapes and names, even on a call that was not
+  advertised. It rejects NUL and the Unicode replacement character in
+  program and arguments to avoid reviewing text altered by the JSON decoder.
+- The localized card shows the exact program, its digest, literal arguments,
+  the runtime and runner version/pin, selected input and frozen revision,
+  `/inputs/0` (read-only), `/work` (private scratch), the declared
+  `/work/summary.json` artifact, the fixture's resource limits, and the
+  status-only disclosure to the exact model and request endpoint. Control
+  and non-ASCII characters in evidence can be shown with reversible escapes.
+  Locale changes leave the review and its decision intact.
+- A fresh **Run once** decision is consumed before the dispatch boundary.
+  The controller rechecks the Work turn, exact in-memory session scope,
+  current profile and runner identity, and the original broker's live,
+  unexpired revision. The immutable program, arguments and virtual paths
+  are the same ones shown in review. A turn allows at most two approved
+  handoffs. Stop before dispatch, declining, invalidation and unload leave
+  no launch. New Session and restoration discard the opt-in and review.
+- The full fixture discovers its pinned BusyBox utilities from inside the
+  verified sandbox. `list_isolated_tools` returns the turn-fixed utility
+  manifest and virtual paths. Single commands and multiline programs run
+  through the same read-only `/fixture/program` mount, with literal arguments.
+  The test-only bridge inherits only the approved anonymous read-only input
+  descriptor from the Freeze owner. With the wrapper parked in its cgroup,
+  the bridge drains queued owner commands and checks the exact revision
+  before authorizing release. Stop after release cancels the owned job and
+  waits for cleanup.
+  The checked-in standalone runner and its bridge stay outside the addon.
+- Run emits an owned turn-local job ID and coarse outcome when a job was
+  released. Exit codes and up to 2 KiB of log preview are local-only; the card
+  indicates truncation, cutoff and incomplete results. The supervisor keeps
+  at most a 48 KiB tail and validates the declared JSON file after the cgroup
+  is empty. It refuses linked, undeclared, oversized or invalid artifacts.
+- `inspect_isolated_job` reads the status of a current owned job or offers
+  separate **Share for this turn** approval for a validated JSON excerpt (at most
+  4 KiB). The card shows the exact excerpt, model and endpoint. An approval
+  is consumed once, remains bound to the job, project/session/turn, profile,
+  runner and revision, and is checked again before the HTTP POST.
+  Failed, partial, declined or expired results cannot disclose output.
+- Active tool calls keep exact provider IDs and one matching result each.
+  Settlement retires the tool pairs, job IDs and local previews. History
+  retains activity statuses without program, arguments, logs, excerpts,
+  broker tokens, approval IDs, digests or host paths. Restoration and Resume
+  cannot recover access or replay an accepted job. An ordinary model
+  response can quote already-shared information.
+
+### Fixture utilities, dependency preparation and documentation
+
+These synthetic routes extend the disposable Linux workflow. They do not
+override the packaged catalog, DNS policy or Python runner.
+
+- Discovery probes the pinned BusyBox applet list and version inside the
+  verified sandbox. `list_isolated_tools` reports only that approved inventory,
+  exact versions and virtual paths; optional `utility` and `version` must be
+  supplied together. An exact requirement reports `missing`, `incompatible`
+  (with the observed version) or `available`. The fixture identifies `awk`
+  as a verified alternative for the recording-summary task. Neither
+  discovery nor job execution checks host `PATH` or project executables.
+- `prepare_isolated_dependency` accepts the one offered dependency ID and
+  exact version as a singleton Work call. The immutable local catalog binds
+  the archive and member SHA-256 and sizes, license, source and virtual
+  destination to the current runner and utility version. **Prepare once**
+  shows those details and turn-only lifetime. The editor checks the exact
+  project/session/turn, profile, runner, catalog and live frozen-input
+  availability before handoff and at the broker's retrieval and commit gates.
+  Denial, an offline source and incompatibility leave the approved alternate
+  route usable. One preparation review per turn prevents repeated prompts;
+  a second request against a prepared dependency reports a conflict.
+- The synthetic archive holds one MIT-licensed AWK library and a fixed
+  manifest requiring the pinned `awk` version. A separate, input-free HTTP
+  worker fetches it, with an empty environment and no inherited editor,
+  selection or runner descriptors. An offline broker checks the whole
+  archive and member pins and reads only two bounded, stored, ordinary entries.
+  Links, traversal, extra files, archive compression, unexpected dependency
+  metadata and changed bytes fail closed. Preparation creates no persistent
+  files or global installation and runs no setup script, compiler or hook.
+  The successful receipt contains status only; the verified member is held
+  privately in memory until the turn settles. A fresh **Run once** explicitly
+  names the prepared dependency; the review shows its pin and mount point.
+  The offline supervisor rechecks the bytes and mounts a sealed copy read-only
+  at `/fixture/recording-summary.awk` using the same network-disabled job sandbox.
+- `lookup_isolated_documentation` requires a separate default-off opt-in and
+  singleton **Look up once** approval. It accepts one catalog topic and can
+  run without a selected file. Its policy is separate from the artifact and
+  model origins. The card shows the exact outbound query, destination, byte
+  ceiling and model recipient. The worker makes one fixed credential-free
+  GET, never follows redirects, and cannot take a free-form query or URL.
+  Only a bounded valid UTF-8 plain-text response is eligible. It is returned
+  as untrusted text, with authorization rechecked before the provider POST.
+  Text from a page cannot approve a download or execution. For this fixture
+  the artifact is on a designated loopback port and documentation on a
+  separate TEST-NET-1 address/port reachable only in the disposable namespace.
+- Both resource routes use a 1.5-second worker deadline, no retry, strict
+  length/type checks (at most 4 KiB archive and 1 KiB documentation),
+  and Stop/owner-loss cleanup. Before commit, cancellation or revocation
+  discards pending bytes. It cannot recall a GET already sent. Settlement
+  retires dependencies, excerpts, arguments and approval state; saved History
+  keeps only non-actionable activity outcomes. Ordinary model responses can
+  quote documentation that was already disclosed. The existing Share
+  approval remains separate for guest output.
+
 ## Asset reference folders and reviewed imports (1.13.0)
 
 In General Settings, the user can register up to eight named, read-only local asset
@@ -2214,10 +2427,26 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 #### File attachments (unreleased)
 
 - The paperclip opens a multi-select filesystem picker in Plan and Work. Up to four non-image files and project scripts combined can accompany up to four still images. Non-image filters stay available without vision. `chat_window.gd` accepts internal `res://` drops over the chat and prompt, and permits external absolute paths only through the current picker. Mixed batches validate type, capacity and image capability before decoding. Commit all chips and thumbnails together after preparation and storage checks. Hover never opens files. No project asset is created.
+- **File references:** The paperclip’s **All Files** filter and internal project drops accept individual regular files in otherwise unrecognized formats. Recognized formats keep their existing validators; a denied known input does not become a reference. Protected project paths, editor-dirty inputs, linked paths and generated sidecars stay excluded. Directories are never expanded; the approved asset-reference search only discovers filenames. `file_references.gd` separates these selections from the four shared file/script slots and the image limit. Draft references have a separate ceiling of 24 entries, 128 MiB per file and 160 MiB total, expire 15 minutes after selection, and use private paths to deduplicate repeated selections. Different files with the same basename remain distinct. The composer shows uninspected/ready state, the reason Freeze is unavailable and removable chips in a scrollable tray.
+- **Work Freeze:** Plan selection uses metadata only. To Freeze a Plan selection, remove it and select it again in Work on an eligible local/BYOK Agent. `file_reference_snapshots.gd` uses the fixed bundled Linux broker `native/file_reference_snapshots.py` with an existing system `/usr/bin/python3` (3.9+). It launches only the verified broker bytes in isolated interpreter mode and passes selected paths only through an owned private pipe. The broker opens each path component relative to the verified directory descriptor without following links, rejects hard links, special files, unsupported mounts and project aliases, and retains an `O_PATH` anchor plus a change watch. A short read lease checks for active writers/mappings at selection without reading bytes. Freeze requires a separate confirmation for the bound selection, session and profile. Before allocating and again before accepting the snapshot the broker confirms that the name and descriptor still identify the observed revision. During the copy it holds a read lease, checks the watch and inode/size/change timestamps, hashes the copied bytes in chunks of at most 1 MiB, and rejects any observed drift. A settled copy survives deletion/replacement of the original.
+- **Storage and cleanup:** On explicit Freeze, the broker reserves the entire byte count on the local filesystem using `posix_fallocate`. It creates a private Linux `O_TMPFILE|O_EXCL` inode under the existing editor user-data directory outside `res://`. No filename can be published from that descriptor. On success it keeps only a read-only descriptor; Stop, settlement, removal, expiry, mode/profile changes, New Session, History restore and unload retire applicable descriptors. Owner-pipe loss and Linux parent-death termination cover editor crashes; kernel reclamation needs no scavenger or persisted cleanup records. One copy per dock, up to 30 seconds with progress/cancellation, and at most 320 MiB across one active submission plus the next draft. Low space, drift or cancellation discard the candidate. A local preflight failure can keep the unsent draft; after admission a reference must be selected again for a new turn. If the runtime or filesystem primitives are unavailable, metadata stays available without Freeze. Other platforms are metadata-only.
+- **Concurrent selection:** The broker shares one nonblocking inotify instance. Selections of the same inode share a watch, with independent selection generations and deadlines. Watch loss invalidates affected unsealed selections. Queue overflow or a full scan budget invalidates the remaining unsealed selections; sealed snapshots stay valid. The parallel regression reproduced exhaustion of the old per-file instance quota and verified simultaneous mixed turns after the change.
+- **Batch Freeze:** When at least two drafts are eligible, the composer can
+  review two to four exact paths and byte counts together. Work/profile,
+  session, selection identity and expiry are checked for each copy. Copies
+  run one at a time; failure or cancellation stops the remaining copies and
+  retains completed ones with their original expiry. Single-file Freeze and
+  the existing reference ceilings still apply.
+- Attachment chips measure caption height with their inherited editor theme
+  and reserve space again when font metrics change. Route captions stay inside
+  their chip across language changes and larger fonts.
+- **Disclosure:** Eligible local/BYOK Agents can list the current reference metadata in either mode using `list_file_references`; Chat-only and Cloud do not get the schema or a direct-call route. The initial request signals only the count; the tool pages untrusted sanitized basenames, byte counts, readiness, uninspected coverage and random 128-bit per-turn IDs. A ready snapshot can be proposed for a separate Run review only after explicit Work opt-in. The controller rechecks request ownership, exact profile, project, resumability, Stop and finalization at dispatch. Each selection keeps its own 15-minute deadline through admission; expiry retires only its own binding, leaving the row at the same index with metadata-only status. Settled inventory tool pairs and echoed IDs are retired from later requests. History stores display-only basename/size receipts and a coarse activity outcome; it never saves the paths, bytes, SHA-256, copy state, paging results or handles. Restoring History cannot recover access.
+- **Attachment integrity:** A leading `%PDF-` signature (including after a UTF-8 BOM) blocks generic text intake. OpenAI discovery applies eligibility inside the 1,000-entry scan before the 200-result limit. All inspection action labels can reach live cards without raw arguments. Settlement replaces echoed attachment handles on both sides of mixed tool pairs. Save and restoration check private PDF, video, native audio and isolated preview fields together.
 - `text_attachments.gd` defines the extension list, rejects invalid paths and symlink traversal, and reads complete nonempty UTF-8 files up to 1 MiB per file. Strip a leading BOM and normalize line endings to LF. Reject binary, malformed or oversized data. Check editor dirty state for project text. Capture at selection; previews and tool reads use that revision even after deletion. Project `.gd` files (including through the picker) retain the separate source-at-Send contract below; external `.gd` files are plain text.
 - `text_attachments` on user messages contains inline `{name, content}` up to 64 KiB or metadata-only `{name, bytes, lines}` above that source size. Count inline normalized bytes and large source bytes toward a combined 2 MiB text limit. Names retain project-relative identity or the external basename (512 characters maximum). No host path, edit hash, executable resource or filesystem access handle is stored. `SessionStore` validates event and continuation records, rejects invalid saves and marks malformed restored history truncated. The normal plaintext 16 MiB session limit, retention, draft recovery and deletion rules apply.
 - `attachment_manager.gd` indexes large snapshots at selection. Cap each at 131,072 lines and 16,384 Unicode characters per line. A final LF terminates its line without adding a phantom row. Preview the first 8,192 characters. Only a draft carrying the current controller session identity can be admitted. Each submitted large file gets a fresh random ID for the sending turn, including distinct revisions with the same basename. The current project and active turn must still match. Busy-turn drafts stay independent. Completion, failure and Stop clear the lookup; a pre-tool failure may return the selection to an otherwise empty composer. New Session and restoration replace the session identity. No persistent cache, repeat file open or automatic reuse.
 - `TextAttachments.request_messages` materializes script and file records on outgoing copies as labeled untrusted user text. API transport and context estimates use the same representation before image projection, including for Cloud, Responses and Anthropic. Only the original prompt is used for user-named paths and permission decisions. Compaction can omit earlier file contents with a filename note; it cannot discard active attachments to fit.
+- A send blocked by local context, connection setup or request validation leaves its message and attachments out of the transcript and model continuation. Orca restores the draft if the composer is still empty. An admitted attachment request that later fails before any tool batch enters history leaves a visible attempt and error, but its user message is removed from model continuation. An explicit retry uses the current draft once. Newer drafts, possibly incurred provider usage and interrupted tool checkpoints are preserved. Stop before local admission also keeps the unsent draft when the composer is empty; Stop after admission follows normal cancellation rules.
 - Inline text works without tools. Large-file submission needs normal Agent eligibility; preserve the draft if unsupported. The primary prompt lists current IDs in order, with names kept in user content. Inspection results are retained only through active continuations and safe finalization. Settlement strips arguments and replaces raw results while preserving protocol pairing within each batch. Live cards show coverage; saved activity excludes queries, excerpts and navigation. Ordinary user and assistant text may include quoted excerpts.
 - Attachment turns use locally generated activity IDs, independent of provider
   call IDs, which remain exact for protocol pairing. History replaces legacy
@@ -2340,6 +2569,21 @@ builds and runtime support.
   closed if confinement cannot be installed. Bounds include 384 MiB virtual
   address space, 6 CPU seconds, an 8-second watchdog, and a maximum of 24,000
   packet reads or decoded frames per sampling operation.
+- Indexed video seeks backward and decodes forward with a shared budget
+  across retries, preserving presentation timestamps and rejecting frames
+  beyond a short track's actual end. Probing and allocation allow bounded
+  alignment padding; both declared and decoded visible dimensions remain
+  capped at 2,073,600 pixels. Audio decoding supplies the stream packet
+  time base for codec priming. The sample clock absorbs timestamp rounding
+  only while a single rounding phase can account for the observed sequence;
+  measurable gaps remain incomplete.
+- MP4 and WebM can return stream metadata and selected video frames up to
+  300 seconds when there is a usable seek index. The long route requires a
+  seek point in the latter half of the source and limits its AVIO work to
+  2 MiB and 256 callbacks. It does not decode from the start on a late seek
+  failure. Other containers and all audio-level requests retain the
+  120-second duration limit. The 16 MiB source and 24 MiB message ceilings
+  still apply; the Python runtime has no compressed decoder.
 - **Dependency decision:** Godot's built-in Ogg Theora playback lacks this
   container/codec coverage and bounded offline inspection contract. Distro
   FFmpeg/ffprobe builds vary in license, version, protocol and codec support;
@@ -2380,6 +2624,52 @@ builds and runtime support.
   no-overwrite native publication path that accepts private bytes. The current
   approved import opens a user-authorized source path and would not prove parity
   with an earlier attachment. Keep that workflow separate for now.
+
+#### Isolated job previews and project import
+
+- The disposable Linux runner can declare a small RGB PNG alongside its typed
+  summary. It requires exactly those two regular files after its job cgroup
+  is empty. The bridge checks the PNG container, checksums, bounded raster and
+  absence of ancillary chunks. The editor independently validates the exact
+  bytes, digest and report before showing a local preview. PNGs are limited to
+  16 × 16 and 1 KiB; the summary can describe sampled frame timestamps, a
+  layer composite or a grid. This is bounded evidence from an untrusted job,
+  with no claim that a full recording or file was interpreted.
+- A Run or status response carries only an outcome and turn-local ID. Preview
+  Share is separately reviewed, requires confirmed image input, and sends the
+  exact excerpt and PNG through the existing image budget after the matching
+  tool result. The private evidence binds the approved report and reference
+  revision at POST. The textual JSON-only Share route retains its contract.
+- The experimental Python runtime uses the same review and publication
+  path with its larger preview limits and general evidence envelope.
+  `propose_isolated_artifact_import` is a singleton Work tool
+  for a live validated PNG and one exact new project filename in an existing
+  directory. The project file card shows the pixels, destination, count and
+  SHA-256. Apply is explicit under all edit settings and consumes that review.
+  It rechecks the immutable report, live input/turn/profile, editor state,
+  validation and destination (including sidecars), using the existing pinned
+  no-replace project writer. No source pathname, model-supplied bytes,
+  additional destination or folder creation is accepted. Project/Blender
+  Auto apply, a prior Share and History grant no publication authority.
+- A copy receipt and Godot import verification are separate. Verification
+  requires a reimport event for the path, exact saved source and matching
+  texture import metadata/cache. Before commit, Stop leaves no destination;
+  after commit, a copy can remain even when import was not verified. A
+  verified import retains only session-local conflict-checked Revert state:
+  recheck the PNG and the observed `.import` bytes, open/dirty/retained
+  resources and supported saved dependencies. Use the existing project-file
+  transaction to remove exactly those entries. An unverified import has no
+  automatic Revert. Dynamic references remain outside saved reference checks.
+  A related script edit still uses a fresh saved source hash, its own
+  GDScript validation and review, and the normal guarded Revert.
+- Turn settlement retires preview pixels, reports, IDs and pending decisions.
+  Job and import receipts keep only non-actionable outcomes and the project
+  destination in History. Explicit script references retain their own
+  user-message history contract.
+  A later attempt requires deliberate reselection, a checked new Freeze,
+  fresh handles and fresh decisions. Removing a draft releases its held
+  revision; deleting History removes the local conversation record. Ordinary
+  replies may quote earlier disclosures. There is no persistent asset store.
 
 #### Direct audio routing (unreleased)
 
@@ -2543,6 +2833,7 @@ Plain Tab toggles Plan/Work only in the focused, visible prompt box and uses the
 | --- | --- | --- |
 | `list_directory` | Plan, Work | Lists one project directory. |
 | `inspect_attachment` | Plan, Work | Inspects current large text, PDFs, media and structured assets; sends selected PDF pages or video frames to confirmed vision profiles. |
+| `list_file_references` | Plan, Work | Paged metadata for unfamiliar files explicitly selected for the current local/BYOK Agent turn. |
 | `read_file` | Plan, Work | Reads bounded one-based line ranges with line numbers and a SHA-256 hash. |
 | `search_files` | Plan, Work | Recursively searches bounded project text files and returns path/line/column matches. |
 | `inspect_scene` | Plan, Work | Reads bounded saved `PackedScene`/`SceneState` hierarchy, serialized properties, instances, groups, and signal connections without node instantiation. |
@@ -2698,7 +2989,10 @@ User submits prompt
 -> AgentController snapshots the selected provider profile
 -> AgentController captures request-scoped editor context
 -> AgentController loads bounded root project instructions and skill catalog metadata
--> user message and temporary context are sent to APIClient
+-> AgentController budgets a candidate history with the pending user message
+-> APIClient validates and serializes the candidate request
+-> controller commits the admitted user message and any compaction; chat records the event
+-> APIClient starts transport
 -> APIClient streams SSE deltas
 -> ChatWindow updates one assistant card
 -> complete tool calls are returned to AgentController
@@ -2721,6 +3015,8 @@ settlement. Neither the binding nor its payload is saved in History. Native
 Responses and Anthropic Messages retain their separate continuation contracts.
 
 Each user submission receives one monotonic controller turn ID. Every initial provider request and tool follow-up receives a distinct monotonic provider request ID through private request options; `APIClient` carries that ID on all stream and terminal signals without serializing it into provider payloads. The controller reserves request ownership before publishing thinking/finalizing state and rechecks the captured turn/request pair before transport, so synchronous cancellation cannot launch an orphan request. It claims matching terminal events once and invalidates ending ownership before any busy/terminal signal can synchronously start a new turn. Awaited approval and run-observation continuations remain bound to the originating turn. `ChatWindow` independently checks the turn ID before changing working/stream cards, tool or review cards, session persistence, composer state, or Send/Stop controls.
+
+The pending user record and any candidate compaction stay outside canonical history during budgeting, managed authorization and transport preflight. After validating the body and headers, `APIClient.request_prepared(request_id)` commits only the matching request through the controller. The controller signals `submission_admitted(turn_id)` for the first request so the chat can record the matching user event before response or tool callbacks. Local errors report their own phase and leave the existing continuation intact. Admission means transport can start; it does not establish a received request or reported provider usage.
 
 Before each initial/follow-up provider call, the controller captures the configured model ID and current request mode into a sanitized `{model, mode}` record. Thinking/finalizing workflow details carry a copy for streaming/tool-preface/interruption UI. `message_received` now has the internal four-argument contract `(turn_id, role, content, attribution)`; matching completion captures attribution before clearing ownership/provider state and carries that copy through terminal reentry. This labels the configured request model, not an independently verified server implementation or a substituted provider alias. Plan-to-Work approval updates attribution only on the next Work provider request. Local fallback/denied-tool reports emit empty attribution.
 
@@ -2878,7 +3174,7 @@ Plan runtime checks reject every reviewed mutation independently of schema expos
 
 `session_store.gd` stores up to 50 versioned sessions under `user://orca/projects/<project-root-sha256>/sessions/`. Each session contains a bounded visible event log, a provider-independent user/assistant continuation history, mode, provider/model labels, aggregate usage, a sanitized task checklist, non-actionable changed-file summaries, and optional strictly validated automatic-script recovery records. Writes use verified temporary files and recoverable backups. The index and each session are separate files so one corrupt transcript does not invalidate all history.
 
-The active session is checkpointed after user submission, tool completion, edit resolution, normalized failure/cancellation, completed assistant response, session switching, and plugin teardown. The most recent active session is restored on startup. New Session saves the current conversation before rebuilding controller and feed state; the transition aborts if persistence fails. Starting a blank session clears the persisted active-session pointer until the first prompt is saved.
+The active session is checkpointed after local admission of a user submission, tool completion, edit resolution, normalized failure/cancellation of an admitted turn, completed assistant response, session switching, and plugin teardown. Local rejection or cancellation before admission leaves the pending user event out of History even if a save occurs during preflight. The most recent active session is restored on startup. New Session saves the current conversation before rebuilding controller and feed state; the transition aborts if persistence fails. Starting a blank session clears the persisted active-session pointer until the first prompt is saved.
 
 Message timestamps are presentation metadata in the visible event log. Live chat and restoration use the same recorded Unix time and, when present, the local UTC offset recorded with it. Existing numeric times without an offset display explicitly in UTC. Missing or invalid values leave the message visible without a time. No migration or provider payload changes are required.
 
@@ -2917,6 +3213,10 @@ After a successful singleton run call, the controller appends its matching resul
 Each user turn allows at most three successful run attempts, in addition to 24 tool rounds, 192 total calls and 16 calls per response. The first run fixes the turn's criteria; omitted criteria after runtime edits default to clean startup, while explicit empty criteria remain unverified. Later runs cannot change them. The final startup check above is controller-owned; fixes still use normal authorization and no accepted request/action is replayed.
 
 ## Tool Contracts
+
+### `list_file_references` (unreleased)
+
+Advertise only for a current eligible local/BYOK Agent reference submission. `start_index` is optional (default `0`), integral and in range; use the returned `next_index` until it is `null`. Extra fields, including IDs, paths and requested operations, are invalid. A version 1 result carries `total`, `entries`, `next_index` and `untrusted: true`. Each row contains `id`, a sanitized basename (`name`, at most 80 UTF-8 bytes), `bytes`, `route: "reference"`, `state` (`metadata_only` or `ready`), `coverage: "uninspected"` and `ops: ["list"]`. Results contain at most four rows and 1 KiB of serialized UTF-8 JSON. The existing context estimator and body builder count the actual page JSON and continuation history. The no-tools finalization request can summarize pages already read. There is no per-file operation behind the ID.
 
 ### `inspect_attachment` (unreleased)
 
@@ -3463,6 +3763,98 @@ plugin unload. After a committed asset or text save, the helper sends its reply
 and records EOF on the private pipe. The test reads `/proc/<pid>/stat` as a
 stream to distinguish a live helper from an exited child awaiting collection.
 
+`isolated_runtime_test.py --require-runtime` tests the pinned Linux Python
+backend, including missing controls, owner loss, cancellation, resource
+limits and cleanup. `isolated_python_editor_test.gd` runs the packaged
+addon from the Work session control through real isolation, failure and
+revised Run, explicit JSON/PNG sharing, withheld evidence and Stop with
+a synthetic provider. The positive editor case uses the packager's own
+catalog and prints its ZIP digest. The runner verifies and caches the
+separate Linux companion without editing the installed manifest. With
+`--missing-runtime` it removes one Python component from a disposable
+extraction and checks the local package explanation, retained Work reads
+and Freeze, absent schemas and explicit runtime denials.
+`isolated_job_results_test.gd`, `isolated_results_test.py`
+and `isolated_catalog_test.py` cover validation and offline resource policy.
+See [live resource acceptance](tests/README.md#live-resource-acceptance-separate-authorization)
+and [independent evaluation](tests/README.md#independent-agent-evaluation)
+for the separate network and model-quality gates. New evaluation templates
+start with `unattempted` for both files and operator workflows. A submitted
+case without an answer is `unanswered`. Keep those counts separate from
+incorrect answers and demonstrated unsupported cases. The optional media
+set now includes an indexed 150-second MP4 with GDScript and three late
+samples. Older 6/8/25/27-case keys retain their original case sets.
+
+`isolated_job_review_editor_test.gd` captures the Run approval boundary in
+the normal disposable Linux editor without starting a job.
+`isolated_runner_test.py --workflow` adds the real rootless sandbox,
+descriptor/release checks, separate Share approval and an offline SSE
+provider. It also verifies the discovery, acquisition and documentation
+contracts through independent synthetic peers. `isolated_resource_test.py`
+exercises archive and route validation without network. See [the
+capture](tests/README.md#isolated-job-run-review-linux-x86-64) and
+[workflow commands](tests/README.md#disposable-isolated-workflow-linux-x86-64).
+`isolated_runner_test.py --project-results` uses the same confinement and
+normal editor lifecycle to exercise exact PNG Share, reviewed import,
+observed Godot reimport and conflict-checked Revert alongside a reviewed
+movement script edit. It also measures targeted large-recording sampling and
+existing PDF/text coverage through a scripted loopback peer. See the
+[project-results fixture](tests/README.md#reviewed-project-results-and-coverage-linux-x86-64).
+The optional [mixed attachment and storage fixture](tests/README.md#mixed-attachments-busy-drafts-and-storage)
+exercises alternating 32K/64K turns, an independent busy-turn draft,
+no-tools finalization and ordinary operation with optional tools absent.
+It captures the exact serialized request bodies and samples anonymous
+snapshot disk use separately from plaintext History.
+
+Before the evidence and History changes, three disposable Linux x86-64
+ext4 runs per engine (Godot 4.7.2 and 4.8)
+captured 108 exact request bodies. The 32K mixed draft with four images
+blocked locally, with no body or History event. The one-image 32K turns
+completed inventory in one no-tools finalization after context pressure.
+The 64K four-image turns continued to a log excerpt and separately
+finalized after repetition. The largest body was 461,585 bytes; the
+16 MiB serialized request limit was not the limiting factor.
+
+The active selection plus busy draft used 335,542,912 logical snapshot
+bytes across four unnamed files, with up to 8 KiB of allocated space
+above 320 MiB on this filesystem. The active copies retired independently;
+New Session released the last draft. Largest observed headless frame gaps
+were 40 ms during Freeze, 149 ms during mixed picker selection and
+1.32 s during a seven-call inventory batch. A separate over-cap History
+save took 2.25–2.58 s, trimmed old entries and reopened view-only.
+Whole-editor peak RSS medians (including the History control) were
+1,366 and 1,415 MiB. These measurements retain the existing ceilings
+and do not establish full-dock performance, network latency or a larger
+supported file size.
+
+Now a completed local mixed-file tool batch that would otherwise require
+context finalization can retry **budget preparation** with only file evidence
+tools and focused code reads. Enforce that restricted vocabulary through
+the rest of the turn. Never retry a provider request, drop current evidence
+or reduce reserves. The stress regression requires log row 5003 at both
+32K and 64K, and normal Work tools on the following full-budget turn.
+Save noncritical read activity at the end of the validated batch or on
+settlement. Mutation checkpoints remain synchronous and independent.
+History fitting encodes each retained row once, measures trimmed rows and
+affected deduplicated images, and checks the assembled byte count.
+Identical inline text records share validation within a save. A repeat
+save can skip parsing a previous file only if its exact bytes match this
+store's last verified write with both recovery journals empty. Changed
+bytes still take the journal-preserving path. Temporary and installed
+file verification compare exact bytes. `session_store_fitting_test.gd`
+checks retention and output against the previous algorithm.
+One final local run per engine captured 26 bodies each and read the target
+row at 32K as well as 64K. The largest seven-call inventory gaps observed
+were 142 ms on 4.7.2 and 132 ms on 4.8; the seeded History save took 1.09
+and 1.11 seconds respectively before the later History optimization.
+The optimized repeated-inline first-save medians were 302 and 235 ms
+(previously 1,461 and 1,008 ms for those paired runs). Distinct inline
+and dense Unicode workloads also improved and remained byte-identical
+in 36 paired results. The two later mixed-editor stress runs saved the
+near-cap History in 259 and 216 ms and retained the target log row and
+26 captured request bodies per engine. History writes are still synchronous. These are
+headless observations; keep the current limits.
+
 A committed automated suite exists under `tests/`:
 
 - `api_client_test.gd` verifies media-type recognition, fragmented SSE reconstruction, clean-EOF event flushing, bounded opaque tool-call metadata, provider-scoped finish-reason compatibility, structured failure metadata, raw-buffer behavior, tool-call validation, terminal ownership, and lifecycle signal IDs.
@@ -3520,7 +3912,7 @@ A committed automated suite exists under `tests/`:
 - `plugin_lifecycle_test.gd` verifies actual enable, disable, and re-enable behavior, single toolbar/dock/service ownership, dependency injection identity, and dock registration.
 - `provider_settings_editor_test.gd` verifies isolated editable endpoints, models, optional credentials, reasoning settings, compatibility-pass persistence, explicit one-click test/enable intent, manual opt-out, stale/duplicate/cancelled outcomes, origin confirmation, and binding invalidation through real EditorSettings.
 
-Run instructions are in `tests/README.md`. `.github/workflows/tests.yml` runs the permanent suites, editor-scale and editor-state integration, localhost transport integration, replacement-artifact checks, and headless plugin initialization on Godot 4.7.2. Authenticated provider-setting interactions still require deeper permanent coverage. Visual dock placement, focus, and theme checks remain manual.
+Run instructions are in `tests/README.md`. `.github/workflows/tests.yml` runs the permanent suites, editor-scale and editor-state integration, localhost transport integration, replacement-artifact checks, and headless plugin initialization on Godot 4.7.2 and 4.8. Authenticated provider-setting interactions still require deeper permanent coverage. Visual dock placement, focus, and theme checks remain manual.
 
 ### Required Headless Check
 
@@ -3626,6 +4018,8 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Put temporary runners outside the repository, such as `/tmp/opencode/`.
 - Remove every temporary runner after verification.
 - Remove test project files even when assertions fail.
+- Use disposable projects and HOME/XDG configuration, data, cache and runtime
+  state, private test vaults as applicable, and all four [startup suppressions](tests/README.md).
 - Check for `.orca_tmp_*`, `.orca_backup_*`, and test files before completion.
 - Do not send live provider requests during tests unless explicitly authorized because they may expose code or incur cost.
 
@@ -3639,7 +4033,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Saved `.tscn` inspection reports serialized scene state, not all Inspector defaults, unsaved live-tree changes, runtime-generated nodes, or recursively expanded inherited/instanced scenes.
 - Live scene inspection covers existing editor nodes and a fixed native property allowlist, not all Inspector values, custom script exports/getters, extension-native classes, signal state, runtime-generated game nodes, or effective minimum sizes. Deferred Container layout may still be settling. Detailed snapshots are requested on demand, not continuously refreshed. Unnamed roots have component coverage; actual New Scene UI, interactive provider/dock acceptance, non-headless 3D selection, and other platforms remain manual gates.
 - `search_files` remains literal text search. Project code navigation is an on-demand saved lexical index, not semantic binding, inheritance resolution, a call graph or a persistent/background index; references are same-name candidates and exclude dynamic/string-based calls and scene connections.
-- Explicit references currently accept standalone project `.gd` scripts only, at most four / 300 lines / 16 KiB each. Only the exact active unsaved editor source is available; inactive dirty scripts require activation or saving. History retains submitted snapshots rather than silently rereading current files. Actual native script-list mouse dragging and live model acceptance remain manual checks.
+- GDScript source references accept standalone project `.gd` scripts, at most four / 300 lines / 16 KiB each. Only the exact active unsaved editor source is available; inactive dirty scripts require activation or saving. History retains submitted snapshots rather than silently rereading current files. Actual native script-list mouse dragging and live model acceptance remain manual checks.
 - Root project instructions are limited to one fixed `res://AGENTS.md`; nested or ancestor instruction inheritance is not implemented.
 - Skills use a small frontmatter format, immediate directories and exact-name loading. Supporting files require explicit bounded reads after the current-turn body load; there is no automatic recursive resolution or full Skills library.
 - `inspect_godot_api` exposes reflected signatures and safe editor Help navigation, not class-reference prose, examples, tutorials, annotations/default argument values unavailable from `ClassDB`, or script-declared members from unloaded global classes.
@@ -3664,13 +4058,38 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Built-in game-process debugger output is not comprehensively captured.
 - Orca performs bounded observation and a source-bound final startup check after runtime edits, reusing applicable evidence. Failed checks can return to the normal approved-fix workflow within existing limits. Gameplay, visual and input behavior remain outside startup/exit verification.
 - Captured runtime diagnostics are conservative stdout/stderr parsing, not full debugger state.
+- The fixed Linux confinement prototype is a standalone developer fixture in
+  `tests/isolated_runner_test.py`. It verifies rootless bubblewrap and seccomp
+  before releasing the static job in an already delegated cgroup v2 leaf.
+  The fixture uses one sealed input, a read-only root, quota-limited memory-backed
+  scratch, owned cancellation and reap checks before validating an artifact.
+  A separate disposable editor workflow exercises a pinned static BusyBox
+  runtime under the same controls. The same workflow tests one pinned interpreted
+  library and a separate fixed-topic documentation peer. It does not
+  support live upstream acquisition, builds, package-manager operations
+  or public web lookup. The addon's opt-in Python profile separately supports
+  one dependency and a small reference catalog. Its pinned system packages
+  intentionally limit availability. All proofs assume a trusted kernel and
+  supervisor and apply only to the tested Linux setup.
+- The large-recording fixture uses fixed-rate, monochrome Y4M and samples four
+  small spatial grids at selected timestamps. The pinned runtime has no FFmpeg
+  or general codec workflow. The scripted peer and exact PNG checks establish
+  transport and reviewed file operations, without validating model inference,
+  movement behavior, full video coverage or support for large MP4/WebM input.
+  Dense PDF extraction still stops at the existing operation cap; a separate
+  literal search can have broader page coverage than a read.
 
 ### UI And Sessions
 
-- Prompt enhancement remains a visual placeholder. Use the paperclip for external files or paste screenshot pixels. The chat accepts project-file drags; desktop drops on the main editor still invoke Godot import. Windows, macOS, Wayland, detached editor windows and actual OS clipboard behavior need platform checks. Office document and media analysis, local OCR and automated screenshot observation remain deferred.
+- Prompt enhancement remains a visual placeholder. Use the paperclip for external files or paste screenshot pixels. The chat accepts project-file drags; desktop drops on the main editor still invoke Godot import. Windows, macOS, Wayland, detached editor windows and actual OS clipboard behavior need platform checks. Office document parsing, local OCR, speech transcription, full-video input and automated screenshot observation remain unavailable. Bounded local media inspection has its own experimental Linux worker and decoder limits.
 - Conversations cannot yet be renamed or exported.
 - History is keyed by the canonical project path, so moving the project does not automatically migrate its saved sessions.
 - Session history is plaintext local data and has no configurable retention count beyond the built-in limit of 50.
+- Mixed selections at the input limits can exceed a model's safe context budget.
+  The 16 MiB serialized request limit, model context estimate and 16 MiB saved
+  History limit are independent. Larger tool batches and saves close to the
+  History limit can pause the editor even though Freeze itself copies in the
+  background. A fitted/truncated conversation reopens view-only.
 - Live text-search cards provide per-match actions; history retains query-only summaries and requires a fresh search for clickable evidence.
 
 ### Providers And Distribution
@@ -3707,7 +4126,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Source-bound final startup checks are implemented locally; complete real-task acceptance and next-release delivery. Cloud failure guidance remains the separate selected follow-up.
 
 - Expand provider-settings coverage for credential isolation, migration, custom endpoint preservation, discovery failures, and active-request lockout. Editor-only unsaved conflicts, diagnostics contracts/logger integration, editor scaling, and deeper plugin lifecycle coverage are permanent.
-- Expand CI when additional Godot versions enter the supported compatibility matrix; Godot 4.7.2 is currently covered.
+- Expand CI when additional Godot versions enter the supported compatibility matrix beyond 4.7.2 and 4.8.
 - Continue tuning token/context reserves from real-provider beta evidence; automatic complete-turn compaction is implemented for models with known context windows.
 - Add durable pending-approval recovery after editor restart without weakening stale-state checks.
 - Add session rename/export, configurable retention, and project-move migration.
@@ -3732,7 +4151,8 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Per-match text-search navigation shipped in 1.7.0; richer grouped result presentation can follow real editor feedback.
 - Add richer changed-file summaries and context-budget warnings.
 - Implement prompt enhancement and expand image context toward bounded screenshot observation; user image attachments are implemented in 1.3.0.
-- Build on one-turn PDF/text inspection for timestamped video frames and audio analysis. Require explicit model capability, resource limits, private processing and clear indications of which portions reached the model. Keep reads confined to user-selected snapshots.
+- Keep bounded PDF/text and Linux media inspection on their existing routes. Expand representative compressed recording and platform testing after the local timing, indexed seek and portrait fixes.
+- **File analysis release decision (2026-12-29): hold.** Limit this release to opt-in Linux x86-64 analysis on an already provisioned, verified runtime. Pending: a second clean supported machine, approved direct Kaitai Struct and Python documentation retrieval from the installed dock, a separate reviewed job using the retrieved reader, fresh independent evaluation and exact tagged package acceptance. Keep runtime acquisition, execution on other platforms, Cloud analysis, general web/package discovery, longer jobs and larger compressed recordings outside this release.
 - Desktop drops onto docked chat require a Godot hook that supplies the receiving window and drop position and lets the targeted control consume the drop before `EditorNode` copies files. Validate zero project changes for accepted, rejected and cancelled drops, normal import elsewhere, detached windows and plugin teardown before offering this path.
 
 ### P2: Providers And Privacy
@@ -3746,7 +4166,7 @@ before testing the logger, so a short case cannot exit with that scan still acti
 
 ### P3: Release Readiness
 
-- Expand the supported compatibility matrix beyond Godot 4.7.2 when permanent coverage is available.
+- Expand the supported compatibility matrix beyond Godot 4.7.2 and 4.8 when permanent coverage is available.
 - Maintain the passing four-platform native/release workflows. Complete real browser/downloaded-helper/graphical updater and Asset Library acceptance, Windows/macOS distribution checks and macOS signing/notarization decisions.
 
 ## Decision Log
@@ -3795,6 +4215,19 @@ Decision: detect stable repeated or no-progress activity before independent hard
 
 Decision: progressive tool-schema disclosure is deferred. Orca continues sending the complete schema eligible for the active mode; future disclosure must preserve deterministic availability, Plan/Work boundaries, context budgeting, provider compatibility, and protocol-valid continuation.
 
+### Keep dedicated attachment workers
+
+Decision: retain the verified PDF worker, separately provisioned Linux media
+worker and bounded GDScript structural inspection. The offline isolated
+workflow proves sparse sampling of one raw Y4M input and reviewed output from
+two small unfamiliar formats. It used the existing PDF worker for PDF text;
+it has neither PDF/rendering parity nor the native worker's compressed-video
+and audio measurements. It cannot replace the existing workers on that evidence.
+Any replacement needs representative coverage and performance, a reviewed
+dependency/license and distribution plan, compatibility with existing installs,
+and a verified fallback or rollback. Keep the credential bridge and configured
+commands separate from this experiment.
+
 ### Plan And Work Names
 
 Decision: Plan is strictly read-only; Work can inspect, debug, and prepare authorized changes. Work remains the default with Review edits initially active. Original-proposal or bounded current-session authorization protects each mutation. The internal `BUILD` identifier is retained to preserve stored session compatibility.
@@ -3820,6 +4253,179 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-29 — Installed file analysis qualification on one Linux host (unreleased)
+
+- Rebuilt the local binary-free development ZIP (still `1.13.0`) with 355
+  manifest entries, SHA-256 `a153c4ec8b9c13e2e3568b628aad20d22a67d39c9b4657270da56da244f75dfe`.
+  Verified bytes, non-executable modes and the two separate Linux companions.
+  Official packaging refused this incomplete platform set.
+- On Linux Mint 22.3 x86-64 all 69 pinned system files matched. The native
+  suite passed including ordered two/four-input runs, standalone SQLite,
+  caps, cancellation and owner loss. Godot 4.7.2 and 4.8 passed fresh
+  initialization and the packaged capture-client workflow, including
+  independent Run/Share decisions, Stop after guest start, PNG reimport
+  and Revert. Both showed package guidance and kept analysis disabled
+  when the runtime component was removed. In a separate editor fixture
+  with a locally provisioned media worker, both engines retained inline
+  GDScript alongside six samples around 02:15 from indexed MP4 and WebM.
+  Video pixels and temporary handles stayed out of History.
+- Local 1.12.0 packages upgraded through a loopback release fixture and
+  the independent installer. Both editors also passed a guarded same-version
+  1.13.0 swap and rollback. Addon bytes were restored, unrelated project
+  files and conversation content survived; reopening refreshed the active
+  session timestamp and usage metadata. The normal updater suppresses
+  same-version offers. Fresh install, upgrade and rollback using one tagged
+  build remain open on Linux and Windows x86-64 and macOS arm64/x86-64.
+  Windows/macOS acceptance must include ordinary Orca with analysis disabled.
+- Offline HTTP replay with the pinned 34,260-byte reader and Python `struct`
+  source returned a 975-byte excerpt; a new confined job used the reader
+  after the altered module was rejected. No live retrieval was verified.
+  The 35 evaluator tests passed with local FFmpeg. Current independent
+  results: 28 file cases unattempted (zero correct, incorrect or confirmed
+  unsupported); eight operator workflows unattempted. The older Azure
+  results and timed-out local pilot remain baselines.
+
+### 2026-12-29 — Multi-file investigations and indexed gameplay evidence (unreleased)
+
+- Opt-in Linux Python jobs accept up to four reviewed frozen inputs in
+  explicit mount order under the existing 128 MiB combined job limit. The
+  composer offers a single review for two to four Freeze copies. The
+  runtime self-test verifies immutable SQLite, XML, and byte utilities;
+  setup failures provide local prerequisite diagnostics.
+- Verified indexed H.264 MP4 and VP9 WebM frame evidence at 02:15 in both
+  supported Linux editors. Up to 300 seconds of indexed video fit the
+  existing 16 MiB/file route. A descriptor-based prototype is separate
+  from the installed addon and does not establish a larger supported cap.
+- Kept unconsumed Run approvals out of the pipe queue, blocked reuse on
+  uncertain preflight cleanup, and discarded late evidence and invalid
+  activity names containing retired handles. History fitting reduces
+  redundant serialization and retains the same bytes and recovery limits.
+- The offline evaluator covers 25 generated file cases, two optional
+  compressed video cases and eight operator workflows. The bounded local
+  4B model pilot stopped before an answer. Prior Azure results do not
+  establish model quality on the expanded implementation.
+- The binary-free package requires all referenced analysis components,
+  Godot UIDs, uniquely declared source pins and a matching catalog
+  version. Clean-host and tagged-platform acceptance remain separate.
+
+### 2026-12-29 — Independent file-analysis evaluation (unreleased)
+
+- On Linux Godot 4.7.2, a tool-enabled Azure Responses profile answered seven
+  supported held-out cases correctly, including an incomplete export and
+  a large raw recording paired with a script. The model corrected a rejected
+  job proposal and used separately reviewed evidence. Smaller local profiles
+  did not complete the pilots. Results apply to the tested profiles and inputs.
+- A controlled 16K budget triggered the ordinary evidence-only continuation
+  and preserved the correct answer. A declined Share exposed an unsupported
+  numeric answer. The revised receipt made the missing evidence explicit;
+  a fresh retest reported the gap. The runtime evaluated here did not
+  include SQLite.
+
+### 2026-12-28 — Experimental isolated Python analysis and attachment fixes (unreleased)
+
+- Connected the Work opt-in through the packaged Linux addon to a pinned,
+  offline Python runtime. Verified approved structured evidence, previews,
+  declined disclosure and cleanup in headless editors with synthetic replies.
+- Added reviewed catalog routes, held-out evaluation materials, attachment
+  timing/intake/History fixes, independent expiry and context-pressure
+  evidence reads. Model quality and wider platform availability remain open.
+
+### 2026-12-28 — Attachment limits and offline compatibility (unreleased)
+
+- Mixed 32K/64K turns and a concurrent next draft passed on Linux x86-64
+  Godot 4.7.2 and 4.8. The exact body, disk reclamation and History checks
+  support keeping the existing ceilings. The benchmark records separate
+  Freeze, picker, tool-batch and near-cap History timing limitations.
+- Local binary-free ZIPs preserved a prior installation's provider settings,
+  ordinary History and exact configured-command review through replacement
+  and return to the older addon. Removing the addon left the transcript in
+  user data. Native vault and updater checks used disposable fixtures.
+- Both Linux engines passed strict initialization, 54 component suites,
+  43 normal-editor cases and eight fixed-port transport suites across the
+  local sweep and focused reruns. The tested scope includes older managed
+  catalogs, private vault persistence and synthetic updater relaunch.
+- The Linux isolated workflows remain developer fixtures; normal addon
+  builds supply no Run, Share, artifact import, dependency acquisition or
+  documentation lookup for them. The existing attachment workers still
+  serve their own routes. Platform downloads and installs, live providers,
+  Cloud and release acceptance remain separate.
+
+### 2026-12-28 — Reviewed isolated results and project recovery (developer fixture)
+
+- The offline workflow sampled a 123.60 MiB synthetic recording and refined
+  its observed transition to 02:16.300. It checked exact timestamps and PNG
+  bytes, shared two bounded panels with the synthetic vision peer, and
+  separately reviewed a movement change and exact PNG import. Godot 4.7.2
+  and 4.8 verified the disk writes, loaded the imported texture and restored
+  the original project after rejecting conflicting changes.
+- The same editors checked layered data and a second format, the exact
+  dense-PDF read/search difference, targeted CSV and log coverage, and new
+  consent/IDs after reselection. Each checked 107 exact loopback requests.
+  The ordinary addon does not expose the runner, Share or artifact import.
+
+### 2026-12-28 — Reviewed isolated dependencies and documentation (developer fixture)
+
+- Disposable Linux Godot 4.7.2 and 4.8 workflows identified a missing
+  pinned library without looking up an outer `PATH` executable. The exact
+  reviewed archive was prepared in memory and used under separate Run approval
+  to produce the recording summary. Decline and a refused connection left the
+  approved alternative and the next draft usable.
+- Each engine checked 103 serialized model requests and 10 resource GETs.
+  Separate documentation consent and origin rules, archive and mount tamper
+  checks, cancellation, late revocation, paired receipts and non-replaying
+  History passed. Ordinary addon builds expose no runner, Share or resource
+  transport.
+
+### 2026-12-28 — Isolated execution and Share through a loopback peer (developer fixture)
+
+- On Linux x86-64, the real headless Godot 4.7.2 and 4.8 fixtures exercised
+  tool discovery, a failed approved command, a revised approved script,
+  local validation and a separately approved JSON excerpt. Each engine
+  checked 44 serialized requests and exact tool-result pairing. Queued
+  snapshot retirement blocked guest release, and Share revocation blocked
+  the POST. Timeout, Stop during output, invalid artifacts and non-replay
+  through network failure, restoration and Resume passed.
+
+### 2026-12-28 — Isolated Work Run review (offline editor fixture)
+
+- Godot 4.7.2 and 4.8 on Linux x86-64 verified single-use Run review against
+  the fixed recording fixture's captured handoff. Fresh approvals matched
+  the exact program and live frozen revision. Stale, cancelled, forged,
+  mixed and out-of-mode calls never reached the boundary. The test checked
+  52 request bodies per engine and the saved and restored History.
+- The pending review fit a 300-unit dock with larger fonts in all four
+  translated locales. Only the fixture can provide a runner identity.
+
+### 2026-12-28 — Fixed offline Linux job proof (developer fixture)
+
+- The static recording job produced the expected summary in rootless
+  bubblewrap with seccomp and an already delegated cgroup v2 leaf. Synthetic
+  containment, resource ceilings and recovery after supervisor loss were
+  verified on Linux x86-64. Real owner exit, SIGKILL, restart and live plugin
+  unload passed on headless Godot 4.7.2 and 4.8. The maximum observed
+  editor-triggered cleanup time in that run was 108.12 ms against a 2 s target.
+
+### 2026-12-28 — Turn-scoped file references and Work Freeze (unreleased)
+
+- The picker and FileSystem drop keep unfamiliar files on a separate route
+  with a conditional local/BYOK inventory. Confirmed Work Freeze on supported
+  Linux captures an anchored revision in unnamed and quota-bounded storage;
+  Plan lists metadata without creating a copy. No byte-reading or execution
+  tool is exposed for these references.
+- Linux Godot 4.7.2 and 4.8 passed the 20-small-reference plus 100 MiB editor
+  fixture, including same-size replacement, local storage exhaustion, Stop,
+  process death and History restart. Largest observed Freeze frame gaps were
+  25.8 ms and 36.9 ms on this host. The six metadata pages were at most 941
+  bytes each. The request and History audit found no private source data.
+
+### 2026-12-28 — Attachment submission and retry recovery (unreleased)
+
+Locally blocked sends stay in the composer and preserve earlier model
+continuation and History. Failed attachment attempts before tools remain
+visible with the provider error and are excluded from later model input, so
+an edited retry sends only the current draft. Existing session records
+remain readable without migration.
 
 ### 2026-12-27 — Phase 6 direct WAV routing (unreleased)
 

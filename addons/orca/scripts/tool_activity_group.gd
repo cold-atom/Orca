@@ -190,6 +190,8 @@ func _group_title() -> String:
 		match str(unique_names.keys()[0]):
 			"inspect_attachment":
 				title = "Inspect attachments"
+			"list_file_references":
+				title = "List file references"
 			"read_file":
 				title = "Read file" if count == 1 else "Read files"
 			"list_directory":

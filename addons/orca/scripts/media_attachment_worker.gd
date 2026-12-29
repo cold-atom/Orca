@@ -7,6 +7,7 @@ const Numbers = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
 const MAX_SOURCE := 16 * 1024 * 1024
 const MAX_TOTAL := 24 * 1024 * 1024
 const MAX_MS := 120000
+const MAX_INDEXED_VIDEO_MS := 300000
 const MAX_STREAMS := 8
 const MAX_EDGE := 800
 const MAX_JSON := 3072
@@ -19,6 +20,7 @@ const OPERATIONS := {"info": 1, "frame": 2, "levels": 3}
 const VIDEO := ["mp4", "mov", "webm", "ogv"]
 const AUDIO := ["wav", "mp3", "ogg", "flac"]
 const CONTAINERS := VIDEO + AUDIO
+const INDEXED_VIDEO := ["mp4", "webm"]
 const FILE_ERROR := "Choose a readable video or audio file up to 16 MiB."
 const LIMIT_ERROR := "Media attachments allow up to 16 MiB per file and 24 MiB per message."
 const MISSING_ERROR := "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
@@ -27,6 +29,8 @@ const FAILED := "Media processing failed or reached its time or memory limit. No
 const ERRORS := {
 	"invalid_media": "The selected media is damaged or unsupported.",
 	"duration": "Media inspection needs a known positive duration of at most 120 seconds.",
+	"video_duration": "MP4 or WebM video inspection needs a known positive duration of at most 300 seconds.",
+	"video_index": "Videos longer than 120 seconds need a usable MP4 or WebM seek index.",
 	"range": "Select a stream and timestamp or range within the reported media duration.",
 	"stream": "The selected stream or codec is unsupported for this operation.",
 	"decode": "No usable decoded evidence was found at the requested position.",
@@ -38,6 +42,10 @@ static func kind(extension: String) -> String:
 	if extension in VIDEO: return "video"
 	if extension in AUDIO: return "audio"
 	return ""
+
+
+static func video_limit_ms(container: String) -> int:
+	return MAX_INDEXED_VIDEO_MS if container in INDEXED_VIDEO else MAX_MS
 
 
 func run(source: PackedByteArray, args: Dictionary, executable: String, tree: SceneTree, authorized: Callable) -> Dictionary:
@@ -66,7 +74,7 @@ static func _validate_reply(reply: Dictionary, args: Dictionary) -> Dictionary:
 	if report.has("error"):
 		return {"error": ERRORS.get(report["error"], FAILED)} if report.size() == 1 and report["error"] is String and png.is_empty() else {"error": FAILED}
 	if args["action"] == "info":
-		return {"report": report} if png.is_empty() and _valid_info(report, kind(args["container"])) else {"error": FAILED}
+		return {"report": report} if png.is_empty() and _valid_info(report, args["container"]) else {"error": FAILED}
 	if args["action"] == "levels":
 		return {"report": report} if png.is_empty() and _valid_levels(report, args) else {"error": FAILED}
 	if report.size() != 5 or png.is_empty() \
@@ -84,11 +92,12 @@ static func _validate_reply(reply: Dictionary, args: Dictionary) -> Dictionary:
 	return {"report": report, "image": image}
 
 
-static func _valid_info(report: Dictionary, expected_kind: String) -> bool:
+static func _valid_info(report: Dictionary, container: String) -> bool:
 	var streams = report.get("streams")
-	if report.size() != 2 or not Numbers.integer(report.get("duration_us"), MAX_MS * 1000) \
+	if report.size() != 2 or not Numbers.integer(report.get("duration_us"), video_limit_ms(container) * 1000) \
 			or not streams is Array or streams.is_empty() or streams.size() > MAX_STREAMS:
 		return false
+	var expected_kind := kind(container)
 	var present := false
 	for index in streams.size():
 		var stream = streams[index]

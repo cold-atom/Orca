@@ -11,6 +11,7 @@ const Api = preload("res://addons/orca/scripts/api_client.gd")
 const Budget = preload("res://addons/orca/scripts/context_budget.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const MediaWorker = preload("res://addons/orca/scripts/media_attachment_worker.gd")
+const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
 
 class FixtureChat extends "res://addons/orca/scripts/chat_window.gd":
 	func _refresh_model_metadata() -> void: pass
@@ -155,7 +156,21 @@ func _test_workflow(wav: PackedByteArray) -> void:
 	_check(_client.bodies.is_empty() and _view._draft_files.size() == 1, "changed model retires pending whole-file approval")
 	_model(AudioInput.MODEL)
 	_check(DirAccess.remove_absolute(_source) == OK, "delete original before final consent")
+	var question := _view.prompt_input.text
+	_view.prompt_input.text = question + "x".repeat(2400)
+	ModelMetadata.set_runtime_metadata("openai", AudioInput.MODEL, {"context_window": 1024})
 	_view._on_send_button_pressed()
+	var blocked_grant: Dictionary = _view._native_audio_confirmation.get("route", {})
+	_view._native_audio_dialog.confirmed.emit()
+	_check(_client.bodies.is_empty() and _controller.support_request_metadata().get("outcome") == "blocked_locally"
+		and _controller.snapshot_session_state().continuation.is_empty() and _view._session.get("events", []).is_empty()
+		and _view._draft_files == [draft], "budget rejection leaves the WAV only in the recovered draft")
+	ModelMetadata.remove_runtime_metadata("openai", AudioInput.MODEL)
+	_check(not blocked_grant.is_empty() and not _controller.send_user_message(question, [], [], [draft], blocked_grant)
+		and _client.bodies.is_empty(), "local rejection consumes direct audio consent")
+	_view.prompt_input.text = question
+	_view._on_send_button_pressed()
+	_check(_view._native_audio_dialog.visible and _client.bodies.is_empty(), "retrying direct audio requires fresh consent")
 	_view._native_audio_dialog.confirmed.emit()
 	if _client.bodies.size() != 1:
 		_check(false, "confirmed direct delivery sends exactly once")

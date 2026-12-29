@@ -5,7 +5,9 @@ const Localization = preload("res://addons/orca/scripts/localization.gd")
 const CardHeader = preload("res://addons/orca/scripts/card_header.gd")
 const CardFooter = preload("res://addons/orca/scripts/card_footer.gd")
 const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
-const TITLES := {"create_folder": "Create folder", "move": "Move or rename", "rename": "Move or rename", "duplicate": "Duplicate file", "delete": "Delete with recovery"}
+const Images = preload("res://addons/orca/scripts/image_attachments.gd")
+const TITLES := {"create_folder": "Create folder", "move": "Move or rename", "rename": "Move or rename",
+	"duplicate": "Duplicate file", "delete": "Delete with recovery", "import_preview": "Import isolated preview"}
 
 signal action_requested(change_id: String, action: String)
 
@@ -17,6 +19,8 @@ var _badge: Label
 var _apply := Button.new()
 var _reject := Button.new()
 var _revert := Button.new()
+var _preview: TextureRect
+var _path := ""
 
 
 func _enter_tree() -> void:
@@ -52,9 +56,24 @@ func configure(proposal: Dictionary) -> void:
 	_id = proposal.id
 	_title.text = TITLES[proposal.operation]
 	_paths.text = "\n".join(proposal.review)
+	_path = proposal.filepath
 	_apply.text = "Delete" if proposal.operation == "delete" else "Apply"
 	if proposal.operation == "delete": _apply.add_theme_color_override("font_color", Color.SALMON)
-	Localization.bind(_note, &"text", "Check dynamic paths manually. Revert is available in this session.")
+	if proposal.operation == "import_preview":
+		var image: Dictionary = proposal["artifact_preview"]
+		_preview = TextureRect.new()
+		_preview.custom_minimum_size.y = UiMetrics.scaled(64)
+		_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		_preview.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_preview.texture = Images.texture(image)
+		_paths.get_parent().add_child(_preview)
+		_paths.get_parent().move_child(_preview, _paths.get_index() + 1)
+		Localization.bind(_paths, &"text", "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s",
+			[_path, image["width"], image["height"], proposal["artifact_bytes"], image["id"]])
+		Localization.bind(_note, &"text", "Apply copies these exact preview bytes. Godot import is verified separately.")
+	else:
+		Localization.bind(_note, &"text", "Check dynamic paths manually. Revert is available in this session.")
 	CardHeader.set_status(_badge, "review")
 
 
@@ -63,6 +82,11 @@ func set_status(status: String, message: String) -> void:
 	_apply.hide()
 	_reject.hide()
 	_revert.visible = status in ["applied", "applied_recovery", "revert_failed"]
+	if _preview != null:
+		_preview.texture = null
+		_preview.hide()
+		Localization.clear(_paths, &"text")
+		_paths.text = _path
 	Localization.clear(_note, &"text")
 	_note.text = message
 

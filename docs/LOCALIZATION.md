@@ -39,6 +39,10 @@ Independent translation review remains separate from catalog and synthetic layou
   Interface captions, summaries and known Orca-owned notices are localized.
 - Language selection does not change Plan/Work, provider compatibility, approval,
   execution trust, Auto apply or remembered project edit authorization.
+- In the unreleased attachment workflows, file-reference chips, Freeze prompts,
+  local status and History receipts use these same bundled catalogs. Filenames,
+  byte counts, model recipients and approval scope remain tied to the original
+  selection. A native file picker uses the operating system's language.
 
 ## Implementation
 
@@ -91,8 +95,9 @@ additional plural categories need extended count contracts before advertising su
    python3 tests/run_editor_test.py localization_editor_test.gd --graphical
    ```
 
-Set `GODOT_BIN` to Godot 4.7.2. The runner isolates project/configuration/data/cache,
-suppresses account restore/update checks/helper downloads, and verifies three clean
+Use Godot 4.7.2 and 4.8. The runner isolates project/configuration/data/cache,
+suppresses account restore, update checks, helper downloads and analytics,
+and verifies three clean
 editor processes for switching, Japanese restart persistence, then Korean restart
 persistence. It rejects errors, warnings,
 crashes and missing completion. CI includes both catalog and headless editor checks.
@@ -109,6 +114,9 @@ English tool receipts, Japanese/Korean tool continuations and cancellation.
 Linux/X11/OpenGL acceptance and synthetic Chinese/Spanish/Japanese/Korean Settings
 renders are verified. Translations have not had independent native-speaker review. Other
 platforms, themes and real-model response-language adherence remain manual.
+Unreleased isolated analysis settings and review cards use the same bundled
+catalogs. Code, literal arguments, filenames, hashes, URLs and evidence keep
+their original identity. The Linux runtime check governs availability.
 Unknown messages fall back to English; raw engine/provider/process diagnostics,
 external browser pages and platform-native dialogs retain their original language.
 No translation downloads, screenshot intake or automatic transcript translation

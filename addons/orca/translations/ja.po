@@ -1797,6 +1797,81 @@ msgstr "ファイルを添付"
 msgid "Drop files to attach"
 msgstr "ドロップしてファイルを添付"
 
+msgid "Full text on Send"
+msgstr "送信時に全文"
+
+msgid "Full text attached"
+msgstr "全文を添付済み"
+
+msgid "Searchable this turn"
+msgstr "このターンで検索可"
+
+msgid "Script source"
+msgstr "スクリプトのソース"
+
+msgid "Script snapshot"
+msgstr "当時のスクリプト"
+
+msgid "PDF pages"
+msgstr "PDF のページ"
+
+msgid "Video samples"
+msgstr "動画サンプル"
+
+msgid "Audio levels"
+msgstr "音声レベル"
+
+msgid "Structure only"
+msgstr "構造のみ"
+
+msgid "ZIP entries"
+msgstr "ZIP エントリ"
+
+msgid "Uninspected"
+msgstr "未検査"
+
+msgid "File receipt"
+msgstr "ファイル情報の記録"
+
+msgid "Reattach for another turn."
+msgstr "別のターンで使うには再度添付してください。"
+
+msgid "Unsaved editor snapshot"
+msgstr "エディターの未保存内容の記録"
+
+msgid "Saved disk snapshot"
+msgstr "ディスクに保存済みの内容の記録"
+
+msgid "A bounded source snapshot is sent when you press Send."
+msgstr "「送信」を押すと、ソースの内容が上限の範囲内で記録され、送信されます。"
+
+msgid "\nPartial source: lines 1–%d of %d"
+msgstr "\nソースの一部: 1–%d 行目 (全 %d 行)"
+
+msgid "Reference only · %d bytes\nReattach to list this file in a later turn."
+msgstr "参照のみ · %d バイト\n別のターンでファイル情報を一覧に含めるには、再度添付してください。"
+
+msgid "Reference only · %d bytes\nFrozen locally and still uninspected. An isolated job needs separate Run approval."
+msgstr "参照のみ · %d バイト\nローカルに固定済みで、内容は未検査です。隔離ジョブの実行には別途承認が必要です。"
+
+msgid "The model can request page text or selected page images this turn.\nImages require confirmed vision. Local OCR is unavailable."
+msgstr "このターンでモデルはページのテキストや選択したページの画像を要求できます。\n画像には画像入力の対応確認が必要です。ローカル OCR は使えません。"
+
+msgid "The model can request stream details and audio levels this turn.\nSelected video frames require confirmed vision."
+msgstr "このターンでモデルはストリーム情報と音声レベルを要求できます。\n選択した動画フレームには画像入力の対応確認が必要です。"
+
+msgid "The model can request stream details and audio levels this turn."
+msgstr "このターンでモデルはストリーム情報と音声レベルを要求できます。"
+
+msgid "A compatible Agent can inspect this WAV locally.\nOrca asks before sending an eligible WAV in full to OpenAI’s audio model."
+msgstr "対応するエージェントはこの WAV をローカルで検査できます。\n対象の WAV を OpenAI の音声モデルに丸ごと送信する前に、Orca が確認します。"
+
+msgid "The model can request structure and eligible ZIP text excerpts this turn."
+msgstr "このターンでモデルはアーカイブの構造と、条件を満たす ZIP 内テキストの抜粋を要求できます。"
+
+msgid "The model can inspect structure this turn. Dependencies stay unopened."
+msgstr "このターンでモデルは構造を検査できます。依存ファイルは開きません。"
+
 msgid "Remove file"
 msgstr "ファイルを外す"
 
@@ -1958,6 +2033,489 @@ msgstr "添付ファイル内を検索"
 
 msgid "Choose a supported local file outside protected folders and symbolic links."
 msgstr "保護されたフォルダーの外にある対応形式のローカルファイルを、シンボリックリンクを使わずに選択してください。"
+
+msgid "Choose All Files in the picker to add unfamiliar formats as local references."
+msgstr "未対応の形式をローカル参照に追加するには、ファイル選択画面で「すべてのファイル」を選択してください。"
+
+msgid "Reference only · %d bytes\nUninspected. The model can list file details for this turn only."
+msgstr "参照のみ · %d バイト\n未検査です。モデルはこのターンだけファイル情報を一覧表示できます。"
+
+msgid "Reference only · %d bytes\nFrozen locally, uninspected. The model can list file details only."
+msgstr "参照のみ · %d バイト\nローカルに固定済み、未検査。モデルはファイル情報の一覧表示のみ可能です。"
+
+msgid "Reference only · %d bytes\nTurn ended. Reattach to list this file again."
+msgstr "参照のみ · %d バイト\nターンは終了しました。このファイルを再度一覧に表示するには添付し直してください。"
+
+msgid "%s · Uninspected"
+msgstr "%s · 未検査"
+
+msgid "%s · Ready"
+msgstr "%s · 固定済み"
+
+msgid "%s · Reference"
+msgstr "%s · 参照"
+
+msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
+msgstr "ファイル参照には、ローカルまたは自分のキーを使うエージェントプロファイルが必要です。参照を取り除くか、モデルを切り替えてください。"
+
+msgid "Switch to Work and select this file again to enable Freeze."
+msgstr "作業モードに切り替え、このファイルを選択し直すとコピーを固定できます。"
+
+msgid "Remove and select this file again in Work to enable Freeze."
+msgstr "コピーを固定するには、参照を取り除き、作業モードでこのファイルを選択し直してください。"
+
+msgid "Local Freeze is unavailable on this system. You can still list file details."
+msgstr "このシステムではローカルコピーを固定できません。ファイル情報の一覧表示はできます。"
+
+msgid "The selected file changed. Remove it and select it again."
+msgstr "選択したファイルが変更されました。取り除いて選択し直してください。"
+
+msgid "Choose up to 24 file references, at most 128 MiB each and 160 MiB together."
+msgstr "ファイル参照は、1 件につき 128 MiB、合計 160 MiB 以内で 24 件まで選択してください。"
+
+msgid "Choose up to four images, four files or scripts, and 24 file references."
+msgstr "画像は 4 個、ファイルとスクリプトは合わせて 4 個、ファイル参照は 24 件まで選択できます。"
+
+msgid "Wait for file reference preparation or cancel Freeze before sending."
+msgstr "ファイル参照の準備を待つか、コピーの固定を取り消してから送信してください。"
+
+msgid "Freeze"
+msgstr "固定"
+
+msgid "Freeze selected file?"
+msgstr "選択したファイルを固定しますか？"
+
+msgid "Freeze “%s” (%d bytes) as a private temporary copy outside the project?\n\n%s\n\nOn Send, the model can list file details. A program needs separate Run approval. The copy expires at turn end or 15 minutes after selection, whichever comes first."
+msgstr "「%s」（%d バイト）をプロジェクト外の非公開の一時コピーとして固定しますか？\n\n%s\n\n送信すると、モデルはファイル情報を確認できます。プログラムの実行には別途承認が必要です。ターン終了時または選択から 15 分後の早い方でコピーは失効します。"
+
+msgid "Freeze multiple files…"
+msgstr "複数のファイルを固定…"
+
+msgid "Choose files to freeze"
+msgstr "固定するファイルを選択"
+
+msgid "Choose 2 to %d draft files to review."
+msgstr "確認するファイルを下書きから 2～%d 件選んでください。"
+
+msgid "%s\n%d bytes"
+msgstr "%s\n%d バイト"
+
+msgid "Freeze selected files?"
+msgstr "選択したファイルを固定しますか？"
+
+msgid "Make %d private temporary copies outside the project?\n\n"
+msgstr "プロジェクト外に非公開の一時コピーを %d 件作成しますか？\n\n"
+
+msgid "Copies finish one at a time. If a copy fails or you cancel, completed copies stay frozen. Each copy expires at turn end or 15 minutes after its own selection, whichever comes first.\n\nOn Send, the model can list file details. A program needs separate Run approval."
+msgstr "コピーは一件ずつ完了します。コピーに失敗した場合やキャンセルした場合も、完了したコピーは固定されたままです。各コピーはターン終了時またはそのファイルの選択から 15 分後の早い方で失効します。\n\n送信すると、モデルはファイル情報を確認できます。プログラムの実行には別途承認が必要です。"
+
+msgid "Freezing selected files"
+msgstr "選択したファイルを固定中"
+
+msgid "File reference preparation is busy. Try Freeze again when it finishes."
+msgstr "ファイル参照を準備中です。準備が終わってから固定をやり直してください。"
+
+msgid "Freeze result"
+msgstr "ファイルの固定結果"
+
+msgid "Frozen: %d of %d requested files."
+msgstr "固定済み: %d 件（指定したファイル: %d 件）。"
+
+msgid "Frozen: %d of %d requested files.\n\nStopped at:\n%s\n\n%s"
+msgstr "固定済み: %d 件（指定したファイル: %d 件）。\n\n処理を停止したファイル:\n%s\n\n%s"
+
+msgid "File %d of %d\n\n%s\n\nCopied %d of %d bytes."
+msgstr "ファイル %d / %d\n\n%s\n\n%d / %d バイトをコピーしました。"
+
+msgid "Freeze was cancelled."
+msgstr "ファイルの固定をキャンセルしました。"
+
+msgid "This file starts with a PDF header. Attach it with a .pdf extension."
+msgstr "このファイルは PDF ヘッダーで始まっています。拡張子を .pdf にして添付してください。"
+
+msgid "Isolated file analysis (experimental)"
+msgstr "隔離環境でのファイル分析（試験機能）"
+
+msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
+msgstr "ローカルの Python 隔離環境を確認し、作業モードで固定したファイルに対するプログラムの提案をこのエージェントに許可します。実行、ダウンロード、結果の共有は個別に確認できます。停止またはセッション、モード、プロファイルの変更で無効になります。"
+
+msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
+msgstr "Linux x86-64 で、指定どおりのパッケージファイル（検証環境: Ubuntu 24.04 の Python 3.12.3 と bubblewrap 0.9.0）、非特権の名前空間、seccomp、委譲済みの cgroup v2 制御が必要です。"
+
+msgid "Offer reviewed Python documentation lookups"
+msgstr "承認制で Python ドキュメントの参照を許可"
+
+msgid "Disable isolated analysis"
+msgstr "隔離環境での分析を無効にする"
+
+msgid "Check and enable for this session"
+msgstr "確認してこのセッションで有効にする"
+
+msgid "Checking the local sandbox…"
+msgstr "ローカルの隔離環境を確認中…"
+
+msgid "\n\nContext pressure limited this turn to evidence tools. Start a new turn for project changes."
+msgstr "\n\nコンテキストの空きが少ないため、このターンで使えるのは調査ツールのみです。プロジェクトの変更は新しいターンで行ってください。"
+
+msgid "Enabled · Python %s\nAvailable: %s"
+msgstr "有効 · Python %s\n利用可能: %s"
+
+msgid "Unavailable. Requires a supported Linux x86-64 environment."
+msgstr "利用できません。対応する Linux x86-64 環境が必要です。"
+
+msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
+msgstr "再開可能なセッションを作業モードにし、ローカルまたは独自の API キーを使うモデルでエージェントツールを有効にしてください。"
+
+msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
+msgstr "無効 · 確認はサンプルデータでオフライン実行します。選択したファイルを開いたり、何かをインストールしたりすることはありません。"
+
+msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
+msgstr "前回の結果または後処理を確認できなかったため、分析を一時停止しています。再確認する前に Orca を開き直してください。"
+
+msgid "Unavailable · Orca could not verify its local components or the system packages. Use a supported installation with matching package files, then check again. Matching version numbers alone are insufficient."
+msgstr "利用不可 · Orca のローカルコンポーネントまたはシステムパッケージを検証できませんでした。対応する環境で指定どおりのパッケージファイルを使い、再確認してください。バージョン番号の一致だけでは不十分です。"
+
+msgid "Unavailable · Sandbox controls are missing or could not be verified. Use a Linux session with unprivileged namespaces, seccomp and delegated cgroup v2 CPU, memory, swap and process controls, then check again."
+msgstr "利用不可 · 隔離環境に必要な制御機能がないか、検証できませんでした。非特権の名前空間と seccomp が利用でき、CPU、メモリ、スワップ、プロセスの cgroup v2 制御が委譲済みの Linux セッションで再確認してください。"
+
+msgid "Unavailable · The local sandbox self-test did not pass. Reopen Orca and check again. If it still fails, you can still list file details."
+msgstr "利用不可 · ローカルの隔離環境が自己テストに合格しませんでした。Orca を開き直して確認してください。それでも失敗する場合は、ファイル情報を引き続き一覧表示できます。"
+
+msgid "The check did not enable isolated analysis. Confirm the Work session and Agent are still active, then check again."
+msgstr "確認で隔離環境の分析を有効にできませんでした。作業セッションとエージェントが引き続き有効であることを確かめて、再確認してください。"
+
+msgid "Freezing selected file"
+msgstr "選択したファイルを固定中"
+
+msgid "Copied %d of %d bytes."
+msgstr "%d / %d バイトをコピーしました。"
+
+msgid "Close applications writing to the selected file and select it again."
+msgstr "選択したファイルに書き込んでいるアプリを閉じ、ファイルを選択し直してください。"
+
+msgid "Not enough space to freeze the file. Your draft has been kept."
+msgstr "ファイルを固定するための空き容量が不足しています。下書きは保持されています。"
+
+msgid "The file copy took too long. Your draft has been kept."
+msgstr "ファイルのコピーが時間切れになりました。下書きは保持されています。"
+
+msgid "The private file copy could not be prepared. Your draft has been kept."
+msgstr "非公開コピーを準備できませんでした。下書きは保持されています。"
+
+msgid "List file references"
+msgstr "ファイル参照を一覧表示"
+
+msgid "Listed file details only. The files remain uninspected."
+msgstr "ファイル情報のみを一覧表示しました。ファイルは未検査です。"
+
+msgid "File reference listing expired."
+msgstr "ファイル参照の一覧は失効しました。"
+
+msgid "Review isolated job"
+msgstr "隔離ジョブを確認"
+
+msgid "The model receives only the job status. Input bytes, logs and output stay local."
+msgstr "モデルに送信するのはジョブの状態のみです。入力データ、ログ、出力はローカルに残ります。"
+
+msgid "Isolated job details"
+msgstr "隔離ジョブの詳細"
+
+msgid "Proposed program"
+msgstr "提案されたプログラム"
+
+msgid "In escaped text, \\u{…} marks a Unicode code point and \\\\ marks a literal backslash."
+msgstr "エスケープされたテキストでは、\\u{…} は Unicode コードポイント、\\\\ はバックスラッシュそのものを表します。"
+
+msgid "Run once"
+msgstr "一度だけ実行"
+
+msgid "Runtime: %s · Runner version: %s\nRunner SHA-256: %s\n"
+msgstr "ランタイム: %s · ランナーのバージョン: %s\nランナーの SHA-256: %s\n"
+
+msgid "Frozen input: %s (%d bytes)\nRevision: %s\nRead-only input: %s\n"
+msgstr "固定した入力: %s (%d バイト)\nリビジョン: %s\n読み取り専用の入力: %s\n"
+
+msgid "Read-only input: %s\nFrozen file: %s (%d bytes)\nRevision: %s\n\n"
+msgstr "読み取り専用の入力: %s\n固定したファイル: %s (%d バイト)\nリビジョン: %s\n\n"
+
+msgid "Frozen files: %d · Total: %d bytes (limit: %d MiB)\n\n"
+msgstr "固定したファイル: %d 件 · 合計: %d バイト (上限: %d MiB)\n\n"
+
+msgid "Arguments: %s\nProgram SHA-256: %s\n"
+msgstr "引数: %s\nプログラムの SHA-256: %s\n"
+
+msgid "Private working area: %s · Network: off\nDeclared output: %s (%s, up to %d KiB)\n"
+msgstr "専用作業領域: %s · ネットワーク: 無効\n宣言された出力: %s (%s、最大 %d KiB)\n"
+
+msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
+msgstr "実時間: %d 秒 · CPU: 100 ms あたり %d ms (バースト: %d ms) · メモリ: %d MiB (スワップ: %d MiB) · タスク数: %d\n"
+
+msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
+msgstr "一時領域: %d MiB / %d inode · ログ合計: %d KiB、保持: %d KiB · 後処理の目標: %d 秒\n"
+
+msgid "Concurrent jobs: %d · Approved attempts per turn: %d\n"
+msgstr "同時ジョブ数: %d · ターンごとの承認済み試行上限: %d\n"
+
+msgid "Status recipient: %s\nEndpoint: %s"
+msgstr "状態を受け取るモデル: %s\nエンドポイント: %s"
+
+msgid "Earlier isolated job review."
+msgstr "過去の隔離ジョブの確認。"
+
+msgid "Isolated job review is unavailable for this turn."
+msgstr "このターンでは隔離ジョブを確認できません。"
+
+msgid "Use the offered runtime, a bounded program and argument list, one frozen input ID, and the JSON output kind."
+msgstr "提示されたランタイム、上限内のプログラムと引数リスト、固定した入力の ID 1 件、出力形式 JSON を指定してください。"
+
+msgid "The isolated job review is no longer current. No job was started."
+msgstr "隔離ジョブの確認内容が無効になりました。ジョブは開始されていません。"
+
+msgid "The isolated job was declined. No job was started."
+msgstr "隔離ジョブは拒否されました。ジョブは開始されていません。"
+
+msgid "The isolated job was cancelled. No job was started."
+msgstr "隔離ジョブはキャンセルされました。ジョブは開始されていません。"
+
+msgid "The offline fixture captured the approved Run. No process was started."
+msgstr "オフラインテストで実行の承認を記録しました。プロセスは開始されていません。"
+
+msgid "There is no eligible isolated job result for this turn."
+msgstr "このターンで利用できる隔離ジョブの結果はありません。"
+
+msgid "The output was not shared."
+msgstr "出力は共有されませんでした。"
+
+msgid "Approved the exact excerpt for the selected model."
+msgstr "選択したモデルへの、この抜粋の送信を承認しました。"
+
+msgid "The isolated output approval is no longer current. The request was not sent."
+msgstr "隔離ジョブの出力に対する承認が無効になりました。リクエストは送信されませんでした。"
+
+msgid "The isolated job reached a limit."
+msgstr "隔離ジョブが上限に達しました。"
+
+msgid "The isolated job reached its wall-time limit."
+msgstr "隔離ジョブが実行時間の上限に達しました。"
+
+msgid "The isolated job reached its log output limit."
+msgstr "隔離ジョブがログ出力の上限に達しました。"
+
+msgid "The isolated job reached its memory limit."
+msgstr "隔離ジョブがメモリの上限に達しました。"
+
+msgid "The declared artifact failed validation."
+msgstr "宣言された成果物を検証できませんでした。"
+
+msgid "The isolated job outcome or cleanup could not be confirmed."
+msgstr "隔離ジョブの結果または後処理を確認できませんでした。"
+
+msgid "The isolated job did not complete successfully."
+msgstr "隔離ジョブは正常に完了しませんでした。"
+
+msgid "The isolated job finished. Its output is local."
+msgstr "隔離ジョブが完了しました。出力はローカルにあります。"
+
+msgid "Listed verified isolated tools."
+msgstr "隔離環境で検証済みのツールを一覧表示しました。"
+
+msgid "List isolated tools"
+msgstr "隔離ツールを一覧表示"
+
+msgid "Inspect isolated result"
+msgstr "隔離ジョブの結果を確認"
+
+msgid "Prepare isolated dependency"
+msgstr "隔離環境の依存関係を準備"
+
+msgid "Look up isolated documentation"
+msgstr "隔離環境のドキュメントを参照"
+
+msgid "Prepare isolated dependency?"
+msgstr "隔離環境の依存関係を準備しますか？"
+
+msgid "Only the pinned archive is requested. Private inputs stay local. A separate Run is required."
+msgstr "固定されたアーカイブだけを要求します。非公開の入力はローカルに保持します。実行には別途承認が必要です。"
+
+msgid "Prepare once"
+msgstr "一度だけ準備"
+
+msgid "Look up isolated documentation?"
+msgstr "隔離環境のドキュメントを参照しますか？"
+
+msgid "Send only this fixed query. Return bounded untrusted text to the selected model."
+msgstr "この固定クエリだけを送信します。信頼されていないテキストを上限内で選択したモデルに返します。"
+
+msgid "Look up once"
+msgstr "一度だけ参照"
+
+msgid "Retrieving reviewed resource…"
+msgstr "確認済みのリソースを取得中…"
+
+msgid "\nRead-only dependency: %s %s at %s\nSHA-256: %s"
+msgstr "\n読み取り専用の依存関係: %s %s、場所: %s\nSHA-256: %s"
+
+msgid "Dependency: %s %s · License: %s\nRequires: %s %s\n"
+msgstr "依存関係: %s %s · ライセンス: %s\n必要なツール: %s %s\n"
+
+msgid "Source: %s\nArchive: %d bytes · SHA-256: %s\n"
+msgstr "取得元: %s\nアーカイブ: %d バイト · SHA-256: %s\n"
+
+msgid "Verified member: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "検証済みのファイル: %d バイト · SHA-256: %s\n実行時の読み取り専用の配置先: %s\n"
+
+msgid "Memory-only for this turn. Stop or turn completion discards it."
+msgstr "このターン中だけメモリに保持します。停止またはターンの終了時に破棄します。"
+
+msgid "Lookup destination: %s\nExact query: %s\nMaximum response: %d bytes of plain text\n"
+msgstr "参照先: %s\n送信するクエリ: %s\n応答の上限: プレーンテキスト %d バイト\n"
+
+msgid "Excerpt recipient: %s\nEndpoint: %s"
+msgstr "抜粋の送信先: %s\nエンドポイント: %s"
+
+msgid "Isolated resources are unavailable for this platform, profile or turn."
+msgstr "このプラットフォーム、プロファイル、またはターンでは隔離リソースを利用できません。"
+
+msgid "Use the exact offered dependency and version or documentation topic."
+msgstr "提示された依存関係とバージョン、またはドキュメントのトピックをそのまま指定してください。"
+
+msgid "That dependency is already prepared for this turn."
+msgstr "このターンではその依存関係はすでに準備済みです。"
+
+msgid "The dependency requires a different pinned utility version."
+msgstr "この依存関係には別の固定ツールバージョンが必要です。"
+
+msgid "The isolated resource approval is no longer current."
+msgstr "隔離リソースの承認は無効になりました。"
+
+msgid "The isolated resource request was declined."
+msgstr "隔離リソースの要求は拒否されました。"
+
+msgid "The isolated resource request was cancelled."
+msgstr "隔離リソースの要求はキャンセルされました。"
+
+msgid "The reviewed resource source is offline."
+msgstr "確認済みのリソース取得元はオフラインです。"
+
+msgid "The reviewed resource request timed out."
+msgstr "確認済みのリソースの要求がタイムアウトしました。"
+
+msgid "The resource destination or redirect was blocked."
+msgstr "リソースの送信先またはリダイレクトをブロックしました。"
+
+msgid "The dependency did not match its reviewed integrity pins."
+msgstr "依存関係が確認済みの整合性情報と一致しませんでした。"
+
+msgid "The dependency archive failed validation."
+msgstr "依存関係のアーカイブは検証に失敗しました。"
+
+msgid "The resource response failed validation."
+msgstr "リソースの応答は検証に失敗しました。"
+
+msgid "Verified the dependency for this isolated turn. A separate Run is required to use it."
+msgstr "この隔離ターンの依存関係を検証しました。使用するには別途実行の承認が必要です。"
+
+msgid "Retrieved bounded untrusted documentation."
+msgstr "信頼されていないドキュメントを上限内で取得しました。"
+
+msgid "Local isolated job result"
+msgstr "隔離ジョブのローカル結果"
+
+msgid "Read-only program: %s\n"
+msgstr "読み取り専用のプログラム: %s\n"
+
+msgid "The model receives job status and a temporary ID. Output requires separate Share approval."
+msgstr "モデルに送信するのはジョブの状態と一時 ID です。出力を共有するには別途承認が必要です。"
+
+msgid "Run this Python program once with read-only access to the frozen inputs and no network. The model receives the job status and a temporary ID. Sharing the output requires separate approval."
+msgstr "固定した入力を読み取り専用にし、ネットワークを無効にして、この Python プログラムを一度だけ実行します。モデルにはジョブの状態と一時 ID が送信されます。出力の共有には別途承認が必要です。"
+
+msgid "Share isolated job output?"
+msgstr "隔離ジョブの出力を共有しますか？"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "一度承認すると、このターンに限り、この JSON の抜粋がそのまま選択したモデルに複数回送信されることがあります。モデルは回答で結果を引用することがあります。"
+
+msgid "Recipient: %s\nEndpoint: %s"
+msgstr "送信先: %s\nエンドポイント: %s"
+
+msgid "\nJSON excerpt: %d bytes (UTF-8)"
+msgstr "\nJSON の抜粋: %d バイト (UTF-8)"
+
+msgid "Exact excerpt"
+msgstr "送信する抜粋"
+
+msgid "Import isolated preview"
+msgstr "隔離ジョブのプレビューをインポート"
+
+msgid "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "%s\nPNG: %d × %d · %d バイト\nSHA-256: %s"
+
+msgid "Apply copies these exact preview bytes. Godot import is verified separately."
+msgstr "「適用」でプレビューのバイト列をそのままコピーします。Godot のインポートは別に確認します。"
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d bytes)\n"
+msgstr "プレビュー: %s (RGB PNG、最大 %d × %d、%d バイト)\n"
+
+msgid "Private working area: %s · Network: off\nRequired JSON output: %s (up to %d KiB)\nJSON fields: %s, %s\n"
+msgstr "非公開の作業領域: %s · ネットワーク: オフ\n必須の JSON 出力: %s (最大 %d KiB)\nJSON のフィールド: %s、%s\n"
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d KiB)\n"
+msgstr "プレビュー: %s (RGB PNG、最大 %d × %d、%d KiB)\n"
+
+msgid "\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "\nPNG: %d × %d · %d バイト\nSHA-256: %s"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt and preview image to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "一度承認すると、このターンに限り、この JSON の抜粋とプレビュー画像がそのまま選択したモデルに複数回送信されることがあります。モデルは回答で結果を引用することがあります。"
+
+msgid "Sharing this preview requires confirmed image input. The preview stays local."
+msgstr "共有には画像入力の対応確認が必要です。このプレビューはローカルに留まります。"
+
+msgid "Share for this turn"
+msgstr "このターンで共有"
+
+msgid "Only the pinned Python file is requested. Private inputs stay local. A separate Run is required."
+msgstr "ハッシュを指定した Python ファイルのみ取得します。非公開の入力はローカルに留まり、実行には別途承認が必要です。"
+
+msgid "Source: %s\nPinned file: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "取得元: %s\nハッシュを指定したファイル: %d バイト · SHA-256: %s\n実行時の読み取り専用の配置先: %s\n"
+
+msgid "Request only this exact URL. Return bounded untrusted text to the selected model."
+msgstr "表示されている URL だけにリクエストします。選択したモデルに、上限のある未信頼のテキストを返します。"
+
+msgid "Exact URL: %s\nDownload: up to %d KiB\nExcerpt to model: up to %d bytes of plain text\n"
+msgstr "取得する URL: %s\nダウンロード: 最大 %d KiB\nモデルに送る抜粋: プレーンテキストで最大 %d バイト\n"
+
+msgid "Preparing isolated job…"
+msgstr "隔離ジョブを準備中…"
+
+msgid "Running isolated job…"
+msgstr "隔離ジョブを実行中…"
+
+msgid "Receiving local job output…"
+msgstr "ローカルジョブの出力を受信中…"
+
+msgid "\nExit code: %d"
+msgstr "\n終了コード: %d"
+
+msgid "\nNo complete result."
+msgstr "\n完全な結果はありません。"
+
+msgid "\nLocal log preview: %d of %d observed bytes."
+msgstr "\nローカルログのプレビュー: %d / %d バイトを表示。"
+
+msgid "\nThe log preview is truncated."
+msgstr "\nログのプレビューは一部省略されています。"
+
+msgid "Unsent file references expired. Select them again to include them."
+msgstr "未送信のファイル参照が失効しました。含めるには選択し直してください。"
+
+msgid "Choose an existing regular file for a reference."
+msgstr "参照には、存在する通常のファイルを選択してください。"
+
+msgid "Select individual files, or use Asset reference folders in System Settings to find supported filenames."
+msgstr "ファイルを個別に選択するか、システム設定のアセット参照フォルダーで対応するファイル名を探してください。"
 
 msgid "Save this project file before attaching it."
 msgstr "添付する前にこのプロジェクトファイルを保存してください。"
@@ -3377,3 +3935,15 @@ msgstr "テキストファイル、PDF、メディア、スクリプトを合わ
 
 msgid "Choose up to four images and four text files, PDFs, media files or scripts."
 msgstr "画像は 4 個まで、テキストファイル、PDF、メディア、スクリプトは合わせて 4 個まで選べます。"
+
+msgid "The isolated job ended, but access to an input or its approval expired. The output was discarded."
+msgstr "隔離ジョブは終了しましたが、入力へのアクセスまたは承認の有効期限が切れたため、出力を破棄しました。"
+
+msgid "The isolated job stopped. Its output was discarded."
+msgstr "隔離ジョブを停止しました。出力は破棄されました。"
+
+msgid "MP4 or WebM video inspection needs a known positive duration of at most 300 seconds."
+msgstr "MP4 または WebM 動画を調べるには、再生時間が判明しており、0 秒より長く 300 秒以下である必要があります。"
+
+msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
+msgstr "120 秒を超える動画には、利用可能な MP4 または WebM のシークインデックスが必要です。"

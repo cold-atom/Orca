@@ -141,7 +141,7 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
 - BYOK provider API keys are stored in Godot Editor Settings, which is not an encrypted OS credential manager.
 - New plugin ZIPs contain no compiled executables. Enabling Orca automatically prepares the missing fixed platform credential helper in the background, with no install prompt or updater notice. Its exact release version/name/size/SHA-256 is pinned in the packaged catalog; bounded unauthenticated downloads allow only official GitHub asset redirects, three transient attempts and a shared preparation deadline. The content-addressed user cache is outside the addon/project, refuses symlinks/changed bytes, coordinates installers and revalidates before execution. Preparation alone never opens a browser or sends a model request. Early explicit sign-in waits for readiness; navigation/cancellation invalidates that intent without stopping background preparation. Startup account restoration remains OS-vault/origin-bound. BYOK/local use does not wait. Tests suppress downloads with `ORCA_DISABLE_NATIVE_HELPER_DOWNLOADS=1`. Public checksums are not an independent signing authority.
 - Orca account refresh/session credentials instead use the native OS vault; access tokens remain in memory. The fixed helper uses bounded private pipes and an OS refresh lock, with no shared client secret/plaintext fallback. Native CI passed for Linux/Windows x86_64 and macOS arm64/x86_64; real downloaded-helper/graphical platform acceptance remains separate. Windows uses LF-only binary pipes and a static CRT; Mac builds are ad-hoc signed, not notarized. Account credentials cannot be saved as BYOK keys or sent through arbitrary endpoint overrides. Managed tools are automatically available only through authenticated operator-verified capability/tool-contract records and fixed-origin runtime checks. Local/custom probe requirements and all project approvals remain; subscription metadata is not project authorization. Context estimates do not replace byte-upper-bound billing reservation. Unknown/accepted usage is never assumed zero or replayed.
-- Session transcripts are stored locally as plaintext JSON and can contain prompts and visible assistant responses.
+- Session transcripts are stored locally as plaintext JSON and can contain prompts, submitted inline attachments and visible assistant responses. Conversation deletion removes local records; material already sent to providers and files written to the project follow their separate lifecycles. See [Remove Orca](docs/UPDATES.md#remove-orca) for History, account, BYOK and shared-cache removal.
 - Interface localization uses a private Orca translation domain and an editor-wide local language preference. It does not change editor/project locale or grant permissions. Original conversation/source/evidence and runtime tool/status/ID values are preserved; refresh cannot resolve approvals. A response-language directive is captured once per turn and excluded from persisted continuation/support data. Bundled catalogs require no translation service or additional network request.
 - Per-answer attribution retains only the bounded configured model ID and response mode in visible history. It is separate from model continuation/provider payloads, and the strict-allowlist support report still excludes exact model identifiers and conversation metadata.
 - Submitted image attachments are sent to the selected AI endpoint and retained as bounded, deduplicated plaintext session data under `user://`; conversation deletion and retention remove them. Pending image drafts are memory-only. Source paths and original image metadata are not retained.
@@ -149,6 +149,61 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
 - Model-switch adaptation preserves original history and projects earlier images into fixed text placeholders for non-vision requests. Prior text/descriptions are still sent, but attachment pixels are omitted. Canonical records are validated before projection; current/new images remain capability-gated, and turn-bound image policy is private request metadata rather than provider payload or durable session state.
 - Image intake is explicit (picker, Paste, or drop), checks format/dimension/count/size limits, and prepares normalized PNG data. Vision support is checked separately from Agent-tool compatibility; an explicit unknown-profile setting is a user assertion, not a vision-quality probe. Godot decodes clipboard pixels before Orca can check the returned dimensions.
 - The paperclip accepts text files in Plan and Work, including with text-only models. Text snapshots (up to 64 KiB each; four shared slots with project scripts) contain normalized UTF-8 content plus the project path or external basename. Review the preview for sensitive content. On Send these are shared with the selected provider as untrusted user context and saved in plaintext session history, including for later turns that may use another provider. Attachments grant no tool, import or edit permissions. File contents, including SVG, scripts and Godot scene text, are never executed or loaded as resources for preview.
+- An unfamiliar format selected through the current paperclip or an internal project drop can be a reference. Plan reads metadata only. An eligible local/BYOK Agent can list the selected sanitized basenames, byte counts and readiness for one turn; it receives fresh opaque IDs and no source bytes, digests, paths or file access. Cloud and Chat-only cannot list references. History retains non-actionable names/sizes and activity outcomes, without paging results, readiness or IDs. An ordinary reply can still quote the details the model saw. Existing inspection and direct-input routes have their own disclosures.
+- **Freeze** requires explicit Work confirmation of a selection made in Work on a supported Linux system. The fixed SHA-256-verified broker uses the existing OS interpreter, link-free directory-relative opens, regular single-link files, inode/size/change checks, change watches and read leases. No source payload is read before confirmation. File data is copied privately in the background, capped at 128 MiB/file and 160 MiB/draft (320 MiB across an active submission and next draft); it never becomes a named file. The broker holds a read-only anonymous descriptor outside the project after successful verification. Removal, expiry, Stop, turn settlement, profile revocation, unload or process loss release the applicable descriptors. Snapshots cannot be restored or used in another turn. Freeze grants no model inspection, upload, import or execution. On systems without the verified local file and storage primitives the inventory remains metadata-only.
+  The caps count logical source bytes; allow filesystem allocation overhead. The privacy boundary is the OS account and process permissions. Orca does not encrypt or securely erase the copy.
+- **Isolated Python analysis** is experimental and off by default. Only a
+  supported local/BYOK Agent in a resumable Work session can opt in. The
+  [Linux preflight](addons/orca/native/README.md#isolated-python-analysis)
+  uses synthetic data and returns only a local, coarse failure class. Each
+  **Run once** decision covers the displayed program, arguments, ordered
+  frozen revisions (up to four, 128 MiB combined), exact runtime and bounded
+  outputs. The broker rechecks every approved revision before releasing the
+  guest. An approval still waiting to be written is discarded on revocation.
+  Expiry or retirement of any input invalidates the job's evidence. A missing
+  preflight result after possible dispatch pauses analysis for that dock.
+  Copies expire separately at turn end or 15 minutes after selection.
+  Plan, view-only sessions, Auto apply, Cloud and Chat-only cannot grant
+  permission. Stop, profile changes, Plan, reload and session changes
+  remove the grant.
+- A verified read-only Python runtime, private namespaces, syscall filter,
+  scratch limits and dedicated cgroup apply to the guest. It receives the
+  selected read-only inputs, reviewed program and any reviewed module without
+  networking, host working tree or editor descriptors. The system kernel,
+  installed addon and supervisor are trusted. This isolation does not apply
+  to the editor, other helpers or user-configured commands. The standalone
+  BusyBox and loopback tests use a different test-only runtime.
+- **Prepare once** fetches the reviewed commit-pinned module from
+  `raw.githubusercontent.com`. Verify its size and hash, keep it only in
+  memory for this turn and show the module again at Run review. Optional
+  **Look up once** requires a separate opt-in and sends one of six reviewed
+  topic requests to `docs.python.org`. The resource subprocess receives a
+  fixed resource ID only, no selection or provider credentials, and uses
+  direct HTTPS without a proxy or redirects. The source body is capped at
+  64 KiB; documentation returns up to 1 KiB of untrusted text to the selected
+  model. A sent GET cannot be recalled. Neither download authorizes execution.
+- Run returns a temporary ID and coarse status, including a fixed limit
+  category where applicable. Raw logs and exit details remain local.
+  Program-generated JSON and optional PNGs are untrusted; validating the
+  format does not verify the conclusions. A result can encode selected file
+  contents. **Share for this turn** permits repeated sends of the exact
+  reviewed excerpt and optional preview on that turn's continuations.
+  Approved documentation text can also repeat within the turn. The original
+  recipient and authority are rechecked before POST. The [project-results
+  fixture](tests/README.md#reviewed-project-results-and-coverage-linux-x86-64)
+  exercises the shared publication path. A preview Share confirms the
+  excerpt, image and vision-capable recipient; the matching report/revision
+  is rechecked before POST. Import to one vacant project PNG destination
+  independently requires **Apply**. The review includes pixels, byte count
+  and digest and binds an active Work turn and its exact artifact. The pinned
+  no-replace writer, editor dirty-state checks and existing project path
+  rules still apply. A copied file can exist without verified Godot import.
+  Revert is available for an observed import while its source/sidecar and
+  supported dependency state still permit safe removal. Imported project
+  files are ordinary project state; unimported previews, handles and
+  authority expire, and History can restore only the outcome. Ordinary
+  replies can quote already disclosed content.
+- Pending sends are memory-only until local request validation passes. A locally rejected draft adds no message or attachment to saved History or later model input. A transport or provider failure after local admission can leave the attempted send and attachment preview in plaintext History. If it failed before a tool batch entered history, the attachment message is excluded from future model input; sending a recovered draft requires another explicit Send. A failed response does not prove that the provider received no bytes or incurred no usage.
 - Larger text (over 64 KiB through 1 MiB per source, 2 MiB combined text limit) stays in memory. The preview shows up to 8,192 characters. Check the entire file before sending: a compatible Agent can request multiple excerpts from anywhere in the selected revision, potentially covering the entire file. The provider receives file metadata and requested evidence, including on follow-up requests within that turn. Reads use fresh project/session/turn-bound IDs. They cannot open paths, list neighboring files or supply edit hashes. Stop, completion and failure retire access. An unsent or recovered draft can remain in memory. Reattach for a new turn. Local History retains the name, size, line count and activity outcome; the ordinary transcript may include quoted material and be sent to a different provider. Tool queries, excerpt results and access handles are excluded from saved attachment receipts. Managed profiles require a strict authenticated `text_attachments` capability plus normal Agent readiness.
 - PDFs are explicit, memory-only snapshots (8 MiB/file, 16 MiB/message, 500
   pages/file). A compatible Agent can request document metadata, bounded
@@ -159,7 +214,8 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
   whole PDF, including hidden text and metadata. History retains file details
   and activity outcomes; model replies can still quote retrieved data.
    Reattach for later turns. Generic project text reads and searches exclude
-   `.pdf` files and files with a leading PDF signature. There is no raw PDF
+   `.pdf` files and files with a leading PDF signature. Generic text attachment
+   intake also rejects a leading PDF header, including after a UTF-8 BOM. There is no raw PDF
    upload, separate OCR service, document write, external path, page image or
    access handle in History, or Cloud PDF access under the text-attachment flag.
     During a large-text, PDF, media or structured asset attachment turn, HTTP and streaming errors use
@@ -179,8 +235,10 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
   video frames from the attached revision. The companion receives only bounded
   input bytes and numeric operations over private pipes; it cannot open files,
   use the network or spawn processes after Linux seccomp confinement. Original
-  media bytes, frame PNGs, stream details and access handles are excluded from
-  saved attachment receipts. A reply can still cite what the model received.
+   media bytes, frame PNGs, stream details and access handles are excluded from
+   saved attachment receipts. A reply can still cite what the model received.
+   The experimental decoder is locally provisioned for Linux x86_64; ordinary
+   addon packages do not install it.
 - Structured asset attachments are bounded, one-turn GLB/glTF, font and ZIP
   snapshots. Inspection reads declarations and table directories without
   native resource loading, referenced paths or URLs. ZIP inspection rejects

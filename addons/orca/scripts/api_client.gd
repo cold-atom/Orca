@@ -3,6 +3,7 @@ extends Node
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 const NativeAudio = preload("res://addons/orca/scripts/native_audio_input.gd")
 const AttachmentManager = preload("res://addons/orca/scripts/attachment_manager.gd")
+const IsolatedJob = preload("res://addons/orca/scripts/isolated_job_proposal.gd")
 const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd")
 const ImageCapability = preload("res://addons/orca/scripts/image_capability.gd")
 
@@ -14,6 +15,7 @@ const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd
 const DeepSeekCompatibility = preload("res://addons/orca/scripts/deepseek_response_compatibility.gd")
 const RequestTimeouts = preload("res://addons/orca/scripts/request_timeouts.gd")
 
+signal request_prepared(request_id: int)
 signal request_completed(request_id: int, response: Dictionary)
 signal request_failed(request_id: int, error: Dictionary)
 signal request_cancelled(request_id: int)
@@ -88,6 +90,7 @@ var _inactivity_timeout_ms := INACTIVITY_TIMEOUT_MS
 var _legacy_timeout_defaults := false
 var _partial_response_detected := false
 var _private_attachment_request := false
+var _isolated_job_share_guard: Callable
 var _configured_api_mode := "chat_completions"
 var _request_config_snapshot: Dictionary = {}
 var _responses_reply: Dictionary = {}
@@ -121,6 +124,7 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 		request_failed.emit(lifecycle_request_id, _make_error("A request is already in progress.", "state", false))
 		return
 	_request_may_have_usage = false
+	_request_phase = "local"
 
 	var request_config: Dictionary = _config.get_active_provider_config() if provider_config.is_empty() else provider_config.duplicate(true)
 	var provider_id := str(request_config.get("provider", "custom"))
@@ -173,12 +177,15 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 		request_failed.emit(lifecycle_request_id, _make_error("Media and structured asset inspection are unavailable on Orca Cloud.", "configuration", false))
 		return
 	var projection := AttachmentManager.project_visual_evidence(messages)
-	if projection.has("error") or (projection.get("has_visual_evidence", false) and provider_id == "orca_cloud"):
+	var share_guard: Variant = request_options.get("_orca_isolated_job_share_guard", Callable())
+	if projection.has("error") or (projection.get("has_visual_evidence", false) and provider_id == "orca_cloud") \
+			or (projection.get("has_isolated_preview", false) and (not share_guard is Callable or not share_guard.is_valid())):
 		request_failed.emit(lifecycle_request_id, _make_error("Invalid or unavailable attachment image evidence.", "configuration", false))
 		return
 	var has_visual_evidence: bool = projection.get("has_visual_evidence", false)
 	var has_native_audio := request_config.has(NativeAudio.FIELD)
-	var private_attachment_request: bool = has_native_audio or has_visual_evidence or (original_user >= 0 \
+	var private_attachment_request: bool = request_options.get("_orca_file_reference_request") == true \
+		or has_native_audio or has_visual_evidence or (original_user >= 0 \
 		and messages[original_user].get("text_attachments", []).any(func(file): return not file.has("content")))
 	messages = projection["messages"]
 	var has_images := false
@@ -241,7 +248,9 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 	_request_config_snapshot = request_config.duplicate(true)
 	_request_config_snapshot.erase(NativeAudio.FIELD)
 	_reset_stream_state()
+	_request_phase = "local"
 	_private_attachment_request = private_attachment_request
+	_isolated_job_share_guard = request_options.get("_orca_isolated_job_share_guard", Callable())
 	if _configured_api_mode == "chat_completions": _mistral_decoder = provider.get_stream_decoder()
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
@@ -280,12 +289,17 @@ func send_chat_completion(messages: Array, tools: Array = [], provider_config: D
 		for tool in tools:
 			if typeof(tool) == TYPE_DICTIONARY and typeof(tool.get("function")) == TYPE_DICTIONARY:
 				_cloud_tool_names.append(str(tool["function"].get("name", "")))
-	_perform_request(_request_serial, endpoint, headers, body, not has_native_audio and provider_id != "orca_cloud" and _configured_api_mode != "anthropic_messages" and bool(request_options.get("allow_stream_options_retry", true)), 0 if has_native_audio else MAX_CONNECT_RETRIES)
+	var request_id := _request_serial
+	request_prepared.emit(lifecycle_request_id)
+	if _is_current_request(request_id):
+		_perform_request(request_id, endpoint, headers, body, not has_native_audio and provider_id != "orca_cloud" and _configured_api_mode != "anthropic_messages" and bool(request_options.get("allow_stream_options_retry", true)), 0 if has_native_audio else MAX_CONNECT_RETRIES)
 
 
 # Shared by budget preflight and transport. The caller supplies the original
 # user boundary because outgoing PDF images add a synthetic user message.
 static func build_request_body(messages: Array, tools: Array, config: Dictionary, include_history_images: bool, original_user: int, force_serial: bool = false) -> Dictionary:
+	if messages.any(func(message): return message is Dictionary and message.has("file_references")):
+		return {"success": false, "error": "File reference receipts are local History records."}
 	var provider_id := str(config.get("provider", "custom"))
 	var provider = ProviderRegistry.get_provider(provider_id)
 	var native_audio := NativeAudio.project(messages, original_user, tools, config)
@@ -293,7 +307,8 @@ static func build_request_body(messages: Array, tools: Array, config: Dictionary
 	if native_audio.has("part") and (include_history_images or provider.api_mode(config) != "chat_completions"):
 		return {"success": false, "error": NativeAudio.INVALID}
 	var projected := ImageAttachments.request_messages(TextAttachments.request_messages(messages), include_history_images)
-	var serial_tools := force_serial or tools.any(func(tool): return typeof(tool) == TYPE_DICTIONARY and typeof(tool.get("function")) == TYPE_DICTIONARY and tool["function"].get("name") in ["blender_workspace", "blender_session", "inspect_mcp"])
+	var serial_tools := force_serial or tools.any(func(tool): return typeof(tool) == TYPE_DICTIONARY and typeof(tool.get("function")) == TYPE_DICTIONARY \
+		and (tool["function"].get("name") in ["blender_workspace", "blender_session", "inspect_mcp"] or tool["function"].get("name") in IsolatedJob.TOOL_NAMES))
 	match provider.api_mode(config):
 		"responses":
 			return ResponsesProtocol.request_body(projected, tools, config, serial_tools)
@@ -340,6 +355,7 @@ func cancel_request() -> void:
 	_reset_stream_state()
 	_request_config_snapshot.clear()
 	_private_attachment_request = false
+	_isolated_job_share_guard = Callable()
 	_generation_deadline_ms = 0
 	_response_generation_timeout_ms = RESPONSE_GENERATION_TIMEOUT_MS
 	_response_start_timeout_ms = CONNECT_TIMEOUT_MS
@@ -393,6 +409,9 @@ func _perform_request(request_id: int, endpoint: Dictionary, base_headers: Packe
 		await _retry_connection_or_fail(request_id, endpoint, base_headers, body, allow_usage_retry, connect_retries_remaining, _status_error(_http_client.get_status()), _status_category(_http_client.get_status()))
 		return
 
+	if not _isolated_job_share_guard.is_null() and (not _isolated_job_share_guard.is_valid() or not _isolated_job_share_guard.call()):
+		_fail_request(request_id, IsolatedJob.MESSAGES["share_stale"], "configuration", false)
+		return
 	_request_phase = "submitting"
 	error = _http_client.request(HTTPClient.METHOD_POST, endpoint["target"], headers, json_body)
 	if error != OK:
@@ -1191,6 +1210,7 @@ func _finish_request(request_id: int) -> bool:
 	_partial_response_detected = false
 	_request_config_snapshot.clear()
 	_private_attachment_request = false
+	_isolated_job_share_guard = Callable()
 	return true
 
 

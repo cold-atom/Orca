@@ -1797,6 +1797,81 @@ msgstr "파일 첨부"
 msgid "Drop files to attach"
 msgstr "파일을 놓아 첨부하세요"
 
+msgid "Full text on Send"
+msgstr "전송 시 전체 텍스트"
+
+msgid "Full text attached"
+msgstr "전체 텍스트 첨부됨"
+
+msgid "Searchable this turn"
+msgstr "이 턴에서 검색 가능"
+
+msgid "Script source"
+msgstr "스크립트 소스"
+
+msgid "Script snapshot"
+msgstr "스크립트 스냅샷"
+
+msgid "PDF pages"
+msgstr "PDF 페이지"
+
+msgid "Video samples"
+msgstr "동영상 샘플"
+
+msgid "Audio levels"
+msgstr "오디오 레벨"
+
+msgid "Structure only"
+msgstr "구조만"
+
+msgid "ZIP entries"
+msgstr "ZIP 항목"
+
+msgid "Uninspected"
+msgstr "검사 전"
+
+msgid "File receipt"
+msgstr "파일 정보 기록"
+
+msgid "Reattach for another turn."
+msgstr "다른 턴에서 사용하려면 다시 첨부하세요."
+
+msgid "Unsaved editor snapshot"
+msgstr "편집기의 저장되지 않은 내용 스냅샷"
+
+msgid "Saved disk snapshot"
+msgstr "디스크에 저장된 내용 스냅샷"
+
+msgid "A bounded source snapshot is sent when you press Send."
+msgstr "전송을 누르면 제한된 크기의 소스 스냅샷을 보냅니다."
+
+msgid "\nPartial source: lines 1–%d of %d"
+msgstr "\n소스 일부: 1–%d행 (전체 %d행)"
+
+msgid "Reference only · %d bytes\nReattach to list this file in a later turn."
+msgstr "참조 전용 · %d바이트\n이 파일을 다른 턴의 목록에 포함하려면 다시 첨부하세요."
+
+msgid "Reference only · %d bytes\nFrozen locally and still uninspected. An isolated job needs separate Run approval."
+msgstr "참조 전용 · %d바이트\n로컬에 고정되었으며 아직 검사하지 않았습니다. 격리 작업을 실행하려면 별도 승인이 필요합니다."
+
+msgid "The model can request page text or selected page images this turn.\nImages require confirmed vision. Local OCR is unavailable."
+msgstr "모델은 이 턴에서 페이지 텍스트나 선택된 페이지의 이미지를 요청할 수 있습니다.\n이미지를 사용하려면 이미지 입력 지원을 확인해야 합니다. 로컬 OCR은 사용할 수 없습니다."
+
+msgid "The model can request stream details and audio levels this turn.\nSelected video frames require confirmed vision."
+msgstr "모델은 이 턴에서 스트림 정보와 오디오 레벨을 요청할 수 있습니다.\n선택된 동영상 프레임을 보려면 이미지 입력 지원을 확인해야 합니다."
+
+msgid "The model can request stream details and audio levels this turn."
+msgstr "모델은 이 턴에서 스트림 정보와 오디오 레벨을 요청할 수 있습니다."
+
+msgid "A compatible Agent can inspect this WAV locally.\nOrca asks before sending an eligible WAV in full to OpenAI’s audio model."
+msgstr "호환되는 에이전트는 이 WAV를 로컬에서 검사할 수 있습니다.\nOrca는 지원되는 WAV 전체를 OpenAI 오디오 모델에 보내기 전에 확인을 요청합니다."
+
+msgid "The model can request structure and eligible ZIP text excerpts this turn."
+msgstr "모델은 이 턴에서 구조와 지원되는 ZIP 항목의 발췌 텍스트를 요청할 수 있습니다."
+
+msgid "The model can inspect structure this turn. Dependencies stay unopened."
+msgstr "모델은 이 턴에서 구조를 검사할 수 있습니다. 종속 파일은 열지 않습니다."
+
 msgid "Remove file"
 msgstr "파일 제거"
 
@@ -1958,6 +2033,489 @@ msgstr "첨부 파일 검색"
 
 msgid "Choose a supported local file outside protected folders and symbolic links."
 msgstr "보호된 폴더 밖에서 심볼릭 링크를 거치지 않는 지원 형식의 로컬 파일을 선택하세요."
+
+msgid "Choose All Files in the picker to add unfamiliar formats as local references."
+msgstr "파일 선택 창에서 모든 파일을 선택하면 지원하지 않는 형식도 로컬 참조로 추가할 수 있습니다."
+
+msgid "Reference only · %d bytes\nUninspected. The model can list file details for this turn only."
+msgstr "참조 전용 · %d바이트\n검사하지 않았습니다. 모델은 이 턴에서만 파일 정보를 나열할 수 있습니다."
+
+msgid "Reference only · %d bytes\nFrozen locally, uninspected. The model can list file details only."
+msgstr "참조 전용 · %d바이트\n로컬 사본이 고정되었으며 검사하지 않았습니다. 모델은 파일 정보만 나열할 수 있습니다."
+
+msgid "Reference only · %d bytes\nTurn ended. Reattach to list this file again."
+msgstr "참조 전용 · %d바이트\n턴이 끝났습니다. 다시 나열하려면 파일을 다시 첨부하세요."
+
+msgid "%s · Uninspected"
+msgstr "%s · 미검사"
+
+msgid "%s · Ready"
+msgstr "%s · 준비됨"
+
+msgid "%s · Reference"
+msgstr "%s · 참조"
+
+msgid "File references require a local or bring-your-own-key Agent profile. Remove them or switch models."
+msgstr "파일 참조에는 로컬 또는 자체 키 에이전트 프로필이 필요합니다. 참조를 제거하거나 모델을 바꾸세요."
+
+msgid "Switch to Work and select this file again to enable Freeze."
+msgstr "작업 모드로 전환하고 파일을 다시 선택하면 사본을 고정할 수 있습니다."
+
+msgid "Remove and select this file again in Work to enable Freeze."
+msgstr "사본을 고정하려면 참조를 제거하고 작업 모드에서 파일을 다시 선택하세요."
+
+msgid "Local Freeze is unavailable on this system. You can still list file details."
+msgstr "이 시스템에서는 로컬 사본을 고정할 수 없습니다. 파일 정보는 나열할 수 있습니다."
+
+msgid "The selected file changed. Remove it and select it again."
+msgstr "선택한 파일이 변경되었습니다. 제거하고 다시 선택하세요."
+
+msgid "Choose up to 24 file references, at most 128 MiB each and 160 MiB together."
+msgstr "파일당 최대 128 MiB, 합계 최대 160 MiB로 파일 참조를 24개까지 선택하세요."
+
+msgid "Choose up to four images, four files or scripts, and 24 file references."
+msgstr "이미지 4개, 파일 또는 스크립트 4개, 파일 참조 24개까지 선택하세요."
+
+msgid "Wait for file reference preparation or cancel Freeze before sending."
+msgstr "파일 참조가 준비되기를 기다리거나 사본 고정을 취소한 뒤 전송하세요."
+
+msgid "Freeze"
+msgstr "사본 고정"
+
+msgid "Freeze selected file?"
+msgstr "선택한 파일의 사본을 고정할까요?"
+
+msgid "Freeze “%s” (%d bytes) as a private temporary copy outside the project?\n\n%s\n\nOn Send, the model can list file details. A program needs separate Run approval. The copy expires at turn end or 15 minutes after selection, whichever comes first."
+msgstr "“%s”(%d바이트)를 프로젝트 밖의 비공개 임시 사본으로 고정할까요?\n\n%s\n\n전송하면 모델이 파일 정보를 확인할 수 있습니다. 프로그램 실행은 별도의 승인이 필요합니다. 사본은 턴이 끝나거나 선택 후 15분이 지나면 둘 중 더 이른 시점에 만료됩니다."
+
+msgid "Freeze multiple files…"
+msgstr "여러 파일의 사본 고정…"
+
+msgid "Choose files to freeze"
+msgstr "사본을 고정할 파일 선택"
+
+msgid "Choose 2 to %d draft files to review."
+msgstr "초안에서 검토할 파일을 2개에서 %d개까지 선택하세요."
+
+msgid "%s\n%d bytes"
+msgstr "%s\n%d바이트"
+
+msgid "Freeze selected files?"
+msgstr "선택한 파일의 사본을 고정할까요?"
+
+msgid "Make %d private temporary copies outside the project?\n\n"
+msgstr "프로젝트 밖에 비공개 임시 사본 %d개를 만들까요?\n\n"
+
+msgid "Copies finish one at a time. If a copy fails or you cancel, completed copies stay frozen. Each copy expires at turn end or 15 minutes after its own selection, whichever comes first.\n\nOn Send, the model can list file details. A program needs separate Run approval."
+msgstr "사본은 한 번에 하나씩 만듭니다. 복사에 실패하거나 취소해도 완성된 사본은 고정된 상태로 남습니다. 각 사본은 턴 종료와 해당 파일 선택 후 15분 중 더 이른 시점에 만료됩니다.\n\n전송하면 모델이 파일 정보를 확인할 수 있습니다. 프로그램을 실행하려면 별도의 승인이 필요합니다."
+
+msgid "Freezing selected files"
+msgstr "선택한 파일의 사본 고정 중"
+
+msgid "File reference preparation is busy. Try Freeze again when it finishes."
+msgstr "파일 참조를 준비하고 있습니다. 준비가 끝난 후 다시 고정해 보세요."
+
+msgid "Freeze result"
+msgstr "사본 고정 결과"
+
+msgid "Frozen: %d of %d requested files."
+msgstr "고정 완료: %d개 (요청한 파일: %d개)."
+
+msgid "Frozen: %d of %d requested files.\n\nStopped at:\n%s\n\n%s"
+msgstr "고정 완료: %d개 (요청한 파일: %d개).\n\n중단된 파일:\n%s\n\n%s"
+
+msgid "File %d of %d\n\n%s\n\nCopied %d of %d bytes."
+msgstr "파일 %d / %d\n\n%s\n\n%d / %d바이트를 복사했습니다."
+
+msgid "Freeze was cancelled."
+msgstr "파일 사본 고정이 취소되었습니다."
+
+msgid "This file starts with a PDF header. Attach it with a .pdf extension."
+msgstr "이 파일은 PDF 헤더로 시작합니다. 확장자를 .pdf로 바꾸어 첨부하세요."
+
+msgid "Isolated file analysis (experimental)"
+msgstr "격리된 파일 분석(실험적 기능)"
+
+msgid "Check the local Python sandbox and let this Agent propose programs for files you Freeze in Work. Review each run, download and result disclosure separately. Stop or a session, mode or profile change turns this off."
+msgstr "로컬 Python 샌드박스를 확인하고 이 에이전트가 작업 모드에서 고정한 파일을 분석할 프로그램을 제안하도록 허용합니다. 실행, 다운로드, 결과 공유는 각각 검토합니다. 중지하거나 세션, 모드, 프로필을 바꾸면 해제됩니다."
+
+msgid "Requires Linux x86-64 with matching package files (tested on Ubuntu 24.04: Python 3.12.3 and bubblewrap 0.9.0), unprivileged namespaces, seccomp and delegated cgroup v2 controls."
+msgstr "Linux x86-64에서 지정된 패키지 파일(Ubuntu 24.04의 Python 3.12.3 및 bubblewrap 0.9.0으로 검증), 비특권 네임스페이스, seccomp 및 위임된 cgroup v2 제어가 필요합니다."
+
+msgid "Offer reviewed Python documentation lookups"
+msgstr "검토 후 Python 문서 조회 허용"
+
+msgid "Disable isolated analysis"
+msgstr "격리 분석 끄기"
+
+msgid "Check and enable for this session"
+msgstr "확인 후 이 세션에서 켜기"
+
+msgid "Checking the local sandbox…"
+msgstr "로컬 샌드박스 확인 중…"
+
+msgid "\n\nContext pressure limited this turn to evidence tools. Start a new turn for project changes."
+msgstr "\n\n컨텍스트 공간이 부족하여 이번 턴에는 증거 확인 도구만 사용할 수 있습니다. 프로젝트를 변경하려면 새 턴을 시작하세요."
+
+msgid "Enabled · Python %s\nAvailable: %s"
+msgstr "사용 중 · Python %s\n사용 가능: %s"
+
+msgid "Unavailable. Requires a supported Linux x86-64 environment."
+msgstr "사용할 수 없습니다. 지원되는 Linux x86-64 환경이 필요합니다."
+
+msgid "Use Work in a resumable session with Agent tools enabled on a local or bring-your-own-key model."
+msgstr "다시 시작할 수 있는 세션에서 작업 모드를 선택하고 로컬 또는 개인 API 키를 사용하는 모델의 에이전트 도구를 켜세요."
+
+msgid "Off · The check runs offline on sample data without opening your selected files or installing anything."
+msgstr "꺼짐 · 확인은 샘플 데이터로 오프라인에서 진행됩니다. 선택한 파일을 열거나 무엇을 설치하지 않습니다."
+
+msgid "Analysis is paused because a previous result or cleanup could not be verified. Reopen Orca before checking again."
+msgstr "이전 결과 또는 정리 작업을 확인할 수 없어 분석이 일시 중지되었습니다. 다시 확인하려면 Orca를 다시 여세요."
+
+msgid "Unavailable · Orca could not verify its local components or the system packages. Use a supported installation with matching package files, then check again. Matching version numbers alone are insufficient."
+msgstr "사용 불가 · Orca의 로컬 구성 요소 또는 시스템 패키지를 검증하지 못했습니다. 지원되는 환경에서 지정된 패키지 파일을 사용하여 다시 확인하세요. 버전 번호가 일치하는 것만으로는 충분하지 않습니다."
+
+msgid "Unavailable · Sandbox controls are missing or could not be verified. Use a Linux session with unprivileged namespaces, seccomp and delegated cgroup v2 CPU, memory, swap and process controls, then check again."
+msgstr "사용 불가 · 샌드박스 제어 기능이 없거나 검증하지 못했습니다. 비특권 네임스페이스와 seccomp를 사용할 수 있고 CPU, 메모리, 스왑, 프로세스에 대한 cgroup v2 제어가 위임된 Linux 세션에서 다시 확인하세요."
+
+msgid "Unavailable · The local sandbox self-test did not pass. Reopen Orca and check again. If it still fails, you can still list file details."
+msgstr "사용 불가 · 로컬 샌드박스가 자체 테스트를 통과하지 못했습니다. Orca를 다시 열고 확인하세요. 계속 실패해도 파일 정보는 나열할 수 있습니다."
+
+msgid "The check did not enable isolated analysis. Confirm the Work session and Agent are still active, then check again."
+msgstr "확인 후에도 격리 분석이 켜지지 않았습니다. 작업 세션과 에이전트가 여전히 활성 상태인지 확인하고 다시 시도하세요."
+
+msgid "Freezing selected file"
+msgstr "선택한 파일의 사본 고정 중"
+
+msgid "Copied %d of %d bytes."
+msgstr "%d / %d바이트를 복사했습니다."
+
+msgid "Close applications writing to the selected file and select it again."
+msgstr "선택한 파일에 쓰는 프로그램을 닫고 파일을 다시 선택하세요."
+
+msgid "Not enough space to freeze the file. Your draft has been kept."
+msgstr "파일 사본을 고정할 공간이 부족합니다. 초안을 유지했습니다."
+
+msgid "The file copy took too long. Your draft has been kept."
+msgstr "파일 복사 시간이 초과되었습니다. 초안을 유지했습니다."
+
+msgid "The private file copy could not be prepared. Your draft has been kept."
+msgstr "비공개 사본을 준비할 수 없었습니다. 초안을 유지했습니다."
+
+msgid "List file references"
+msgstr "파일 참조 나열"
+
+msgid "Listed file details only. The files remain uninspected."
+msgstr "파일 정보만 나열했습니다. 파일은 검사하지 않았습니다."
+
+msgid "File reference listing expired."
+msgstr "파일 참조 목록이 만료되었습니다."
+
+msgid "Review isolated job"
+msgstr "격리 작업 검토"
+
+msgid "The model receives only the job status. Input bytes, logs and output stay local."
+msgstr "모델에는 작업 상태만 전송됩니다. 입력 데이터, 로그 및 출력은 로컬에 유지됩니다."
+
+msgid "Isolated job details"
+msgstr "격리 작업 세부 정보"
+
+msgid "Proposed program"
+msgstr "제안된 프로그램"
+
+msgid "In escaped text, \\u{…} marks a Unicode code point and \\\\ marks a literal backslash."
+msgstr "이스케이프된 텍스트에서 \\u{…}는 유니코드 코드 포인트를, \\\\는 백슬래시 문자 자체를 나타냅니다."
+
+msgid "Run once"
+msgstr "한 번 실행"
+
+msgid "Runtime: %s · Runner version: %s\nRunner SHA-256: %s\n"
+msgstr "런타임: %s · 실행기 버전: %s\n실행기 SHA-256: %s\n"
+
+msgid "Frozen input: %s (%d bytes)\nRevision: %s\nRead-only input: %s\n"
+msgstr "고정된 입력: %s (%d바이트)\n리비전: %s\n읽기 전용 입력: %s\n"
+
+msgid "Read-only input: %s\nFrozen file: %s (%d bytes)\nRevision: %s\n\n"
+msgstr "읽기 전용 입력: %s\n고정된 파일: %s (%d바이트)\n리비전: %s\n\n"
+
+msgid "Frozen files: %d · Total: %d bytes (limit: %d MiB)\n\n"
+msgstr "고정된 파일: %d개 · 합계: %d바이트 (한도: %d MiB)\n\n"
+
+msgid "Arguments: %s\nProgram SHA-256: %s\n"
+msgstr "인수: %s\n프로그램 SHA-256: %s\n"
+
+msgid "Private working area: %s · Network: off\nDeclared output: %s (%s, up to %d KiB)\n"
+msgstr "비공개 작업 공간: %s · 네트워크: 끔\n지정된 출력: %s (%s, 최대 %d KiB)\n"
+
+msgid "Wall time: %d s · CPU: %d ms per 100 ms (burst: %d ms) · Memory: %d MiB (swap: %d MiB) · Tasks: %d\n"
+msgstr "경과 시간: %d초 · CPU: 100ms당 %dms (버스트: %dms) · 메모리: %d MiB (스왑: %d MiB) · 태스크: %d\n"
+
+msgid "Scratch: %d MiB / %d inodes · Combined logs: %d KiB total, %d KiB retained · Cleanup target: %d s\n"
+msgstr "임시 공간: %d MiB / 아이노드 %d개 · 통합 로그: 총 %d KiB, %d KiB 보관 · 정리 목표: %d초\n"
+
+msgid "Concurrent jobs: %d · Approved attempts per turn: %d\n"
+msgstr "동시 작업 수: %d · 턴당 승인된 시도 한도: %d\n"
+
+msgid "Status recipient: %s\nEndpoint: %s"
+msgstr "상태를 받는 모델: %s\n엔드포인트: %s"
+
+msgid "Earlier isolated job review."
+msgstr "이전 격리 작업 검토."
+
+msgid "Isolated job review is unavailable for this turn."
+msgstr "이 턴에서는 격리 작업을 검토할 수 없습니다."
+
+msgid "Use the offered runtime, a bounded program and argument list, one frozen input ID, and the JSON output kind."
+msgstr "제공된 런타임, 한도 내의 프로그램과 인수 목록, 고정된 입력 ID 하나, 그리고 JSON 출력 유형을 사용하세요."
+
+msgid "The isolated job review is no longer current. No job was started."
+msgstr "격리 작업의 검토 내용이 더 이상 유효하지 않습니다. 작업은 시작되지 않았습니다."
+
+msgid "The isolated job was declined. No job was started."
+msgstr "격리 작업이 거부되었습니다. 작업은 시작되지 않았습니다."
+
+msgid "The isolated job was cancelled. No job was started."
+msgstr "격리 작업이 취소되었습니다. 작업은 시작되지 않았습니다."
+
+msgid "The offline fixture captured the approved Run. No process was started."
+msgstr "오프라인 테스트가 승인된 실행 요청을 기록했습니다. 프로세스는 시작되지 않았습니다."
+
+msgid "There is no eligible isolated job result for this turn."
+msgstr "이 턴에서 사용할 수 있는 격리 작업 결과가 없습니다."
+
+msgid "The output was not shared."
+msgstr "출력을 공유하지 않았습니다."
+
+msgid "Approved the exact excerpt for the selected model."
+msgstr "선택한 모델에 이 발췌 내용을 그대로 보내도록 승인했습니다."
+
+msgid "The isolated output approval is no longer current. The request was not sent."
+msgstr "격리 작업 출력에 대한 공유 승인이 더 이상 유효하지 않습니다. 요청을 보내지 않았습니다."
+
+msgid "The isolated job reached a limit."
+msgstr "격리 작업이 한도에 도달했습니다."
+
+msgid "The isolated job reached its wall-time limit."
+msgstr "격리 작업이 실행 시간 한도에 도달했습니다."
+
+msgid "The isolated job reached its log output limit."
+msgstr "격리 작업이 로그 출력 한도에 도달했습니다."
+
+msgid "The isolated job reached its memory limit."
+msgstr "격리 작업이 메모리 한도에 도달했습니다."
+
+msgid "The declared artifact failed validation."
+msgstr "지정된 결과 파일이 검증을 통과하지 못했습니다."
+
+msgid "The isolated job outcome or cleanup could not be confirmed."
+msgstr "격리 작업 결과 또는 정리를 확인할 수 없었습니다."
+
+msgid "The isolated job did not complete successfully."
+msgstr "격리 작업이 성공적으로 완료되지 않았습니다."
+
+msgid "The isolated job finished. Its output is local."
+msgstr "격리 작업이 끝났습니다. 출력은 로컬에 있습니다."
+
+msgid "Listed verified isolated tools."
+msgstr "격리 환경에서 검증된 도구를 나열했습니다."
+
+msgid "List isolated tools"
+msgstr "격리 도구 나열"
+
+msgid "Inspect isolated result"
+msgstr "격리 작업 결과 확인"
+
+msgid "Prepare isolated dependency"
+msgstr "격리 환경의 의존성 준비"
+
+msgid "Look up isolated documentation"
+msgstr "격리 환경의 문서 조회"
+
+msgid "Prepare isolated dependency?"
+msgstr "격리 환경의 의존성을 준비할까요?"
+
+msgid "Only the pinned archive is requested. Private inputs stay local. A separate Run is required."
+msgstr "고정된 아카이브만 요청합니다. 비공개 입력은 로컬에 남습니다. 실행에는 별도의 승인이 필요합니다."
+
+msgid "Prepare once"
+msgstr "한 번 준비"
+
+msgid "Look up isolated documentation?"
+msgstr "격리 환경의 문서를 조회할까요?"
+
+msgid "Send only this fixed query. Return bounded untrusted text to the selected model."
+msgstr "이 고정된 쿼리만 전송합니다. 신뢰할 수 없는 텍스트를 정해진 한도 내에서 선택한 모델에 반환합니다."
+
+msgid "Look up once"
+msgstr "한 번 조회"
+
+msgid "Retrieving reviewed resource…"
+msgstr "검토한 리소스를 가져오는 중…"
+
+msgid "\nRead-only dependency: %s %s at %s\nSHA-256: %s"
+msgstr "\n읽기 전용 의존성: %s %s, 위치: %s\nSHA-256: %s"
+
+msgid "Dependency: %s %s · License: %s\nRequires: %s %s\n"
+msgstr "의존성: %s %s · 라이선스: %s\n필요한 도구: %s %s\n"
+
+msgid "Source: %s\nArchive: %d bytes · SHA-256: %s\n"
+msgstr "출처: %s\n아카이브: %d바이트 · SHA-256: %s\n"
+
+msgid "Verified member: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "검증한 파일: %d바이트 · SHA-256: %s\n실행 시 읽기 전용 위치: %s\n"
+
+msgid "Memory-only for this turn. Stop or turn completion discards it."
+msgstr "이번 턴에만 메모리에 보관합니다. 중지하거나 턴이 끝나면 삭제됩니다."
+
+msgid "Lookup destination: %s\nExact query: %s\nMaximum response: %d bytes of plain text\n"
+msgstr "조회 대상: %s\n전송할 쿼리: %s\n최대 응답: 일반 텍스트 %d바이트\n"
+
+msgid "Excerpt recipient: %s\nEndpoint: %s"
+msgstr "발췌 내용 수신자: %s\n엔드포인트: %s"
+
+msgid "Isolated resources are unavailable for this platform, profile or turn."
+msgstr "이 플랫폼, 프로필 또는 턴에서는 격리 리소스를 사용할 수 없습니다."
+
+msgid "Use the exact offered dependency and version or documentation topic."
+msgstr "제공된 의존성과 버전 또는 문서 주제를 그대로 사용하세요."
+
+msgid "That dependency is already prepared for this turn."
+msgstr "이 턴에 해당 의존성이 이미 준비되어 있습니다."
+
+msgid "The dependency requires a different pinned utility version."
+msgstr "이 의존성에는 다른 고정 도구 버전이 필요합니다."
+
+msgid "The isolated resource approval is no longer current."
+msgstr "격리 리소스 승인이 더 이상 유효하지 않습니다."
+
+msgid "The isolated resource request was declined."
+msgstr "격리 리소스 요청이 거절되었습니다."
+
+msgid "The isolated resource request was cancelled."
+msgstr "격리 리소스 요청이 취소되었습니다."
+
+msgid "The reviewed resource source is offline."
+msgstr "검토한 리소스 출처가 오프라인입니다."
+
+msgid "The reviewed resource request timed out."
+msgstr "검토한 리소스 요청의 시간이 초과되었습니다."
+
+msgid "The resource destination or redirect was blocked."
+msgstr "리소스 대상 또는 리디렉션이 차단되었습니다."
+
+msgid "The dependency did not match its reviewed integrity pins."
+msgstr "의존성이 검토한 무결성 확인 값과 일치하지 않았습니다."
+
+msgid "The dependency archive failed validation."
+msgstr "의존성 아카이브가 검증을 통과하지 못했습니다."
+
+msgid "The resource response failed validation."
+msgstr "리소스 응답이 검증을 통과하지 못했습니다."
+
+msgid "Verified the dependency for this isolated turn. A separate Run is required to use it."
+msgstr "이번 격리 턴의 의존성을 검증했습니다. 사용하려면 별도의 실행 승인이 필요합니다."
+
+msgid "Retrieved bounded untrusted documentation."
+msgstr "정해진 한도 내에서 신뢰할 수 없는 문서를 가져왔습니다."
+
+msgid "Local isolated job result"
+msgstr "격리 작업의 로컬 결과"
+
+msgid "Read-only program: %s\n"
+msgstr "읽기 전용 프로그램: %s\n"
+
+msgid "The model receives job status and a temporary ID. Output requires separate Share approval."
+msgstr "모델에는 작업 상태와 임시 ID가 전송됩니다. 출력을 공유하려면 별도의 승인이 필요합니다."
+
+msgid "Run this Python program once with read-only access to the frozen inputs and no network. The model receives the job status and a temporary ID. Sharing the output requires separate approval."
+msgstr "고정된 입력을 읽기 전용으로 열고 네트워크 없이 이 Python 프로그램을 한 번 실행합니다. 모델에는 작업 상태와 임시 ID가 전송됩니다. 출력을 공유하려면 별도의 승인이 필요합니다."
+
+msgid "Share isolated job output?"
+msgstr "격리 작업 출력을 공유할까요?"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "한 번 승인하면 이 턴에 한해 이 JSON 발췌 내용을 그대로 선택한 모델에 여러 번 보낼 수 있습니다. 모델이 답변에서 이 결과를 인용할 수 있습니다."
+
+msgid "Recipient: %s\nEndpoint: %s"
+msgstr "받는 모델: %s\n엔드포인트: %s"
+
+msgid "\nJSON excerpt: %d bytes (UTF-8)"
+msgstr "\nJSON 발췌: %d바이트 (UTF-8)"
+
+msgid "Exact excerpt"
+msgstr "보낼 발췌 내용"
+
+msgid "Import isolated preview"
+msgstr "격리 작업 미리보기 가져오기"
+
+msgid "%s\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "%s\nPNG: %d × %d · %d바이트\nSHA-256: %s"
+
+msgid "Apply copies these exact preview bytes. Godot import is verified separately."
+msgstr "적용하면 이 미리보기 바이트를 그대로 복사합니다. Godot 가져오기는 별도로 확인합니다."
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d bytes)\n"
+msgstr "미리보기: %s (RGB PNG, 최대 %d × %d 및 %d바이트)\n"
+
+msgid "Private working area: %s · Network: off\nRequired JSON output: %s (up to %d KiB)\nJSON fields: %s, %s\n"
+msgstr "비공개 작업 영역: %s · 네트워크: 꺼짐\n필수 JSON 출력: %s (최대 %d KiB)\nJSON 필드: %s, %s\n"
+
+msgid "Preview: %s (RGB PNG, up to %d × %d and %d KiB)\n"
+msgstr "미리보기: %s (RGB PNG, 최대 %d × %d 및 %d KiB)\n"
+
+msgid "\nPNG: %d × %d · %d bytes\nSHA-256: %s"
+msgstr "\nPNG: %d × %d · %d바이트\nSHA-256: %s"
+
+msgid "One approval covers repeated sends of this exact JSON excerpt and preview image to the selected model during this turn only. The model may quote the result in its reply."
+msgstr "한 번 승인하면 이 턴에 한해 이 JSON 발췌 내용과 미리보기 이미지를 그대로 선택한 모델에 여러 번 보낼 수 있습니다. 모델이 답변에서 이 결과를 인용할 수 있습니다."
+
+msgid "Sharing this preview requires confirmed image input. The preview stays local."
+msgstr "이 미리보기를 공유하려면 이미지 입력 지원을 확인해야 합니다. 미리보기는 로컬에 남습니다."
+
+msgid "Share for this turn"
+msgstr "이 턴에서 공유"
+
+msgid "Only the pinned Python file is requested. Private inputs stay local. A separate Run is required."
+msgstr "해시로 고정된 Python 파일만 요청합니다. 비공개 입력은 로컬에 남으며, 실행에는 별도 승인이 필요합니다."
+
+msgid "Source: %s\nPinned file: %d bytes · SHA-256: %s\nRead-only destination during Run: %s\n"
+msgstr "출처: %s\n해시로 고정된 파일: %d바이트 · SHA-256: %s\n실행 중 읽기 전용 경로: %s\n"
+
+msgid "Request only this exact URL. Return bounded untrusted text to the selected model."
+msgstr "표시된 URL에만 요청합니다. 선택한 모델에는 신뢰할 수 없는 텍스트가 한도 내에서 제공됩니다."
+
+msgid "Exact URL: %s\nDownload: up to %d KiB\nExcerpt to model: up to %d bytes of plain text\n"
+msgstr "요청할 URL: %s\n다운로드: 최대 %d KiB\n모델에 보낼 발췌: 일반 텍스트 최대 %d바이트\n"
+
+msgid "Preparing isolated job…"
+msgstr "격리 작업 준비 중…"
+
+msgid "Running isolated job…"
+msgstr "격리 작업 실행 중…"
+
+msgid "Receiving local job output…"
+msgstr "로컬 작업 출력 수신 중…"
+
+msgid "\nExit code: %d"
+msgstr "\n종료 코드: %d"
+
+msgid "\nNo complete result."
+msgstr "\n완전한 결과가 없습니다."
+
+msgid "\nLocal log preview: %d of %d observed bytes."
+msgstr "\n로컬 로그 미리 보기: 수신한 %d / %d바이트 표시."
+
+msgid "\nThe log preview is truncated."
+msgstr "\n로그 미리 보기의 일부가 잘렸습니다."
+
+msgid "Unsent file references expired. Select them again to include them."
+msgstr "전송하지 않은 파일 참조가 만료되었습니다. 포함하려면 다시 선택하세요."
+
+msgid "Choose an existing regular file for a reference."
+msgstr "참조로 사용할 기존 일반 파일을 선택하세요."
+
+msgid "Select individual files, or use Asset reference folders in System Settings to find supported filenames."
+msgstr "파일을 개별적으로 선택하거나 시스템 설정의 에셋 참조 폴더에서 지원되는 파일 이름을 찾으세요."
 
 msgid "Save this project file before attaching it."
 msgstr "첨부하기 전에 이 프로젝트 파일을 저장하세요."
@@ -3377,3 +3935,15 @@ msgstr "텍스트 파일, PDF, 미디어, 스크립트를 합쳐 최대 4개까�
 
 msgid "Choose up to four images and four text files, PDFs, media files or scripts."
 msgstr "이미지는 최대 4개, 텍스트 파일, PDF, 미디어, 스크립트는 합쳐 최대 4개까지 선택하세요."
+
+msgid "The isolated job ended, but access to an input or its approval expired. The output was discarded."
+msgstr "격리 작업이 종료되었지만 입력에 대한 접근 권한이나 승인이 만료되어 결과를 폐기했습니다."
+
+msgid "The isolated job stopped. Its output was discarded."
+msgstr "격리 작업이 중지되었습니다. 작업 결과는 폐기했습니다."
+
+msgid "MP4 or WebM video inspection needs a known positive duration of at most 300 seconds."
+msgstr "MP4 또는 WebM 동영상을 검사하려면 재생 시간이 0초보다 길고 300초 이하여야 하며, 그 시간을 확인할 수 있어야 합니다."
+
+msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
+msgstr "120초를 넘는 동영상에는 사용 가능한 MP4 또는 WebM 탐색 인덱스가 필요합니다."

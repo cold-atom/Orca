@@ -1,0 +1,104 @@
+@tool
+extends EditorPlugin
+
+var _phase := ""
+var _pipes: Dictionary = {}
+var _pending := PackedByteArray()
+var _running := false
+var _deadline := 0
+
+
+func _enter_tree() -> void:
+	_phase = OS.get_environment("ORCA_GA3_OWNER_PHASE")
+	if _phase.is_empty():
+		set_process(false)
+		return
+	var args: Variant = JSON.parse_string(OS.get_environment("ORCA_GA3_BROKER_ARGS"))
+	if not args is Array:
+		_fail("Missing test broker arguments.")
+		return
+	_pipes = OS.execute_with_pipe("/usr/bin/python3", PackedStringArray(args), false)
+	if _pipes.is_empty():
+		_fail("Could not create the private owner pipe.")
+		return
+	_deadline = Time.get_ticks_msec() + 8000
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if _pipes.is_empty():
+		return
+	if Time.get_ticks_msec() > _deadline:
+		_fail("The owner fixture timed out.")
+		return
+	var pipe: FileAccess = _pipes["stdio"]
+	_pending.append_array(pipe.get_buffer(4096))
+	if _pending.size() > 8192:
+		_fail("The owner fixture reply is oversized.")
+		return
+	var newline := _pending.find(10)
+	while newline != -1:
+		var reply: Variant = JSON.parse_string(_pending.slice(0, newline).get_string_from_utf8())
+		_pending = _pending.slice(newline + 1)
+		if not reply is Dictionary:
+			_fail("The owner fixture reply is malformed.")
+			return
+		if _handle_event(reply, pipe):
+			return
+		newline = _pending.find(10)
+
+
+func _handle_event(reply: Dictionary, pipe: FileAccess) -> bool:
+	if _phase == "restart":
+		if reply.get("event") != "settled" or reply.get("status") != "empty":
+			_fail("Restart unexpectedly started or recovered a job.")
+			return true
+		if _signal("empty"):
+			get_tree().quit()
+		return true
+	match reply.get("event"):
+		"ready":
+			if not pipe.store_buffer(PackedByteArray([82])): # R
+				_fail("Could not release the fixed job.")
+				return true
+		"running":
+			_running = true
+		"output":
+			if not _running or int(reply.get("tasks", 0)) < 4:
+				_fail("The detached child did not start.")
+				return true
+			if _signal("live"):
+				set_process(false)
+				if _phase == "exit":
+					get_tree().quit()
+				elif _phase == "unload":
+					EditorInterface.set_plugin_enabled.call_deferred("isolated_runner_owner", false)
+			return true
+		_:
+			_fail("The fixed job settled before the owner lifecycle test.")
+			return true
+	return false
+
+
+func _signal(value: String) -> bool:
+	var file := FileAccess.open(OS.get_environment("ORCA_GA3_OWNER_SIGNAL"), FileAccess.WRITE)
+	if file == null or not file.store_string(value):
+		_fail("Could not signal the disposable test driver.")
+		return false
+	file.close()
+	return true
+
+
+func _fail(message: String) -> void:
+	set_process(false)
+	push_error(message)
+	get_tree().quit(1)
+
+
+func _exit_tree() -> void:
+	for channel in ["stdio", "stderr"]:
+		if _pipes.has(channel):
+			_pipes[channel].close()
+	_pipes.clear()
+	if _phase == "unload" and _running:
+		_signal("unloaded")

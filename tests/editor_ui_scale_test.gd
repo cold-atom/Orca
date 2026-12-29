@@ -10,6 +10,10 @@ const DiffUtils = preload("res://addons/orca/scripts/diff_utils.gd")
 const ToolActivityGroup = preload("res://addons/orca/scripts/tool_activity_group.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const ModelMetadata = preload("res://addons/orca/scripts/model_metadata.gd")
+const Localization = preload("res://addons/orca/scripts/localization.gd")
+const IsolatedJobReviewCard = preload("res://addons/orca/scripts/isolated_job_review_card.gd")
+const IsolatedToolsPanel = preload("res://addons/orca/scripts/isolated_tools_panel.gd")
+const AgentController = preload("res://addons/orca/scripts/agent_controller.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
 
 class MemorySessionStore:
@@ -18,6 +22,33 @@ class MemorySessionStore:
 	func save_session(session: Dictionary) -> Dictionary:
 		saved_modes.append(int(session["mode"]))
 		return {"success": true, "session": session.duplicate(true)}
+
+
+class RuntimeProbe extends "res://addons/orca/scripts/file_reference_snapshots.gd":
+	signal probe_finished
+	var attempts := 0
+	var issue := ""
+	var pending := false
+	var passed := false
+
+	func busy() -> bool:
+		return pending
+
+	func runtime_issue() -> String:
+		return issue
+
+	func check_runtime() -> bool:
+		attempts += 1
+		pending = true
+		await probe_finished
+		pending = false
+		passed = issue.is_empty()
+		return passed
+
+	func runtime_manifest() -> Dictionary:
+		return {"runner": {"runtime_id": "python3", "version": "3.12.3", "sha256": "a".repeat(64)},
+			"tools": ["python3"], "versions": {"python3": "3.12.3"}} if passed else {}
+
 
 var _failures := PackedStringArray()
 
@@ -98,6 +129,7 @@ func _run() -> void:
 		await process_frame
 	_expect(view._script_reference_tray.get_global_rect().end.y <= view._attachment_tray.global_position.y and view._script_reference_tray.size.x <= view.composer.size.x, "script chips must fit above images without covering thumbnails or the checklist")
 	_expect(view.chat_scroll.get_global_rect().is_equal_approx(reference_conversation_rect) and view.composer.size.is_equal_approx(composer_size), "script chips must preserve conversation and composer geometry")
+	await _test_attachment_routes(view)
 	view._draft_script_paths.clear()
 	view._refresh_script_reference_tray()
 	view._draft_images.clear()
@@ -181,6 +213,8 @@ func _run() -> void:
 	await _test_request_budget_history(view)
 	view.queue_free()
 	await process_frame
+	await _test_isolated_tools_panel()
+	await _test_isolated_review_layout()
 	await _test_code_navigation_layout()
 	await _test_diff_minimap_navigation()
 	if _failures.is_empty():
@@ -190,6 +224,247 @@ func _run() -> void:
 	for failure in _failures:
 		printerr("editor_ui_scale_test: ", failure)
 	quit(1)
+
+
+func _test_attachment_routes(view) -> void:
+	var tray: PanelContainer = view._script_reference_tray
+	var filenames := ["Settings.gd", "Diseño.md", "動作.log", "Plan.pdf", "clips.mp4", "Voice.wav", "Rig.glb", "Assets.zip", "level.orcarec"]
+	var snapshot := {"metadata": {"bytes": 80000, "lines": 2000}}
+	var reference := {"name": filenames.back(), "kind": "reference", "bytes": 24}
+	var source := "/synthetic/원래 이름/" + str(filenames.back())
+	var records := [{"filepath": "res://scripts/" + filenames[0]}, {"name": filenames[1], "content": "Settings"}]
+	for index in range(2, 8):
+		records.append({"name": filenames[index], "snapshot": snapshot})
+	records.append(reference.merged({"state": "ready", "draft_path": source}))
+	var routes := ["Script source", "Full text on Send", "Searchable this turn", "PDF pages", "Video samples",
+		"Audio levels", "Structure only", "ZIP entries", "Uninspected"]
+	tray.configure(records)
+	view._position_attachment_tray()
+	var original_locale := Localization.language()
+	for locale in ["en", "es", "ja", "ko", "zh_CN"]:
+		Localization.select_language(locale)
+		for frame in 4:
+			await process_frame
+		for index in filenames.size():
+			var chip := tray._grid.get_child(index).get_child(0) as Button
+			var route := chip.get_node("AttachmentRoute") as Label
+			_expect(chip.text == filenames[index] and route.text == Localization.message(routes[index]),
+				"locale switches update the route without translating the original filename: " + locale)
+			_expect(chip.get_global_rect().grow(0.5).encloses(route.get_global_rect()),
+				"localized route labels stay inside narrow scrollable chips: " + locale)
+	var frozen := tray._grid.get_child(8).get_child(0) as Button
+	_expect(frozen.tooltip_text.begins_with(source + "\n"), "frozen reference retains its exact local path across locale changes")
+	var frozen_route := frozen.get_node("AttachmentRoute") as Label
+	frozen_route.add_theme_font_size_override("font_size", frozen_route.get_theme_font_size("font_size") * 2)
+	for frame in 4:
+		await process_frame
+	_expect(frozen.get_global_rect().grow(0.5).encloses(frozen_route.get_global_rect()),
+		"an existing attachment route stays inside its chip after a font change")
+	Localization.select_language("en")
+	var wav := tray._grid.get_child(5).get_child(0) as Button
+	_expect(wav.tooltip_text.contains("asks before sending"), "WAV draft distinguishes local inspection from separately approved full transmission")
+	tray.configure([reference, {"name": "Voice.wav", "bytes": 44}, {"name": filenames[1], "content": "Settings"}], false)
+	for index in 3:
+		var chip := tray._grid.get_child(index).get_child(0) as Button
+		var route := chip.get_node("AttachmentRoute") as Label
+		_expect(route.text == ("File receipt" if index < 2 else "Full text attached"),
+			"sent-message receipts distinguish expired access from retained inline text")
+		if index < 2:
+			_expect(chip.tooltip_text.contains("Reattach") and not chip.tooltip_text.contains("Turn ended"),
+				"receipt does not claim the turn ended while it may still be active")
+	Localization.select_language(original_locale)
+	view._refresh_script_reference_tray()
+
+
+func _test_isolated_tools_panel() -> void:
+	var holder := Control.new()
+	holder.size = UiMetrics.scaled_vector(Vector2(300, 700))
+	get_root().add_child(holder)
+	Localization.attach(holder)
+	var original_locale := Localization.language()
+	Localization.select_language("en")
+	var settings := EditorInterface.get_editor_settings()
+	var previous_model: Variant = settings.get_setting("orca/providers/openai/model")
+	settings.set_setting("orca/providers/openai/model", "gpt-4o")
+	var controller := AgentController.new()
+	holder.add_child(controller)
+	var broker := RuntimeProbe.new()
+	holder.add_child(broker)
+	var panel := IsolatedToolsPanel.new()
+	holder.add_child(panel)
+	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	panel.bind_session(controller, broker)
+	var eligible := not panel._toggle.disabled
+	_expect(broker.attempts == 0 and not panel._documentation.visible, "opening System does not probe or enable documentation")
+	if eligible:
+		_expect(panel._status.text.contains("offline on sample data"), "preflight tells users how the local check handles their files")
+		controller.set_mode(AgentController.AgentMode.PLAN)
+		panel._refresh()
+		panel._toggle.pressed.emit()
+		_expect(panel._toggle.disabled and panel._status.text.contains("Use Work") and broker.attempts == 0, "Plan cannot start a probe")
+		controller.set_mode(AgentController.AgentMode.BUILD)
+		panel._refresh()
+		panel._toggle.pressed.emit()
+		_expect(panel._checking and panel._toggle.disabled, "a pending preflight disables the check action")
+		panel.hide()
+		panel._toggle.pressed.emit()
+		panel.show()
+		broker.probe_finished.emit()
+		_expect(broker.attempts == 1 and controller.isolated_tools_status().is_empty() and not panel._documentation.visible,
+			"closing System invalidates preflight even when reopened before the successful proof")
+		panel._toggle.pressed.emit()
+		broker.probe_finished.emit()
+		_expect(not controller.isolated_tools_status().is_empty() and panel._documentation.visible
+			and not panel._documentation.button_pressed and panel._status.text.contains("Python 3.12.3"),
+			"visible preflight enables only the current session and keeps documentation off")
+		panel._toggle.pressed.emit()
+		_expect(controller.isolated_tools_status().is_empty() and not panel._documentation.visible, "the existing disable action revokes isolated analysis")
+
+		var reasons := {
+			"packages": "could not verify its local components or the system packages",
+			"controls": "Sandbox controls are missing or could not be verified",
+			"self_test": "The local sandbox self-test did not pass",
+			"cleanup": "Reopen Orca before checking again",
+		}
+		for issue in reasons:
+			panel._toggle.pressed.emit()
+			if issue == "cleanup":
+				panel.hide()
+				panel.show()
+			broker.issue = issue
+			broker.probe_finished.emit()
+			_expect(panel._status.text.contains(reasons[issue]) and controller.isolated_tools_status().is_empty()
+				and not panel._documentation.visible and panel._toggle.disabled == (issue == "cleanup"),
+				"preflight shows its bounded failure reason and keeps analysis off: " + issue)
+		var attempts := broker.attempts
+		panel._toggle.pressed.emit()
+		_expect(broker.attempts == attempts, "unconfirmed cleanup prevents another check in the same panel")
+	else:
+		_expect(panel._toggle.disabled and panel._status.text.begins_with("Unavailable"), "unsupported hosts explain why the check is disabled")
+
+	var english_status := panel._status.text
+	for node in panel.get_children():
+		node.add_theme_font_size_override("font_size", node.get_theme_font_size("font_size") * 2)
+	for locale in ["es", "ja", "ko", "zh_CN"]:
+		Localization.select_language(locale)
+		for frame in 8:
+			await process_frame
+		var bounds := panel.get_global_rect().grow(0.5)
+		_expect(panel._status.text != english_status and panel._toggle.disabled
+			and panel.size.x <= holder.size.x + 0.5, "localized failure stays disabled and fits the narrow panel: " + locale)
+		for node in panel.get_children():
+			if node.visible:
+				_expect(bounds.encloses(node.get_global_rect()), "isolated analysis control stays inside its panel: " + locale)
+	settings.set_setting("orca/providers/openai/model", previous_model)
+	Localization.select_language(original_locale)
+	holder.queue_free()
+	await process_frame
+
+
+func _test_isolated_review_layout() -> void:
+	var holder := Control.new()
+	holder.size = UiMetrics.scaled_vector(Vector2(300, 700))
+	get_root().add_child(holder)
+	var run := IsolatedJobReviewCard.new()
+	var multi := IsolatedJobReviewCard.new()
+	var legacy := IsolatedJobReviewCard.new()
+	var share := IsolatedJobReviewCard.new()
+	var dependency := IsolatedJobReviewCard.new()
+	var documentation := IsolatedJobReviewCard.new()
+	var original_locale := Localization.language()
+	Localization.select_language("en")
+	for card in [run, multi, legacy, share, dependency, documentation]:
+		holder.add_child(card)
+		card.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+	var endpoint := "https://provider.example/chat/completions"
+	var source := "/synthetic/precise-input.orcarec"
+	var pin := "a".repeat(64)
+	var program := "print('exact preview evidence')"
+	var review := {"approval_id": "run", "model": "fixture-model", "endpoint": endpoint,
+		"input_path": source, "input_bytes": 24, "input_revision": "snapshot-fixture",
+		"job": {"arguments": ["literal", "a b"], "program": program, "program_sha256": program.sha256_text(), "output_kind": "png"},
+		"runner": {"runtime_id": "python3", "version": "3.11", "sha256": pin}}
+	run.configure(review, 1)
+	var inputs := [
+		{"local_path": source, "bytes": 24, "revision": "snapshot-fixture"},
+		{"local_path": "/synthetic/" + "long-directory/".repeat(12) + "precise-input.orcarec", "bytes": 65, "revision": "second-revision"},
+		{"local_path": "res://synthetic/third/with spaces.orcarec", "bytes": 81, "revision": "third-revision"},
+		{"local_path": "/synthetic/fourth.orcarec", "bytes": 37, "revision": "fourth-revision"},
+	]
+	for input in inputs:
+		input.make_read_only()
+	inputs.make_read_only()
+	multi.configure(review.merged({"approval_id": "multi", "inputs": inputs}, true), 1)
+	legacy.configure(review.merged({"runner": {"runtime_id": "busybox", "version": "1.36.1", "sha256": pin}}, true), 1)
+	_expect(run._details.text.contains("Required JSON output: /work/summary.json (up to 16 KiB)")
+		and run._details.text.contains("JSON fields: coverage, data") and run._details.text.contains("256 × 256 and 96 KiB"),
+		"Python Run shows the required generic summary and larger declared preview limit")
+	_expect(legacy._details.text.contains("16 × 16 and 1024 bytes"), "legacy Run keeps its original preview limits")
+	_expect(not run._details.text.contains("/inputs/1") and multi._details.text.begins_with("Frozen files: 4 · Total: 207 bytes (limit: 128 MiB)")
+		and multi._disclosure.text.contains("read-only access") and multi._disclosure.text.contains("separate approval"),
+		"multi-input Python Run identifies the exact total and cap without changing single-input mappings")
+	var image := Image.create(160, 128, false, Image.FORMAT_RGB8)
+	image.fill(Color.SKY_BLUE)
+	var preview: Dictionary = ImageAttachments.prepare_image(image)["image"]
+	var png_bytes := Marshalls.base64_to_raw(preview["data"]).size()
+	var excerpt := '{"coverage":"partial","data":"日本語 · café"}'
+	share.configure_share(review.merged({"approval_id": "share", "excerpt": excerpt, "preview": preview}, true), 1)
+	_expect(share._disclosure.text.contains("repeated sends") and share._disclosure.text.contains("during this turn only")
+		and share._disclosure.text.contains("may quote the result")
+		and share._run.text == "Share for this turn" and share._preview_image.texture != null,
+		"one approval discloses repeated transmission of the exact excerpt and preview in the current turn")
+	_expect(share._details.text.contains("JSON excerpt: %d bytes (UTF-8)" % excerpt.to_utf8_buffer().size())
+		and share._details.text.contains("PNG: 160 × 128 · %d bytes\nSHA-256: %s" % [png_bytes, preview["id"]]),
+		"Share shows exact UTF-8 and PNG byte counts and the reviewed image digest")
+	var dependency_url := "https://assets.example/commit/tool.py"
+	dependency.configure_resource(review.merged({"kind": "prepare_isolated_dependency", "resource": {
+		"id": "tool", "version": "1.0.0", "license": "MIT", "requires": "python3", "requires_version": "3.11.0",
+		"url": dependency_url, "bytes": 726, "sha256": pin, "mount": "/fixture/tool.py",
+	}}, true), 1)
+	_expect(dependency._details.text.contains(dependency_url) and dependency._details.text.contains(pin)
+		and dependency._details.text.contains("726 bytes") and not dependency._details.text.contains("Archive:"),
+		"direct dependency review shows exact source and member pin without an archive")
+	var documentation_url := "https://docs.example/reference/topic"
+	documentation.configure_resource(review.merged({"kind": "lookup_isolated_documentation", "resource": {
+		"url": documentation_url, "topic": "sample-topic", "max_bytes": 1024,
+	}}, true), 1)
+	_expect(documentation._details.text.contains(documentation_url + "\n") and not documentation._details.text.contains("topic=")
+		and documentation._details.text.contains("Download: up to 64 KiB") and documentation._details.text.contains("Excerpt to model: up to 1024 bytes"),
+		"HTTPS documentation review shows the exact URL and distinguishes the download and excerpt ceilings")
+	for card in [run, multi, share, dependency, documentation]:
+		for node in [card._details, card._disclosure, card._run, card._cancel]:
+			node.add_theme_font_size_override("font_size", node.get_theme_font_size("font_size") * 2)
+	for locale in ["es", "ja", "ko", "zh_CN"]:
+		Localization.select_language(locale)
+		for frame in 8:
+			await process_frame
+		_expect(share._run.atr(share._run.text) != share._run.text and share._approval_id == "share"
+			and share._program.text == excerpt and share._details.text.contains(endpoint)
+			and share._details.text.contains(preview["id"]), "locale changes preserve exact Share evidence and the pending decision")
+		_expect(run._details.text.contains(source) and run._program.text == program and dependency._details.text.contains(dependency_url)
+			and documentation._details.text.contains(documentation_url), "locale changes preserve source paths and resource URLs")
+		var input_template := Localization.message("Read-only input: %s\nFrozen file: %s (%d bytes)\nRevision: %s\n\n")
+		var end := 0
+		for index in inputs.size():
+			var input: Dictionary = inputs[index]
+			var path := ProjectSettings.globalize_path(input["local_path"])
+			var row := input_template % ["/inputs/%d" % index, JSON.stringify(path), input["bytes"], input["revision"]]
+			var start := multi._details.text.find(row, end)
+			_expect(start >= end and multi._approval_id == "multi" and multi._program.text == program,
+				"each complete path, byte count and revision keeps its read-only guest slot after a locale refresh: %s / %d" % [locale, index])
+			end = start + row.length()
+		for card in [run, multi, share, dependency, documentation]:
+			var bounds: Rect2 = card.get_global_rect().grow(0.5)
+			_expect(card.size.x <= holder.size.x + 0.5 and bounds.encloses(card._run.get_global_rect())
+				and bounds.encloses(card._cancel.get_global_rect()), "localized review actions stay inside 300 units at larger fonts: " + locale)
+	var decisions := []
+	share.run_decision_requested.connect(func(id: String, turn: int, approve: bool): decisions.append([id, turn, approve]))
+	share._run.pressed.emit()
+	share._run.pressed.emit()
+	_expect(decisions == [["share", 1, true]], "locale changes preserve a single approval decision")
+	Localization.select_language(original_locale)
+	holder.queue_free()
+	await process_frame
 
 
 func _test_timestamp_reveal(view, message_time: int) -> void:
@@ -339,7 +614,8 @@ func _test_request_budget_history(view) -> void:
 	await process_frame
 	var blocked: Dictionary = view._last_usage_summary.get("request_budget", {})
 	_expect(api.requests.size() == 1 and blocked.get("status") == "blocked" and blocked.get("context_limit") == 32768
-		and view.context_label.text.begins_with("Request ~"), "a real 32K request is blocked locally and displays its own estimate")
+		and view.metrics_row.is_visible_in_tree() and view.context_label.text.begins_with("Request ~"),
+		"a real 32K request is blocked locally and displays its own estimate in a new conversation")
 
 	view.history_button.pressed.emit()
 	view.history_view.session_requested.emit(healthy)

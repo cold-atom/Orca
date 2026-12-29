@@ -150,3 +150,108 @@ assets are deferred pending LGPL source and relinking materials, notices,
 codec-patent review and platform validation. Keep the worker binary outside
 the addon, in the hash-addressed native cache. The addon ZIP includes no
 decoder binary and does not download one.
+
+## Isolated Python analysis
+
+This experimental Work capability uses existing Linux x86-64 system packages.
+It is opt-in and has a narrower support matrix than metadata listing or Freeze.
+The tested manifest in `isolated_runtime.py` pins the actual binaries, loader,
+shared libraries and standard-library files, including Ubuntu 24.04 Python
+3.12.3 and bubblewrap 0.9.0. Matching version strings alone are insufficient.
+The addon ZIP contains the broker and supporting Python source, without those
+system packages. An OS upgrade can make the check fail until new pins are
+reviewed and tested.
+
+**Check and enable for this session** runs a synthetic local probe as an
+ordinary unprivileged user with the original host ownership view. It needs
+unprivileged user and mount namespaces, seccomp, `memfd` sealing, private
+tmpfs, and a writable delegated cgroup v2 domain ancestor with CPU, memory and
+PID controllers already enabled and no direct processes. A new private
+child must provide the required limits, including swap control and
+`cgroup.kill`. Orca configures only that child. There is no host execution
+fallback. Freeze also needs a local filesystem that provides the broker's
+anchored reads, source leases and anonymous snapshot files. An outer
+single-UID namespace can obscure the system packages' root ownership
+and fail the probe even on an otherwise compatible host.
+
+The optional **Kaitai Struct Python runtime 0.11** is a separately approved
+unchanged [upstream Python module](https://github.com/kaitai-io/kaitai_struct_python_runtime/tree/ae1225d184ad9f888449509f6d32d0b9c8955ba9).
+`isolated_resources.py` includes the MIT notice and source, size and SHA-256
+pins. This binary-reading library adds byte and bit operations without
+requiring a new Orca parser or an installation script. It is not bundled or
+installed globally. The separate Python documentation action requests a
+reviewed Python 3.12 standard-library reference page as text.
+
+### Verified platform matrix
+
+The 2026-12-29 offline checks used existing tools on Linux Mint 22.3 x86-64 (kernel
+7.0.0-44, ext4), with disposable editor state and no runtime installation.
+The PDF build used cached Go 1.27.5, the pinned PDFium archive, matching
+notices and checksum-verified Go modules. The normal PDF builder still
+fetches notices and can fetch Go modules; passing a local `--archive` alone
+is insufficient for an offline rebuild.
+
+| Target | Isolated Python analysis | Separate attachment worker evidence |
+| --- | --- | --- |
+| Linux x86-64, exact pinned packages and kernel controls | Experimental. Native probe, ordered frozen-input jobs, quota enforcement, Stop and owner-loss cleanup passed. Clean headless addon initialization passed on Godot 4.7.2 and 4.8. | Seven native PDF cases passed; the offline rebuild was byte-identical. The local FFmpeg 8.1.2 worker passed 21 native cases, including indexed MP4 and WebM at 02:15. |
+| Other Linux architectures | Disabled. Simulated non-x86-64 identities were refused before sealing input or invoking the supervisor. | No other Linux target was built or run. |
+| Windows x86-64 | Disabled; no native Freeze or generated-job backend. | PDF cross-build and PE/AMD64 header validation passed. Native execution and package acceptance remain unverified here. |
+| macOS x86-64 | Disabled; no native Freeze or generated-job backend. | PDF cross-build and Mach-O x86-64 header validation passed. Native execution, signing and downloaded-package acceptance remain unverified here. |
+| macOS arm64 | Disabled; no native Freeze or generated-job backend. | PDF cross-build and Mach-O arm64 header validation passed. Native execution, signing and downloaded-package acceptance remain unverified here. |
+
+The native Linux test also exercised refused runs before opt-in and after
+missing controls, cancellation before release, scratch and output limits,
+and cleanup after the parked, running and editor-owner cases. A separate
+headless failure case on both Godot versions kept Work reads and Freeze
+available after a failed runtime check, omitted the isolated tools and returned
+matching denials for forged calls. Windows and macOS identities were tested
+only as inputs to the Linux runtime's refusal gate. Run that regression on
+Linux with `python3 -B -m unittest discover -s tests -p isolated_platform_test.py`.
+It needs no pinned runtime packages or cgroup delegation. Credential helpers
+and configured commands have their own platform and lifecycle tests.
+
+### Requirements for another platform
+
+- **Windows:** An AppContainer with no network capabilities and a dedicated
+  Job Object are candidates for separate access and lifetime controls.
+  Verify the effective file ACLs and loopback and named-pipe denial, including
+  resources accessible to ordinary AppContainers. Pass only approved
+  read-only snapshot handles and private pipes. Assign the suspended process
+  to the job before release, prevent breakaway, and prove enforced CPU,
+  memory, process and scratch limits and kill-on-owner-loss. The configured
+  command helper demonstrates job assignment and supervision under the user's
+  privileges; it provides no generated-code confinement.
+- **macOS:** Evaluate a signed sandboxed helper with narrowly scoped
+  entitlements and verified service, file and process restrictions, or a
+  dedicated no-network VM with no host folder sharing. Verify process-tree
+  cleanup and resource quotas on both architectures. A POSIX process group
+  supplies supervision only. A VM adds guest-image maintenance, licensing and
+  startup cost; a signed helper needs its own entitlement and downloaded
+  Gatekeeper acceptance. Avoid relying on `sandbox-exec`.
+- **Other Linux targets:** Review the launcher, loader, interpreter, libraries
+  and exact module bytes per target. The syscall policy is built for x86-64;
+  an architecture port also needs a reviewed ABI-specific policy and real
+  kernel, filesystem and ownership checks.
+
+For every target, a missing prerequisite or uncertain cleanup must keep the
+tools disabled, including direct calls. Test selected-file identity under
+replacement and link/reparse changes; deny access to unauthorized files,
+inherited handles, environment and network. Verify that a declined or stale
+Run releases nothing; Stop, timeout, revocation, unload and editor death
+must terminate the owned process domain and discard private scratch.
+Confirm emptiness before reading any artifact, then keep Run, Share and
+publication approvals separate. Test the exact installed package and rollback
+on each native target. See the runtime limits in `DEVELOPMENT.md` and the
+acceptance commands in `tests/README.md`.
+
+The PDF worker is a useful portability precedent: the Go host runs the
+same pinned WASM with a closed set of imports, a memory ceiling and a
+deadline. A small offline Linux check with the same interpreter rejected
+unprovided WASI file and socket imports, denied growth beyond one memory page
+and interrupted a guest loop at its deadline. A future analysis guest could
+use explicit reads and bounded output through a similar host. It would need
+a separately reviewed guest runtime, import interface, aggregate quotas and
+distribution notices. The PDF worker handles fixed PDF requests; the media
+worker uses Linux-specific seccomp and process limits for compressed media.
+Keep isolated Python experimental on the verified Linux profile and retain
+both workers.

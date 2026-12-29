@@ -2,6 +2,9 @@ extends SceneTree
 
 const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
 const Attachments = preload("res://addons/orca/scripts/image_attachments.gd")
+const APIClient = preload("res://addons/orca/scripts/api_client.gd")
+const SessionStore = preload("res://addons/orca/scripts/session_store.gd")
+const PDF_MARKER := "UNSHARED_PDF_PAYLOAD"
 
 class FakeChat extends "res://addons/orca/scripts/chat_window.gd":
 	var capability := "supported"
@@ -290,15 +293,58 @@ func _test_drop_targets(view, data: Dictionary) -> void:
 	var mixed := {"type": "files", "files": [absolute, note]}
 	_expect(view._can_drop_image_data(Vector2.ZERO, mixed, view.prompt_input), "hover checks formats without opening a missing text file")
 	var file := FileAccess.open(note, FileAccess.WRITE)
-	file.store_string("First line\r\nSecond line")
+	file.store_string("First line\r\nSecond line mentions %PDF-")
 	file.close()
 	await _hover(drag_source, mixed, middle)
 	await _release(middle)
-	_expect(view._draft_images.size() == 2 and view._draft_files == [{"name": note, "content": "First line\nSecond line"}], "real mixed project drag attaches image and text together")
+	_expect(view._draft_images.size() == 2 and view._draft_files == [{"name": note, "content": "First line\nSecond line mentions %PDF-"}],
+		"real mixed project drag attaches image and ordinary text containing a non-leading PDF marker")
 	_expect(not view._attach_files([note, absolute + "missing.png"]) and view._draft_files.size() == 1 and view._draft_images.size() == 2, "late image failure must preserve the entire previous draft")
 	_expect(not view._attach_files([absolute, note, "res://addons/orca/README.md"]) and view._draft_files.size() == 1 and view._draft_images.size() == 2, "protected file must reject the entire selection")
+	var disguised_pdf := "res://orca_renamed_pdf_%d.txt" % Time.get_ticks_usec()
+	file = FileAccess.open(disguised_pdf, FileAccess.WRITE)
+	file.store_string("%PDF-1.7\n% " + PDF_MARKER)
+	file.close()
+	var draft_files: Array = view._draft_files.duplicate(true)
+	var draft_images: Array = view._draft_images.duplicate(true)
+	var errors: int = view.errors.size()
+	await _hover(drag_source, {"type": "files", "files": [note, absolute, disguised_pdf]}, middle)
+	_expect(view._image_drop_cue.visible and view.errors.size() == errors, "hover must leave PDF signature detection to the actual drop")
+	await _release(middle)
+	_expect(view.errors.size() == errors + 1 and view.errors.back().contains(".pdf"),
+		"a PDF with a .txt extension must be rejected at project drop with .pdf guidance")
+	_expect(view._draft_files == draft_files and view._draft_images == draft_images,
+		"a misnamed PDF must reject the whole mixed drop and preserve the existing draft")
+	_test_pdf_drop_disclosure(view._draft_files, disguised_pdf)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(disguised_pdf))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(note))
 	drag_source.queue_free()
+
+
+func _test_pdf_drop_disclosure(files: Array, disguised_pdf: String) -> void:
+	var prompt := "Read the selected text"
+	var user := {"role": "user", "content": prompt, "text_attachments": files}
+	var profile := {"provider": "local_openai", "model": "intake-fixture"}
+	var rendered := APIClient.build_request_body([user], [], profile, false, 0)
+	var body: Dictionary = rendered.get("body", {})
+	var wire := JSON.stringify(body)
+	_expect(rendered.get("success", false) and not body.has("tools") and wire.contains("Second line mentions %PDF-")
+		and not wire.contains(PDF_MARKER) and not wire.contains(disguised_pdf),
+		"the Chat-only body includes the ordinary draft but no rejected PDF bytes or filename")
+
+	var store := SessionStore.new("user://orca_intake_history_%d" % Time.get_ticks_usec())
+	var session := store.create_session(0, profile["provider"], profile["model"])
+	session["events"] = [{"type": "message", "kind": "user", "text": prompt, "text_attachments": files}]
+	session["continuation"] = [user, {"role": "assistant", "content": "Read."}]
+	var saved := store.save_session(session)
+	_expect(saved.get("success", false), "the ordinary draft can be saved in History")
+	if saved.get("success", false):
+		var raw := FileAccess.get_file_as_string(store._session_path(session["id"]))
+		_expect(raw.contains("Second line mentions %PDF-") and not raw.contains(PDF_MARKER) and not raw.contains(disguised_pdf),
+			"saved History and continuation include ordinary text but no rejected PDF bytes or filename")
+		store.delete_all_sessions()
+		DirAccess.remove_absolute(store.storage_root().path_join("index.json"))
+		DirAccess.remove_absolute(store.storage_root())
 
 
 func _hover(source: Control, data, point: Vector2) -> void:

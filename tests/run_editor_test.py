@@ -10,14 +10,18 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import random
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import wave
 import zipfile
+import zlib
 
 from fixtures.pdf_fixture import sample_pdf
 from fixtures.asset_attachment_fixture import build_fixtures as build_asset_fixtures
@@ -52,6 +56,14 @@ CASES = {
     "auto_apply_editor_test.gd": ["auto_apply_test.gd", "fixtures/auto_apply_platforms.tscn", "fixtures/editor_transform_coin.tscn", "fixtures/editor_transform_coin.gd"],
     "editor_ui_scale_test.gd": ["startup_verification_editor_test.gd", "fixtures/gdscript_function_reader_fixture.gd"],
     "image_picker_editor_test.gd": [],
+    "file_reference_editor_test.gd": [],
+    "file_reference_stress_editor_test.gd": ["file_reference_editor_test.gd"],
+    "isolated_python_editor_test.gd": ["file_reference_editor_test.gd"],
+    "isolated_job_review_editor_test.gd": ["fixtures/isolated_recording_job.c"],
+    "isolated_workflow_editor_test.gd": ["fixtures/isolated_runner_fixture.py", "fixtures/isolated_workflow_broker.py",
+                                      "fixtures/isolated_resources.py"],
+    "isolated_project_results_editor_test.gd": ["isolated_workflow_editor_test.gd", "fixtures/isolated_runner_fixture.py",
+                                                "fixtures/isolated_workflow_broker.py", "fixtures/isolated_resources.py"],
     "pdf_attachment_editor_test.gd": [],
     "media_attachment_editor_test.gd": [],
     "native_audio_editor_test.gd": [],
@@ -78,6 +90,8 @@ HELPER_CASES = {
     "configured_command_editor_test.gd",
     "editor_scene_inspector_editor_test.gd",
     "editor_unsaved_state_test.gd",
+    "isolated_job_review_editor_test.gd",
+    "isolated_project_results_editor_test.gd",
     "localization_editor_test.gd",
     "platformer_exit_editor_test.gd",
     "practical_authoring_editor_test.gd",
@@ -132,7 +146,10 @@ def execute(command: list[str], env: dict[str, str], marker: str = "", *,
             text=True,
             timeout=120,
         )
-    except subprocess.TimeoutExpired:
+    except subprocess.TimeoutExpired as error:
+        if error.stdout:
+            # TimeoutExpired returns captured bytes even with text=True.
+            print(error.stdout.decode("utf-8", errors="replace")[-8192:], file=sys.stderr)
         print(f"{label}: FAIL: Godot exceeded the process deadline", file=sys.stderr)
         return False
     reason = failure_reason(result.returncode, result.stdout, marker,
@@ -177,7 +194,7 @@ def prepare_project(project: Path, case: str, addon_archive: Path | None = None)
         destination = tests / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / "tests" / relative, destination)
-    if case == "cloud_context_editor_test.gd":
+    if case in {"cloud_context_editor_test.gd", "file_reference_stress_editor_test.gd"}:
         shutil.copy2(ROOT / "AGENTS.md", project / "AGENTS.md")
     bootstrap = project / "addons" / "editor_fixture"
     bootstrap.mkdir()
@@ -233,13 +250,21 @@ def prepare_cached_helper(project: Path, state: Path) -> bool:
     return True
 
 
-def prepare_pdf_attachment(project: Path, state: Path) -> Path:
-    addon = project / "addons" / "orca"
-    catalog = json.loads((addon / "native_helpers.json").read_text(encoding="utf-8"))
-    entry = next(item for item in catalog["helpers"] if item["asset"] == "pdf_worker_linux.x86_64")
-    destination = state / "data/Orca/native" / entry["sha256"] / entry["asset"]
+def cache_packaged_companion(project: Path, state: Path, companion: Path) -> None:
+    """Stage a locally packaged asset without rewriting the installed catalog."""
+    catalog = json.loads((project / "addons/orca/native_helpers.json").read_text(encoding="utf-8"))
+    entry = next(item for item in catalog["helpers"] if item["asset"] == companion.name)
+    digest = hashlib.sha256(companion.read_bytes()).hexdigest()
+    if digest != entry["sha256"] or companion.stat().st_size != entry["size"]:
+        raise RuntimeError("The packaged companion and catalog disagree")
+    destination = state / "data/Orca/native" / digest / companion.name
     destination.parent.mkdir(parents=True)
-    shutil.copy2(state / "pdf-assets" / entry["asset"], destination)
+    shutil.copy2(companion, destination)
+    destination.chmod(0o700)
+
+
+def prepare_pdf_attachment(project: Path, state: Path) -> Path:
+    cache_packaged_companion(project, state, state / "pdf-assets/pdf_worker_linux.x86_64")
     fixtures = state / "Private fixtures"
     fixtures.mkdir()
     (fixtures / "Inventory Design.PDF").write_bytes(sample_pdf())
@@ -247,6 +272,119 @@ def prepare_pdf_attachment(project: Path, state: Path) -> Path:
     (fixtures / "readme.md").write_text("Inventory begins here", encoding="utf-8")
     (project / "tests" / "Project layout.pdf").write_bytes(sample_pdf(9))
     return fixtures
+
+
+def prepare_reference_fixtures(state: Path) -> Path:
+    root = state / "private-reference-fixtures"
+    root.mkdir(mode=0o700)
+    for name, mib in [("events", 100), ("replacement", 100), ("fault", 100), ("drift", 100), ("heavy", 70), ("oversize", 129)]:
+        with (root / f"{name}.orcarec").open("wb") as output:
+            output.write(f"GA2_NO_UPLOAD_{name.upper()}".encode("ascii"))
+            output.truncate(mib * 1024 * 1024)
+    inventory = []
+    for index in range(24):
+        directory = root / str(index)
+        directory.mkdir()
+        name = "same.orcarec" if index < 2 else "長" * 35 + ".orcarec" if index < 6 else f"small-{index}.orcarec"
+        path = directory / name
+        path.write_bytes(b"GA2_NO_UPLOAD_SMALL")
+        inventory.append(str(path))
+    (root / "inventory.json").write_text(json.dumps(inventory), encoding="utf-8")
+    (root / "linked-original.orcarec").write_bytes(b"GA2_NO_UPLOAD_LINKED")
+    os.link(root / "linked-original.orcarec", root / "hard-link.orcarec")
+    (root / "ready.orcarec").write_bytes(b"GA2_NO_UPLOAD_READY")
+    (root / "broken.zip").write_bytes(b"not a valid ZIP")
+    for index in range(4):
+        (root / f"note-{index}.md").write_text(f"inline-fixture-{index}", encoding="utf-8")
+    return root
+
+
+def prepare_reference_stress(project: Path, state: Path) -> Path:
+    fixtures = state / "stress-inputs"
+    fixtures.mkdir(mode=0o700)
+    (project / "stress_movement.gd").write_text(
+        "extends Node2D\n\n# STRESS_SCRIPT_CONTEXT\nfunc distance() -> int:\n\treturn 17\n",
+        encoding="ascii")
+
+    def png_chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    for index in range(5):  # Four sends and a final unsent, independent draft.
+        prefix = fixtures / f"run-{index}"
+        for suffix, size in [("large", 128 << 20), ("part", (32 << 20) - 22 * 32)]:
+            with prefix.with_name(prefix.name + f"-{suffix}.orcarec").open("wb") as output:
+                output.write(b"GA7_PRIVATE_SNAPSHOT")
+                output.truncate(size)
+        for item in range(22):
+            prefix.with_name(prefix.name + f"-small-{item:02d}.orcarec").write_bytes(b"GA7_PRIVATE_SNAPSHOT".ljust(32, b"."))
+        (fixtures / f"run-{index}.log").write_bytes(b"".join(
+            text.ljust(127, b".") + b"\n" for text in
+            [b"GA7_UNREQUESTED_ROW"] + [b"frame tick"] * 5001 + [f"GA7_LOG_ROW_{index}".encode("ascii")]
+            + [b"frame tick"] * (8192 - 5003)))
+        (fixtures / f"run-{index}.md").write_text(f"GA7_INLINE_{index}\n" + "synthetic rule\n" * 24, encoding="ascii")
+        (fixtures / f"run-{index}.csv").write_text("frame,state\n5003,transition\n", encoding="ascii")
+        for image in range(4):
+            generator = random.Random(index * 4 + image)
+            pixels = b"".join(b"\0" + generator.randbytes(128 * 3) for _ in range(128))
+            (fixtures / f"run-{index}-{image}.png").write_bytes(
+                b"\x89PNG\r\n\x1a\n" + png_chunk(b"IHDR", struct.pack(">IIBBBBB", 128, 128, 8, 2, 0, 0, 0))
+                + png_chunk(b"IDAT", zlib.compress(pixels)) + png_chunk(b"IEND", b""))
+    return fixtures
+
+
+def saved_project_hashes(project: Path) -> dict[Path, str]:
+    return {path.relative_to(project): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in project.rglob("*") if path.is_file() and ".godot" not in path.relative_to(project).parts}
+
+
+def run_reference_editor(command: list[str], env: dict[str, str], fixtures: Path, project: Path) -> bool:
+    marker = "file_reference_editor_test: PASS"
+    source = project / "tests/local.orcarec"
+    source.write_bytes(b"GA2_NO_UPLOAD_PROJECT")
+    before = saved_project_hashes(project)
+    if not execute(command, dict(env, ORCA_REFERENCE_PHASE="exercise"), marker, exact_marker=True):
+        return False
+    handshake = fixtures / "crash-ready"
+    with (fixtures / "crash.log").open("w+", encoding="utf-8") as log:
+        with subprocess.Popen(command, env=dict(env, ORCA_REFERENCE_PHASE="crash"), stdout=log,
+                              stderr=subprocess.STDOUT, text=True) as editor:
+            deadline = time.monotonic() + 25
+            while editor.poll() is None and not handshake.is_file() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            pid_text = handshake.read_text(encoding="ascii").strip() if handshake.is_file() else ""
+            # The file can appear a few instructions before the write reaches it.
+            while not pid_text and editor.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.01)
+                if handshake.is_file():
+                    pid_text = handshake.read_text(encoding="ascii").strip()
+            if editor.poll() is None:
+                editor.kill()
+            code = editor.wait(timeout=5)
+        log.seek(0)
+        output = log.read()
+        print(output.rstrip())
+    reason = failure_reason(0, output)
+    if code != -signal.SIGKILL or not pid_text.isdecimal() or reason:
+        print(f"file reference crash fixture failed: {reason or 'editor never reached the active copy'}", file=sys.stderr)
+        return False
+    broker = Path("/proc") / pid_text
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        try:
+            if not list((broker / "fd").iterdir()): break
+        except FileNotFoundError:
+            break
+        time.sleep(0.01)
+    else:
+        print("Snapshot descriptors survived loss of the editor.", file=sys.stderr)
+        return False
+    print("file_reference_editor_test: broker descriptors reclaimed after editor SIGKILL")
+    if not execute(command, dict(env, ORCA_REFERENCE_PHASE="restart"), marker, exact_marker=True):
+        return False
+    if saved_project_hashes(project) != before:
+        print("file reference fixture changed project files outside the editor cache.", file=sys.stderr)
+        return False
+    return True
 
 
 def prepare_asset_import(project: Path, state: Path) -> bool:
@@ -306,11 +444,7 @@ def run_disk_helper_packages(state: Path, binary: str) -> bool:
                    XDG_CACHE_HOME=str(isolated / "cache"), ORCA_TEST_DISK_HELPER=phase)
         prepare_project(project, "disk_helper_editor_test.gd", archive)
         if phase == "ready":
-            metadata = json.loads((project / "addons/orca/native_helpers.json").read_text(encoding="utf-8"))
-            entry = next(item for item in metadata["helpers"] if item["asset"] == helper.name)
-            destination = isolated / "data/Orca/native" / entry["sha256"] / helper.name
-            destination.parent.mkdir(parents=True)
-            shutil.copy2(helper, destination)
+            cache_packaged_companion(project, isolated, helper)
         command = [binary, "--headless", "--editor", "--path", str(project), "--no-header"]
         if not execute([*command, "--import", "--quiet"], env):
             return False
@@ -329,8 +463,10 @@ def main() -> int:
     parser.add_argument("--temp-parent", type=Path, default=os.environ.get("ORCA_TEST_TMPDIR"))
     parser.add_argument("--ui-only", action="store_true", help="Auto-apply layout subset")
     parser.add_argument("--post-update", action="store_true", help="Exercise the first editor restart after a packaged addon swap")
+    parser.add_argument("--missing-runtime", action="store_true",
+                        help="Remove one analysis component from a disposable install and verify the disabled dock")
     parser.add_argument("--pdf-worker", type=Path, default=ROOT / ".ci/pdf-worker/pdf_worker_linux.x86_64",
-                        help="Locally built PDF worker for pdf_attachment_editor_test.gd")
+                         help="Locally built PDF worker for the PDF attachment and isolated project-results tests")
     parser.add_argument("--media-worker", type=Path, default=ROOT / ".ci/media-worker/media_worker_linux.x86_64",
                         help="Locally built media worker for media_attachment_editor_test.gd")
     parser.add_argument("--platformer-source", type=Path, help="Opt-in local Platformer copy with the saved paid-exit prefab and input binding")
@@ -346,6 +482,8 @@ def main() -> int:
         parser.error("--ui-only is supported only by auto_apply_editor_test.gd")
     if args.post_update and args.case != "plugin_lifecycle_test.gd":
         parser.error("--post-update requires plugin_lifecycle_test.gd")
+    if args.missing_runtime and args.case != "isolated_python_editor_test.gd":
+        parser.error("--missing-runtime requires isolated_python_editor_test.gd")
     if (args.case == "platformer_exit_editor_test.gd") != (args.platformer_source is not None):
         parser.error("platformer_exit_editor_test.gd requires --platformer-source, and other cases do not use it")
     if args.platformer_source is not None and not all((args.platformer_source / path).exists() for path in (
@@ -370,6 +508,13 @@ def main() -> int:
     binary = shutil.which(args.godot)
     if binary is None:
         parser.error("The Godot executable could not be found")
+    offline_cases = {"isolated_workflow_editor_test.gd", "isolated_project_results_editor_test.gd"}
+    reference_stress = args.case == "file_reference_stress_editor_test.gd"
+    python_runtime = args.case == "isolated_python_editor_test.gd"
+    if args.case in offline_cases and not (
+            os.environ.get("ORCA_ISOLATED_WORKFLOW") and os.environ.get("ORCA_ISOLATED_PEER")):
+        mode = "--workflow" if args.case == "isolated_workflow_editor_test.gd" else "--project-results"
+        parser.error(f"Use tests/isolated_runner_test.py {mode} to supply the offline prerequisites and peer")
     with tempfile.TemporaryDirectory(prefix="orca-editor-", dir=args.temp_parent) as folder:
         state = Path(folder).resolve(strict=True)
         if args.case == "disk_helper_editor_test.gd":
@@ -379,7 +524,7 @@ def main() -> int:
             project = state / "project-parent" / "project"
         project.mkdir(parents=True)
         addon_archive = None
-        if args.case in {"mcp_editor_test.gd", "pdf_attachment_editor_test.gd", "media_attachment_editor_test.gd",
+        if reference_stress or python_runtime or args.case in {"mcp_editor_test.gd", "pdf_attachment_editor_test.gd", "media_attachment_editor_test.gd", "file_reference_editor_test.gd",
                          "asset_attachment_editor_test.gd", "native_audio_editor_test.gd"} or args.post_update:
             spec = importlib.util.spec_from_file_location("package_release", ROOT / "scripts/package_release.py")
             packaging = importlib.util.module_from_spec(spec)
@@ -395,13 +540,41 @@ def main() -> int:
                 shutil.copy2(args.pdf_worker, staged_addon / "native/pdf_worker_linux.x86_64")
                 shutil.copy2(notices, staged_addon / "native" / notices.name)
                 packaging.build(staged_addon, addon_archive, helper_assets=state / "pdf-assets")
+            elif python_runtime and not args.missing_runtime:
+                if not (ROOT / "addons/orca/native/credential_helper_linux.x86_64").is_file():
+                    parser.error("Build the Linux native helper before running the isolated Python editor case")
+                package = packaging.build(ROOT / "addons/orca", addon_archive, helper_assets=state / "companions")
+                print("Isolated Python test ZIP SHA-256:", package["sha256"])
             else:
                 packaging.build(ROOT / "addons/orca", addon_archive)
         prepare_project(project, args.case, addon_archive)
+        if args.missing_runtime:
+            (project / "addons/orca/native/isolated_runtime.py").unlink()
+        elif python_runtime:
+            cache_packaged_companion(project, state, state / "companions/credential_helper_linux.x86_64")
         if args.case == "local_asset_import_editor_test.gd" and not prepare_asset_import(project, state):
             return 1
-        if args.case in HELPER_CASES and not args.ui_only and not prepare_cached_helper(project, state):
-            return 1
+        if args.case in HELPER_CASES and not args.ui_only:
+            if not prepare_cached_helper(project, state):
+                return 1
+        if args.case == "isolated_project_results_editor_test.gd":
+            proof = json.loads(os.environ["ORCA_ISOLATED_WORKFLOW"])
+            if proof.get("previews") is not True or not args.pdf_worker.is_file():
+                parser.error("Use tests/isolated_runner_test.py --project-results with the existing PDF worker")
+            (project / "movement.gd").write_text(proof["movement"], encoding="ascii")
+            (project / "unindexed").mkdir()
+            (project / "unindexed/.gdignore").touch()
+            # Add the downloader-free PDF worker to the same disposable cache.
+            pdf_data = args.pdf_worker.read_bytes()
+            pdf_hash = hashlib.sha256(pdf_data).hexdigest()
+            pdf = state / "data" / "Orca" / "native" / pdf_hash / "pdf_worker_linux.x86_64"
+            pdf.parent.mkdir()
+            shutil.copy2(args.pdf_worker, pdf)
+            catalog_path = project / "addons" / "orca" / "native_helpers.json"
+            catalog = json.loads(catalog_path.read_text())
+            catalog["helpers"].append({"asset": pdf.name, "platform": "linux", "architecture": "x86_64",
+                                       "size": len(pdf_data), "sha256": pdf_hash})
+            catalog_path.write_text(json.dumps(catalog))
         if args.platformer_source is not None:
             for directory in ("assets", "scripts", "scenes"):
                 shutil.copytree(args.platformer_source / directory, project / directory,
@@ -439,6 +612,8 @@ def main() -> int:
             worker_build.provision(project, state / "data", args.media_worker)
             fixtures = state / "Private fixtures"
             generate_media_fixtures(fixtures)
+            (fixtures / "movement.gd").write_text(
+                "extends CharacterBody2D\n\nfunc jump() -> void:\n\tvelocity.y = -247.0\n", encoding="utf-8")
             shutil.copyfile(fixtures / CLIP, project / "tests/arena.mp4")
             env["ORCA_TEST_MEDIA_FIXTURES"] = str(fixtures)
         if args.case == "asset_attachment_editor_test.gd":
@@ -457,6 +632,13 @@ def main() -> int:
                 audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
                 audio.writeframes(struct.pack("<4h", 0, 12000, 0, -12000) * 4000)
             env["ORCA_TEST_NATIVE_AUDIO"] = str(fixtures)
+        if reference_stress:
+            env["ORCA_REFERENCE_FIXTURE"] = str(prepare_reference_stress(project, state))
+        if python_runtime:
+            fixtures = state / "isolated-inputs"
+            fixtures.mkdir(mode=0o700)
+            (fixtures / "events.orcarec").write_bytes(struct.pack("<4s4H", b"SHIP", 908, 47, 683, 155))
+            env["ORCA_REFERENCE_FIXTURE"] = str(fixtures)
         if args.case == "configured_command_editor_test.gd":
             working_directory = state / "Build workspace"
             working_directory.mkdir()
@@ -596,12 +778,28 @@ def main() -> int:
             print(f"run_editor_test: PASS {args.case} (two clean editor processes; {'X11/OpenGL' if args.graphical else 'headless'})")
             return 0
         command = [*common, *display]
+        if args.case == "file_reference_editor_test.gd":
+            fixtures = prepare_reference_fixtures(state)
+            env["ORCA_REFERENCE_FIXTURE"] = str(fixtures)
+            env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(state / "no-portal")
+            if not run_reference_editor([*command, "--single-window"], env, fixtures, project):
+                return 1
+            print(f"run_editor_test: PASS {args.case} (exercise, editor SIGKILL, restart)")
+            return 0
         if args.case == "image_picker_editor_test.gd":
             # Exercise the embedded fallback without opening the user's OS portal.
+            env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(state / "no-portal")
+            fifo = state / "not-a-regular-file.orcarec"
+            os.mkfifo(fifo)
+            env["ORCA_PICKER_REFERENCE_FIFO"] = str(fifo)
+            command.append("--single-window")
+        if reference_stress or python_runtime or args.case in offline_cases | {"isolated_job_review_editor_test.gd"}:
             env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(state / "no-portal")
             command.append("--single-window")
         if args.ui_only:
             command += ["--", "--ui-only"]
+        if args.missing_runtime:
+            command += ["--", "--missing-runtime"]
         marker = {
             "configured_command_editor_test.gd": "configured_command_editor_test: PASS",
             "project_files_editor_test.gd": "project_files_editor_test: PASS",
@@ -625,6 +823,11 @@ def main() -> int:
             "auto_apply_editor_test.gd": "auto_apply_editor_test: 0 failures",
             "editor_ui_scale_test.gd": "editor_ui_scale_test: PASS",
             "image_picker_editor_test.gd": "image_picker_editor_test: PASS",
+            "file_reference_stress_editor_test.gd": "file_reference_stress_editor_test: PASS",
+            "isolated_python_editor_test.gd": "isolated_python_editor_test: PASS",
+            "isolated_job_review_editor_test.gd": "isolated_job_review_editor_test: PASS",
+            "isolated_workflow_editor_test.gd": "isolated_workflow_editor_test: PASS",
+            "isolated_project_results_editor_test.gd": "isolated_project_results_editor_test: PASS",
             "pdf_attachment_editor_test.gd": "pdf_attachment_editor_test: PASS",
             "media_attachment_editor_test.gd": "media_attachment_editor_test: PASS",
             "asset_attachment_editor_test.gd": "asset_attachment_editor_test: PASS",
@@ -640,7 +843,22 @@ def main() -> int:
             "onboarding_editor_test.gd": "Onboarding editor: PASS",
             "native_helper_editor_test.gd": "Native helper seamless startup UI tests: PASS",
         }[args.case]
-        if not execute(command, env, marker):
+        before = saved_project_hashes(project) if reference_stress or python_runtime or args.case in offline_cases else None
+        if reference_stress or args.case == "isolated_project_results_editor_test.gd":
+            command = ["/usr/bin/time", "-f", "%M", "-o", str(state / "editor-peak-kib"), *command]
+        marker_options = {"exact_marker": True} if reference_stress or python_runtime else {}
+        if not execute(command, env, marker, **marker_options):
+            return 1
+        if reference_stress:
+            print("file_reference_stress_editor_test whole-editor peak RSS (KiB):",
+                  (state / "editor-peak-kib").read_text().strip())
+        if args.case == "isolated_project_results_editor_test.gd":
+            measurements = Path(proof["metrics"])
+            data = json.loads(measurements.read_text())
+            data["editor_whole_peak_kib"] = int((state / "editor-peak-kib").read_text().strip())
+            measurements.write_text(json.dumps(data))
+        if before is not None and saved_project_hashes(project) != before:
+            print(f"{args.case} changed project files outside the editor cache.", file=sys.stderr)
             return 1
         if args.post_update:
             # Reproduce the updater's directory swap. The two releases in #13

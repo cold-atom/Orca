@@ -4,9 +4,18 @@ All notable changes to Orca are documented in this file.
 
 ## Unreleased
 
+- **Experimental isolated file analysis** for eligible local/BYOK Work sessions on verified Linux x86-64 installations. Review Python programs that inspect up to four frozen files (128 MiB combined), then choose whether to share structured evidence or a PNG preview. Includes read-only standalone SQLite, XML and local setup diagnostics. Optional library and documentation requests use a fixed, discoverable catalog. Off by default.
+- Improved compressed audio timing, late indexed video sampling and portrait H.264 decoding. Mislabeled PDFs are rejected at text intake. OpenAI model discovery filters eligible IDs before applying its result cap.
+- File copies expire independently. Attachment cards show their routes and operation labels; History checks private attachment fields consistently and retires echoed tool handles. Mixed file investigations can retain evidence reads under context pressure, and read-only batches save History once.
+- History fits large conversations with less repeated validation and serialization, preserving the existing storage cap and recovery checkpoints.
+- Attach unfamiliar formats as file references. Eligible local or bring-your-own-key Agents can list bounded file details for one turn. In Work on supported Linux systems, **Freeze** keeps the selected revision in a private temporary copy; file contents stay on the computer.
+- Choose **Freeze multiple files…** in Work to review up to four exact selections at once. Completed copies stay ready if a subsequent copy is cancelled or fails.
 - Attach PDFs in Plan or Work with a compatible BYOK or local Agent. Ask for metadata, page counts, text ranges and literal search. Vision-capable models can inspect selected rendered pages. PDFs are processed locally for one turn, with no raw upload or local OCR.
+- Inspect selected frames in indexed MP4 and WebM up to five minutes long (16 MiB per file), and bounded audio levels, with the separately provisioned experimental Linux x86-64 media worker. A distinct, confirmed direct-input route sends one eligible PCM WAV to OpenAI `gpt-audio-1.5` for a text reply.
+- Inspect GLB/glTF declarations, TTF/OTF tables and ZIP entries with compatible local or BYOK Agents, without loading project resources or extracting archives.
 - In Plan or Work, compatible Agent models can search and read numbered excerpts from attached UTF-8 files over 64 KiB through 1 MiB. Large files stay in memory for one turn. Reattach for later questions.
 - Attach UTF-8 documents, code, logs and structured data with the paperclip or drag project files from Godot’s FileSystem into chat. Preview text before sending and in History. Combine up to four text files or script references with up to four images on a vision-capable model. Text files also work with text-only models.
+- A locally blocked attachment send keeps the draft out of History and future model input. An explicit retry after a failure before tools uses the current draft once.
 - [#25](https://github.com/cold-atom/Orca/issues/25): Hover over a user or Orca message or focus it with the keyboard to see its timestamp. Hover over the time for the full date, time and zone. Saved conversations retain their original message times.
 
 ## 1.13.0
