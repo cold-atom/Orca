@@ -81,7 +81,7 @@ func _exercise() -> void:
 	_check(panel._documentation.visible and not panel._documentation.button_pressed, "documentation starts off")
 	panel._documentation.button_pressed = true
 	_view._on_settings_done()
-	var input_id := await _begin()
+	var input_id := await _begin("initial Run")
 	if input_id.is_empty():
 		return
 	var jobs := _tools()
@@ -144,7 +144,7 @@ func _exercise() -> void:
 	var history := _read_history()
 	_check(not JSON.stringify(history).contains("SHIP") and not JSON.stringify(history).contains("/inputs/0"),
 		"no program or evidence in History")
-	input_id = await _begin()
+	input_id = await _begin("PNG preview")
 	if input_id.is_empty():
 		return
 	_check(not _client.requests.back().contains("SHIP"), "no output in next turn")
@@ -166,12 +166,27 @@ func _exercise() -> void:
 		"approved preview crosses the private pipe and vision projection")
 	await _import_preview(report["job_id"])
 	_client.answer({"content": "Partial sample."})
-	await _wait_until(func(): return _snapshot_fds().is_empty())
+	var filesystem := EditorInterface.get_resource_filesystem()
+	if not await _wait_until(func(): return not _controller.is_busy() and not _view._request_active \
+			and _view._submitted_draft.is_empty() and _view._active_file_references.is_empty() \
+			and _snapshot_fds().is_empty() and not _view._reference_snapshots.busy() \
+			and not filesystem.is_scanning() and not filesystem.is_importing(),
+			"PNG Revert: the preview turn and editor import settled"):
+		return
 	if not _import_id.is_empty():
-		_view._change_cards[_import_id]._revert.pressed.emit()
-		_check(not FileAccess.file_exists(_preview_path()) and not FileAccess.file_exists(_preview_path() + ".import"),
-			"guarded Revert removes the exact copied preview and sidecar")
-	input_id = await _begin()
+		var revert: Button = _view._change_cards[_import_id]._revert
+		if not _check(revert.is_visible_in_tree() and not revert.disabled, "PNG Revert: the reviewed action is available"):
+			return
+		revert.pressed.emit()
+		if not _check(not FileAccess.file_exists(_preview_path()) and not FileAccess.file_exists(_preview_path() + ".import"),
+				"PNG Revert: guarded Revert removes the exact copied preview and sidecar"):
+			return
+		# Disk removal is synchronous; the editor's index and reimport work settle later.
+		if not await _wait_until(func(): return not filesystem.is_scanning() and not filesystem.is_importing() \
+				and filesystem.get_file_type(_preview_path()).is_empty(),
+				"PNG Revert: the editor index no longer contains the removed preview"):
+			return
+	input_id = await _begin("Stop after PNG Revert")
 	if input_id.is_empty():
 		return
 	_answer_calls([_call("wait", Jobs.NAME, _job(input_id, "while True: pass"))])
@@ -200,9 +215,12 @@ func _exercise() -> void:
 	_check(_view._restore_session(history) and _controller.isolated_tools_status().is_empty(), "History never re-enables jobs")
 	_open_system()
 	panel._toggle.pressed.emit()
-	await _wait_until(func(): return not panel._checking)
+	if not await _wait_until(func(): return not panel._checking, "History restore: runtime check settled") \
+			or not _check(not _controller.isolated_tools_status().is_empty(),
+				"History restore: fresh opt-in requires a runtime proof (" + _view._reference_snapshots.runtime_issue() + ")"):
+		return
 	_view._on_settings_done()
-	input_id = await _begin()
+	input_id = await _begin("Run after History restore")
 	if input_id.is_empty():
 		return
 	await _decide("declined", Jobs.NAME, _job(input_id, READ_PROGRAM), false)
@@ -289,7 +307,7 @@ func _managed_analysis() -> void:
 	var broker := _view._reference_snapshots
 	var enabled := await _controller.check_and_enable_isolated_runtime(broker, func(): return true)
 	if _check(enabled, "a supported managed Agent can obtain its own local runtime proof: " + broker.runtime_issue()):
-		var input_id := await _begin()
+		var input_id := await _begin("managed Run")
 		if not input_id.is_empty():
 			await _decide("managed-run", Jobs.NAME, _job(input_id, PREVIEW_PROGRAM, "png"), true)
 			var report := _status("managed-run")
@@ -493,21 +511,53 @@ func _open_system() -> void:
 	_view.settings_view.system_tab_button.pressed.emit()
 
 
-func _begin() -> String:
+func _begin(phase: String) -> String:
+	var broker := _view._reference_snapshots
+	if not await _wait_until(func(): return not _controller.is_busy() and not _view._request_active \
+			and not broker.probing() and _view._attachment_input_available(), phase + ": chat ready for a new selection"):
+		return ""
+	_view.last_intake_error = ""
 	await _pick([_source])
-	await _freeze(_source)
+	var record: Dictionary = _view._draft_file_references.get(_source, {})
+	if record.is_empty() or not _view._reference_freeze_reason(_source, record, _view._current_reference_profile()).is_empty():
+		_check(false, _freeze_diagnostic(phase, "fresh selection is eligible for Freeze"))
+		return ""
+	var token: String = record["selection"]
+	if not _open_freeze(_source):
+		_check(false, _freeze_diagnostic(phase, "explicit Freeze confirmation"))
+		return ""
+	_view._reference_freeze_dialog.get_ok_button().pressed.emit()
+	if not await _wait_until(func(): return not _view._reference_copying and not broker.busy(), phase + ": Freeze settled"):
+		return ""
+	if _state(_source) != "ready" or not broker.has_frozen_revision(token):
+		_check(false, _freeze_diagnostic(phase, "Freeze retains the exact selected revision"))
+		return ""
 	_view.prompt_input.text = "Inspect the selected recording."
+	var previous := _client.requests.size()
 	_view._on_send_button_pressed()
-	if not _check(Jobs.NAME in _tools(), "fresh frozen selection can be reviewed"):
+	if _client.requests.size() != previous + 1 or Jobs.NAME not in _tools():
+		_check(false, _freeze_diagnostic(phase, "fresh frozen selection can be reviewed"))
 		return ""
 	_answer_calls([_call("list", References.TOOL)])
 	var raw := _tool_result("list")
 	var page: Variant = JSON.parse_string(raw) if raw.begins_with("{") else null
-	if not _check(page is Dictionary and not page.get("entries", []).is_empty(), "matching inventory returned a row"):
+	if not _check(page is Dictionary and not page.get("entries", []).is_empty(), phase + ": matching inventory returned a row"):
 		return ""
 	var row: Dictionary = page["entries"][0]
 	_check(Jobs.NAME in row["ops"] and row["coverage"] == "uninspected", "inventory reports available operation without assuming coverage")
 	return row["id"]
+
+
+func _freeze_diagnostic(phase: String, expected: String) -> String:
+	var record: Dictionary = _view._draft_file_references.get(_source, {})
+	var reason := _view.last_intake_error
+	if not record.is_empty() and reason.is_empty():
+		reason = _view._reference_freeze_reason(_source, record, _view._current_reference_profile())
+	var broker := _view._reference_snapshots
+	return "%s: %s (draft=%s, anchored=%s, intake=%s, broker=%s, analysis_enabled=%s, runtime=%s, reason=%s)" % [
+		phase, expected, record.get("state", "missing" if record.is_empty() else "metadata_only"), record.has("selection"),
+		_view._attachment_input_available(), "closed" if broker._pipes.is_empty() else broker._operation,
+		not _controller._isolated_job_opt_in.is_empty(), broker.runtime_issue(), reason.left(160) if not reason.is_empty() else "none"]
 
 
 func _job(input: String, program: String, kind: String = "json") -> Dictionary:
@@ -566,8 +616,8 @@ func _import_preview(job_id: String) -> void:
 		"exact generated PNG bytes copied and imported")
 
 
-func _wait_until(done: Callable) -> void:
+func _wait_until(done: Callable, description: String = "bounded probe, review or cleanup") -> bool:
 	var deadline := Time.get_ticks_msec() + Snapshots.REVIEW_TIMEOUT_MS + 1000
 	while not done.call() and Time.get_ticks_msec() < deadline:
 		await process_frame
-	_check(done.call(), "bounded probe, review or cleanup")
+	return _check(done.call(), description)
