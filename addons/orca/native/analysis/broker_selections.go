@@ -81,8 +81,9 @@ func (b *broker) selectFiles(op *brokerOperation) (string, error) {
 }
 
 type brokerFreezeResult struct {
-	data   []byte
-	status string
+	data      []byte
+	status    string
+	allocated bool
 }
 
 func (b *broker) freeze(op *brokerOperation, token string) (string, error) {
@@ -99,7 +100,9 @@ func (b *broker) freeze(op *brokerOperation, token string) (string, error) {
 	limit := min(brokerFreezeLimit-brokerStopLimit, time.Until(item.expires))
 	result, err := runBrokerWork(op, limit, progress, func(ctx context.Context) brokerFreezeResult {
 		last := -1
+		allocated := false
 		data, status := source.freeze(ctx, func(n int) {
+			allocated = true // Freeze reports progress only after allocating its buffer.
 			if n <= last || int64(n) > item.size {
 				return
 			}
@@ -109,8 +112,13 @@ func (b *broker) freeze(op *brokerOperation, token string) (string, error) {
 			case <-ctx.Done():
 			}
 		})
-		return brokerFreezeResult{data, status}
+		return brokerFreezeResult{data: data, status: status, allocated: allocated}
 	}, func(brokerFreezeResult) { source.close() })
+	if result.allocated && (result.status != "ok" || err != nil || int64(len(result.data)) != item.size) {
+		// A cancelled or failed copy can discard a full private allocation
+		// before it is installed as a snapshot. Count it conservatively.
+		b.retiredBytes += item.size
+	}
 	if result.status == "ok" {
 		source.close()
 		if err == nil && int64(len(result.data)) == item.size {

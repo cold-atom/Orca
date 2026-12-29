@@ -311,7 +311,9 @@ reuse. The existing command and project/Blender grants are independent.
   The guest is single-threaded with 256 MiB linear memory, 32 MiB scratch,
   128 scratch files, at most 128 open virtual handles, 1 MiB combined logs
   and a 10 s deadline. Guest memory excludes broker, compiled module and
-  snapshot overhead. Cancellation, dropped inputs and owner loss interrupt
+  snapshot overhead. The broker returns large retired allocations to the OS
+  between operations once at least 32 MiB of snapshot memory has been retired.
+  Cancellation, dropped inputs and owner loss interrupt
   execution. If cleanup cannot be joined, the worker exits; the editor
   discards unconfirmed output. The installed code never executes Python
   against an unrestricted host interpreter.

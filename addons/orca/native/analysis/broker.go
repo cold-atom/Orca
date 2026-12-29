@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"path/filepath"
+	"runtime/debug"
 	"time"
 )
 
@@ -12,6 +13,7 @@ const (
 	brokerMaxHeldBytes = 320 << 20
 	brokerMaxHeldFiles = 48
 	brokerMaxBatch     = 24
+	brokerReclaimAt    = 32 << 20
 	brokerTTL          = 15 * time.Minute
 	brokerPoll         = 20 * time.Millisecond
 	brokerControlLimit = 5 * time.Second
@@ -21,14 +23,15 @@ const (
 )
 
 type broker struct {
-	pipe        *brokerPipe
-	project     string
-	poll        *time.Ticker
-	selections  map[string]*brokerSelection
-	heldBytes   int64
-	lastSerial  int64
-	exitBy      time.Time
-	workPending bool
+	pipe         *brokerPipe
+	project      string
+	poll         *time.Ticker
+	selections   map[string]*brokerSelection
+	heldBytes    int64
+	retiredBytes int64
+	lastSerial   int64
+	exitBy       time.Time
+	workPending  bool
 
 	python             *pythonRuntime
 	runner             string
@@ -53,6 +56,7 @@ func serveBroker(pipe *brokerPipe) error {
 	defer b.close()
 	for {
 		b.expireSelections()
+		b.reclaimSnapshots()
 		cmd, err := pipe.command()
 		if err != nil {
 			return err
@@ -203,11 +207,24 @@ func (b *broker) drop(token string) {
 	if item := b.selections[token]; item != nil {
 		delete(b.selections, token)
 		b.heldBytes -= item.size
+		b.retiredBytes += int64(len(item.data))
 		item.data = nil
 		if item.source != nil {
 			item.source.close()
 		}
 	}
+}
+
+func (b *broker) reclaimSnapshots() {
+	if b.retiredBytes < brokerReclaimAt {
+		return
+	}
+	// Only run between operations, after a reviewed guest or freeze no
+	// longer holds a snapshot. The pipe stays on the worker, off the editor.
+	// Go's normal GC scavenges small retirements; return large regions now
+	// so the next draft doesn't accumulate old turns' working sets.
+	b.retiredBytes = 0
+	debug.FreeOSMemory()
 }
 
 func (b *broker) applyDrop(cmd brokerCommand) error {

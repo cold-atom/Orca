@@ -331,7 +331,7 @@ func TestBrokerFreezeAndQuota(t *testing.T) {
 	}
 	item.expires = time.Now()
 	b.expireSelections()
-	if b.heldBytes != 0 || len(b.selections) != 0 || item.data != nil {
+	if b.heldBytes != 0 || len(b.selections) != 0 || item.data != nil || b.retiredBytes != 6 {
 		t.Fatal("expiry did not retire the frozen bytes")
 	}
 
