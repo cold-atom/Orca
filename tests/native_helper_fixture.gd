@@ -76,7 +76,7 @@ func _run() -> void:
 	helper.entry = catalog["helpers"][0].duplicate(true)
 	helper.version = "1.4.0"
 	helper.automatic = kind not in ["suppressed", "cancel_before_download", "pdf"]
-	helper.allow_analysis_download = kind in ["analysis", "analysis_bad_arch", "analysis_occupied"]
+	helper.allow_analysis_download = kind in ["analysis", "analysis_bad_arch", "analysis_occupied", "analysis_revoked"]
 	root.add_child(helper)
 	if analysis:
 		check(Helper._platform_entry(normalized).is_empty(), "analysis worker cannot be selected as the credential bridge")
@@ -200,6 +200,17 @@ func _test_analysis(helper: FixtureHelper, kind: String) -> void:
 	for frame in 5: await process_frame
 	var cached := kind == "analysis_cached"
 	check(not helper.busy() and helper.state == "missing" and (not helper.executable().is_empty()) == cached, "analysis startup does not prepare the worker")
+	if kind == "analysis_revoked":
+		var decision := {"approved": true}
+		helper.changed.connect(func():
+			if helper.state == "downloading":
+				decision["approved"] = false)
+		check(not await helper.prepare(func(): return decision["approved"]) and not helper.busy()
+			and helper.state == "missing" and not FileAccess.file_exists(helper._target()),
+			"revocation at download dispatch makes no request or cache entry")
+		check(not DirAccess.dir_exists_absolute(helper._target().get_base_dir().path_join("install-lock")),
+			"revocation releases the owned install lock")
+		return
 	var prepared := await helper.prepare()
 	if kind == "analysis_suppressed":
 		check(not prepared and not DirAccess.dir_exists_absolute(helper.directory), "download suppression stops explicit analysis preparation before creating cache data")

@@ -193,9 +193,9 @@ visibly and are separate from a missing helper.
     The file-reference client pins its broker, which pins the four isolated
     Python modules. The packager checks the complete scripts and Godot UIDs,
     unique source pins, and the dependency catalog's Python version.
-     Portable analysis adds four separate workers, each built with the
-     same embedded interpreter and library. The ZIP includes source, catalog
-     and notices; it contains no native executable, WASM or fetched library.
+    Portable analysis adds four separate workers, each built with the
+    same embedded interpreter and library. The ZIP includes source, catalog
+    and notices; it contains no native executable, WASM or fetched library.
 4. Publish the exact output set under the matching stable GitHub Release:
 
    ```text
@@ -354,6 +354,13 @@ copied from `docs/releases/<tag>.md` in the selected tag. Missing or empty notes
 fail preparation. Its Publish checkbox defaults off. The updater editor case runs
 through the isolated normal-editor runner, matching Tests rather than launching a
 tool Node with `--editor --script`.
+For an analysis-enabled candidate, the native release acceptance matrix
+downloads that one `orca-release` artifact, checks its digest, and tests
+clean install, actual Settings update from the pinned published 1.13.0 ZIP,
+and rollback on both editors. **Qualification** uses the exact selected
+branch commit to stage this matrix without making a tag or publishing.
+Publication still requires an existing stable tag, tag-push Tests and the
+native acceptance results for the packaged artifact.
 Only explicit publication has repository write permission; jobs do
 not commit, tag, push or submit to Godot.
 

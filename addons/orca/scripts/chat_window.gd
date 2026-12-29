@@ -1253,12 +1253,12 @@ func _reference_freeze_reason(path: String, record: Dictionary, profile: String)
 		return FileReferences.WORK_ERROR
 	if record.get("state") == "ready":
 		return ""
+	if not agent_controller.can_freeze_file_references() or not ReferenceSnapshots.supported():
+		return FileReferences.UNAVAILABLE_ERROR
 	if _reference_snapshots.portable_needs_download():
 		return FileReferences.DOWNLOAD_ERROR
 	if record.has("freeze_error"):
 		return record["freeze_error"]
-	if not agent_controller.can_freeze_file_references() or not ReferenceSnapshots.supported():
-		return FileReferences.UNAVAILABLE_ERROR
 	if not record.has("selection") or _reference_profile != profile:
 		return FileReferences.RESELECT_ERROR
 	if path.begins_with("res://") and EditorContext.has_unsaved_file(path):

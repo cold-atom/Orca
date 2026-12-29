@@ -30,7 +30,8 @@ class HelperDownloadTests(unittest.TestCase):
             self.skipTest("Set GODOT_BIN for helper download acceptance")
         with tempfile.TemporaryDirectory(prefix="orca-helper-download-", dir=os.environ.get("ORCA_TEST_TMPDIR")) as temporary:
             for kind in ("background", "success", "redirect", "checksum", "oversized", "disconnect", "bad_redirect", "duplicate_redirect", "cancel", "shutdown", "teardown", "cancel_before_download", "cancel_before_auth", "lock", "cached", "symlink", "retry", "retry_exhausted", "retry_signin", "restore", "restore_missing", "startup_cancelled", "suppressed", "pdf",
-                         "analysis", "analysis_bad_arch", "analysis_suppressed", "analysis_cached", "analysis_occupied"):
+                         "analysis", "analysis_bad_arch", "analysis_suppressed", "analysis_cached", "analysis_occupied",
+                         "analysis_revoked"):
                 if os.environ.get("ORCA_TEST_HELPER_KIND") and kind != os.environ["ORCA_TEST_HELPER_KIND"]:
                     continue
                 with self.subTest(kind=kind):
@@ -119,7 +120,7 @@ class HelperDownloadTests(unittest.TestCase):
                         if kind == "disconnect":
                             self.assertTrue(1 <= len(requests) <= 3)
                         else:
-                            expected = 0 if kind in ("cached", "symlink", "cancel_before_download", "suppressed", "analysis_suppressed", "analysis_cached", "analysis_occupied") else 2 if kind in ("redirect", "retry") else 3 if kind == "retry_exhausted" else 4 if kind == "retry_signin" else 1
+                            expected = 0 if kind in ("cached", "symlink", "cancel_before_download", "suppressed", "analysis_suppressed", "analysis_cached", "analysis_occupied", "analysis_revoked") else 2 if kind in ("redirect", "retry") else 3 if kind == "retry_exhausted" else 4 if kind == "retry_signin" else 1
                             self.assertEqual(len(requests), expected)
                         for path, headers in requests:
                             if kind.startswith("analysis"):

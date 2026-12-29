@@ -83,6 +83,10 @@ class ReleaseTestGateTest(unittest.TestCase):
         self.assertIn("ref: ${{ needs.native-helpers.outputs.source_commit }}", workflow)
         self.assertIn("analysis_workers: ${{ needs.native-helpers.outputs.analysis_workers }}", workflow)
         self.assertIn("ANALYSIS_WORKERS_REQUIRED: ${{ needs.package.outputs.analysis_workers }}", workflow)
+        self.assertIn("!inputs.qualification", workflow)
+        self.assertIn("needs.analysis-release-acceptance.result == 'success'", workflow)
+        self.assertIn("refs/tags/{0}", workflow)
+        self.assertIn("tests/analysis_release_roundtrip.py --prior", workflow)
         self.assertLess(workflow.index("python3 scripts/check_release_tests.py"), workflow.index("gh release create"))
 
     def run_publication(self, files, *, analysis_required="false"):

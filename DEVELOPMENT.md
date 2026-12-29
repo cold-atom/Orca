@@ -4306,9 +4306,13 @@ Decision: use a compact unified diff in the narrow dock and an expanded side-by-
   paths. Verified managed projection with a synthetic account. Authenticated
   PostgreSQL settlement tests passed in the private Cloud source checkout.
 - Passed Linux loopback upgrade from 1.13.0 and rollback on both editors
-  with matching package/companion digests. Fixed updater lock removal for
+  from the SHA-256-verified published prior ZIP, with matching candidate
+  package/companion digests. Fixed updater lock removal for
   the exact owning PID. Root guidance was shortened to restore margin for
   existing hosted 32K Work and large-text cases without changing their budgets.
+- The installed Linux dock retrieved the two reviewed public catalog resources
+  on both editors in native CI, then used the prepared Kaitai reader in a
+  separate approved Run. Declining Share withheld that result.
 
 ### 2026-12-29 — Installed file analysis qualification on one Linux host (unreleased)
 

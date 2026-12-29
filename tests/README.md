@@ -25,7 +25,8 @@ in the imported disposable copy, with `XDG_DATA_HOME` set to
 Build the guest and native companion as described in the
 [native guide](../addons/orca/native/README.md#isolated-python-analysis).
 The native tests require a temporary directory on a supported local filesystem
-and no provider, installed host Python for the worker, or system package setup.
+and use no provider. The Python test driver starts the compiled worker,
+which needs no system Python packages.
 
 ```bash
 go -C addons/orca/native/analysis test -mod=readonly ./...
@@ -42,6 +43,19 @@ the actual companion digest, approval/denial paths, pending-Run invalidation,
 multi-input order, previews, import/revert, Stop and managed request projection
 with a synthetic account. `--missing-runtime` omits the cached portable worker
 and checks the suppressed download fails closed. Run both 4.7.2 and 4.8.
+
+To qualify the exact release artifact, use the published prior ZIP and the
+new candidate ZIP plus its matching analysis asset:
+
+```bash
+python3 -B tests/analysis_release_roundtrip.py --prior orca-v1.13.0.zip \
+  --candidate orca-v1.14.0.zip --analysis-worker analysis_worker_linux.x86_64
+```
+
+This validates both archives, performs an actual Settings-confirmed update
+over loopback, observes an independent editor relaunch and offline worker
+preflight, and rolls back while checking both manifests, project bytes and
+History. Do not use a working project or an untrusted ZIP.
 
 ## Installed Python analysis (experimental Linux x86-64)
 
