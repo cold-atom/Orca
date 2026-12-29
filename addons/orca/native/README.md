@@ -189,7 +189,8 @@ nor downloaded reader code are compiled into the worker.
 The verified companion handles metadata selection, explicit Freeze, private
 memory snapshots, approval handshakes and result validation. It supports
 eligible local Linux ext4/XFS/Btrfs/tmpfs mounts, Windows NTFS fixed drives
-and macOS APFS. See [snapshot qualifications](../../../SECURITY.md) for the
+with usable per-file change-journal records, and macOS APFS. See
+[snapshot qualifications](../../../SECURITY.md) for the
 platform-specific checks. Each job has a fresh WASI instance. Only virtual
 files exist in the guest. Its single mutable directory `/work` is private
 memory, not a host directory. The release catalog pins the entire executable

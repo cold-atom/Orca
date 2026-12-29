@@ -14,17 +14,21 @@ from pathlib import Path
 from fixtures.pdf_fixture import encrypted_pdf, sample_pdf, text_pdf
 
 HEADER = struct.Struct("<4sII")
+WATCHDOG_TEST_TIMEOUT = 15  # Native 13 s hard limit plus process startup/exit slack.
 
 
 class PdfWorkerTest(unittest.TestCase):
     def invoke(self, args: dict, source: bytes | None = None) -> tuple[dict, bytes]:
         source = sample_pdf() if source is None else source
         request = json.dumps(args).encode("utf-8")
-        return self.exchange(HEADER.pack(b"OPD1", len(request), len(source)) + request + source)
+        frame = HEADER.pack(b"OPD1", len(request), len(source)) + request + source
+        if args.get("action") == "render":
+            return self.exchange(frame, timeout=WATCHDOG_TEST_TIMEOUT)
+        return self.exchange(frame)
 
-    def exchange(self, frame: bytes) -> tuple[dict, bytes]:
+    def exchange(self, frame: bytes, *, timeout: int = 12) -> tuple[dict, bytes]:
         result = subprocess.run([WORKER, "--inspect-pdf-v1"], input=frame,
-                                capture_output=True, timeout=12, check=True)
+                                capture_output=True, timeout=timeout, check=True)
         self.assertEqual(result.stderr, b"")
         magic, size, pixels = HEADER.unpack_from(result.stdout)
         self.assertEqual(magic, b"OPD1")
@@ -77,6 +81,7 @@ class PdfWorkerTest(unittest.TestCase):
         start = time.monotonic()
         report, pixels = self.invoke({"action": "render", "start_page": 2})
         print(f"PDF render including worker startup: {time.monotonic() - start:.3f}s", flush=True)
+        self.assertNotIn("error", report)
         self.assertEqual((report["page"], report["width"], report["height"]), (2, 1200, 800))
         self.assertTrue(pixels.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertEqual(struct.unpack_from(">II", pixels, 16), (report["width"], report["height"]))
@@ -136,7 +141,7 @@ class PdfWorkerTest(unittest.TestCase):
         with subprocess.Popen([WORKER, "--inspect-pdf-v1"], stdin=subprocess.PIPE,
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
             try:
-                self.assertEqual(proc.wait(timeout=12), 3)
+                self.assertEqual(proc.wait(timeout=WATCHDOG_TEST_TIMEOUT), 3)
             finally:
                 if proc.poll() is None:
                     proc.kill()

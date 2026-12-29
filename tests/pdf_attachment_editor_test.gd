@@ -5,6 +5,7 @@ const ChatScene = preload("res://addons/orca/scenes/chat_window.tscn")
 const Config = preload("res://addons/orca/scripts/config.gd")
 const Controller = preload("res://addons/orca/scripts/agent_controller.gd")
 const Manager = preload("res://addons/orca/scripts/attachment_manager.gd")
+const PdfWorker = preload("res://addons/orca/scripts/pdf_attachment_worker.gd")
 const Files = preload("res://addons/orca/scripts/text_attachments.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const Vision = preload("res://addons/orca/scripts/image_capability.gd")
@@ -85,8 +86,8 @@ func _select(paths: Array[String]) -> void:
 	picker.files_selected.emit(PackedStringArray(paths))
 
 
-func _request_after(count: int) -> Dictionary:
-	var deadline := Time.get_ticks_msec() + 12000
+func _request_after(count: int, timeout_ms: int) -> Dictionary:
+	var deadline := Time.get_ticks_msec() + timeout_ms
 	while _client.bodies.size() == count and _controller.is_busy() and Time.get_ticks_msec() < deadline:
 		await process_frame
 	_check(_client.bodies.size() == count + 1, "exactly one outgoing continuation after a complete batch")
@@ -97,10 +98,10 @@ func _call(id: String, args: Dictionary) -> Dictionary:
 	return {"id": id, "type": "function", "function": {"name": Manager.NAME, "arguments": JSON.stringify(args)}}
 
 
-func _invoke(calls: Array) -> Dictionary:
+func _invoke(calls: Array, timeout_ms: int = 12000) -> Dictionary:
 	var count := _client.bodies.size()
 	_client.answer({"tool_calls": calls})
-	return await _request_after(count)
+	return await _request_after(count, timeout_ms)
 
 
 func _report(message: Dictionary) -> Dictionary:
@@ -205,7 +206,7 @@ func _test_picker_and_plan() -> bool:
 	var response := await _invoke([
 		_call("render", {"action": "render", "id": attachment, "start_page": 2}),
 		_call("forged", {"action": "info", "id": "f".repeat(24), "path": _external}),
-	])
+	], PdfWorker.RENDER_DEADLINE_MS + 1500)
 	if response.is_empty(): return false
 	var messages: Array = response["messages"]
 	var evidence = messages[-1]["content"]
@@ -312,8 +313,8 @@ func _test_text_and_stop(settings: EditorSettings) -> void:
 	body = await _invoke([_call("list_unload", {"action": "list"})])
 	if body.is_empty(): return
 	attachment = _report(body.messages.back()).get("files", [{}])[0].get("id", "")
-	_client.answer({"tool_calls": [_call("unload_read", {"action": "read", "id": attachment})]})
+	_client.answer({"tool_calls": [_call("unload_render", {"action": "render", "id": attachment, "start_page": 2})]})
 	pid = _controller.attachments._pdf_worker._process.get("pid", 0)
 	_view.queue_free()
 	for frame in 4: await process_frame
-	_check(pid > 0 and not DirAccess.dir_exists_absolute("/proc/%d" % pid), "dock unload stops and reaps its PDF worker")
+	_check(pid > 0 and not DirAccess.dir_exists_absolute("/proc/%d" % pid), "dock unload stops and reaps its PDF render worker")

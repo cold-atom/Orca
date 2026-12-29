@@ -55,7 +55,10 @@ python3 -B tests/analysis_release_roundtrip.py --prior orca-v1.13.0.zip \
 This validates both archives, performs an actual Settings-confirmed update
 over loopback, observes an independent editor relaunch and offline worker
 preflight, and rolls back while checking both manifests, project bytes and
-History. Do not use a working project or an untrusted ZIP.
+History. The fixture verifies the initial editors' exit statuses. For editors
+relaunched by the updater it requires a shutdown receipt and observes process
+exit; it cannot verify their final exit status. Do not use a working project
+or an untrusted ZIP.
 
 ## Installed Python analysis (experimental Linux x86-64)
 

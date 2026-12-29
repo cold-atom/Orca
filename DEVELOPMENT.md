@@ -2510,11 +2510,14 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
   pipes (`OPD1`). The editor remains responsive during parsing/rendering. No
   input filename, extra path or command is sent. Only one owned worker per
   controller is active; Stop/unload closes or kills it and drains no raw
-  diagnostics into the editor. The subprocess watchdog (10 s) also covers orphan
-  pipes. `addons/orca/native/pdf/` limits the interpreter to 256 MiB of linear
-  memory and seven seconds per operation. The worker has no guest filesystem,
-  live descriptors, environment, network or process hooks. Guest aborts and
-  exceeded limits return explicit failure.
+  diagnostics into the editor. `addons/orca/native/pdf/` limits the interpreter
+  to 256 MiB of linear memory. Metadata, read and search have a 7 s operation
+  deadline; a single-page render has 10 s for cold interpreter startup and
+  rasterization. An unconditional 13 s process watchdog starts before pipe intake
+  and covers stalled replies and owner loss. The editor waits at most 10.5 s for
+  text operations and 13.5 s for renders, observing cancellation throughout.
+  The worker has no guest filesystem, live descriptors, environment, network
+  or process hooks. Guest aborts and exceeded limits return explicit failure.
 - Rendering is a read-only `inspect_attachment` action for a specific page.
   The controller enforces the same confirmed, turn-fixed vision policy as
   ordinary images independently of Agent readiness. Private image evidence
