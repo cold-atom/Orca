@@ -155,8 +155,12 @@ func _test_dirty_scene() -> void:
 	_expect(_scene_path in EditorContext.capture().get("unsaved_scenes", []), "captured editor context should include the dirty scene")
 	var inspection := Tools.execute_tool("inspect_scene", {"filepath": _scene_path})
 	_expect(not inspection.get("success", true), "saved-scene inspection should reject dirty editor state")
-	var proposal := SceneProposal.prepare("dirty-scene", _read(_scene_path).sha256_text(), _scene_path, [{"operation": "add_node", "parent_path": ".", "node_name": "Child", "node_type": "Node"}])
-	_expect(not proposal.get("success", true) and str(proposal.get("error", "")).contains("unsaved"), "structured scene proposals should reject dirty editor state")
+	var saved_scene := _read(_scene_path)
+	var proposal := SceneProposal.prepare("dirty-scene", saved_scene.sha256_text(), _scene_path, [{"operation": "add_node", "parent_path": ".", "node_name": "Child", "node_type": "Node"}])
+	_expect(not proposal.get("success", true) and proposal.get("scene_failure") == "open_scene_unsupported",
+		"closed-tab add_node should reject the dirty open scene: " + str(proposal.get("error", "")))
+	_expect(_scene_path in EditorInterface.get_unsaved_scenes() and _read(_scene_path) == saved_scene,
+		"the blocked proposal should preserve the unsaved state and saved bytes")
 	var service := GameProcessService.new()
 	var run_result := service.start_current_scene()
 	_expect(not run_result.get("success", true) and str(run_result.get("content", "")).contains("unsaved"), "running the current scene should reject dirty editor state")

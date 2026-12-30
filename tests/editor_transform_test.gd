@@ -185,7 +185,10 @@ func _test_unsaved_workflow(scene: Node2D, target: Node2D, other: Node2D) -> voi
 	await _settle()
 	_check(GAME in EditorInterface.get_unsaved_scenes(), "live baseline fixture must begin with actual unsaved native edits")
 	var structural := Tools.prepare_reviewed_change("propose_scene_changes", "dirty_add", {"scene_path": GAME, "base_hash": disk_before.sha256_text(), "operations": [{"operation": "add_node", "parent_path": ".", "node_name": "NewChild", "node_type": "Node2D"}]})
-	_check(not structural.get("success", true) and str(structural.get("error", "")).contains("unsaved"), "structural changes must retain the dirty-scene guard")
+	_check(not structural.get("success", true) and structural.get("scene_failure") == "open_scene_unsupported",
+		"generic add_node must be blocked in the dirty open scene: " + str(structural.get("error", "")))
+	_check(not scene.has_node("NewChild") and GAME in EditorInterface.get_unsaved_scenes() and FileAccess.get_file_as_string(GAME) == disk_before,
+		"the blocked proposal must leave the scene dirty without adding a node or changing the saved file")
 	var no_op := Tools.prepare_reviewed_change("propose_scene_changes", "same_live", _arguments("./Coins/Coin2", "position", {"type": "Vector2", "x": 87, "y": 106}))
 	_check(no_op.get("success", false) and no_op.get("no_changes", false), "no-op detection must use the live value even when disk differs")
 	var disk_value := Tools.prepare_reviewed_change("propose_scene_changes", "different_live", _arguments("./Coins/Coin2", "position", {"type": "Vector2", "x": original_position.x, "y": original_position.y}))
