@@ -213,6 +213,9 @@ jobs:
           python3 tests/run_editor_test.py pdf_attachment_editor_test.gd
           python3 tests/run_editor_test.py media_attachment_editor_test.gd
           python3 tests/run_editor_test.py asset_attachment_editor_test.gd
+          ORCA_TEST_MANAGED_ATTACHMENTS=1 python3 tests/run_editor_test.py pdf_attachment_editor_test.gd
+          ORCA_TEST_MANAGED_ATTACHMENTS=1 python3 tests/run_editor_test.py media_attachment_editor_test.gd
+          ORCA_TEST_MANAGED_ATTACHMENTS=1 python3 tests/run_editor_test.py asset_attachment_editor_test.gd
           python3 tests/run_editor_test.py native_audio_editor_test.gd
           python3 tests/run_editor_test.py auto_apply_editor_test.gd
           python3 tests/run_editor_test.py remembered_edit_editor_test.gd

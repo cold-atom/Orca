@@ -98,7 +98,6 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_instance_removal": typeof(record.get("instance_removal")) == TYPE_BOOL and record.get("instance_removal") == true,
 		"hosted_local_asset_import": typeof(record.get("local_asset_import")) == TYPE_BOOL and record.get("local_asset_import") == true,
 		"hosted_asset_references": typeof(record.get("asset_references")) == TYPE_BOOL and record.get("asset_references") == true,
-		"hosted_text_attachments": typeof(record.get("text_attachments")) == TYPE_BOOL and record.get("text_attachments") == true,
 		"hosted_file_references": not principal.is_empty() and typeof(record.get("file_references")) == TYPE_BOOL and record["file_references"],
 		"hosted_isolated_analysis": not principal.is_empty() and typeof(record.get("isolated_analysis")) == TYPE_BOOL and record["isolated_analysis"],
 		"hosted_configured_commands": typeof(record.get("configured_commands")) == TYPE_BOOL and record.get("configured_commands") == true,
@@ -112,6 +111,8 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_available": record.get("availability", "") == "available",
 		"hosted_pricing": record.get("pricing", {}).duplicate(true)
 	}
+	for capability in CloudProvider.ATTACHMENT_CAPABILITIES:
+		result["hosted_" + capability] = not principal.is_empty() and record.get(capability) is bool and record[capability]
 	return result
 
 

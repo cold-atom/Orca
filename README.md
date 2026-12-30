@@ -35,10 +35,10 @@ Orca is an MIT-licensed AI agent built directly into the Godot editor. It combin
 
 Connect an **Orca Cloud account**, bring your own provider API key, or use a local model through **Ollama**, **LM Studio**, or another OpenAI-compatible server. Orca keeps the workflow visible: it shows what it is inspecting, validates supported edits, and applies changes under your chosen edit permissions.
 
-**1.14.0 candidate — Agent File Analysis** lets an Agent combine Godot inspection
+**1.14.0 — Agent File Analysis** lets an Agent combine Godot inspection
 with short Python programs for unfamiliar files. Review the program, run it
-locally and choose which results to share. See the [candidate changelog](CHANGELOG.md#1140)
-or [download the latest published release](https://github.com/cold-atom/Orca/releases/latest).
+locally and choose which results to share. See the [1.14.0 changelog](CHANGELOG.md#1140)
+and [release notes](docs/releases/v1.14.0.md).
 For Windows updates from 1.13.0, use the [manual upgrade](docs/UPDATES.md#windows-upgrading-from-1130).
 
 > Orca is not a general chatbot placed beside Godot. It is a Godot development tool designed around scenes, scripts, resources, project settings, editor state, and safe project changes.

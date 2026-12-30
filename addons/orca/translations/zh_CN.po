@@ -2037,8 +2037,8 @@ msgstr "不超过 8 MiB 的 PDF 可在发送轮次中使用附件工具查看。
 msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
 msgstr "发送后按需检查 PDF。模型可在本轮请求元数据、文本或指定页面的图像。仅含图像的页面需要支持图像输入的模型，或者改用可搜索的 PDF。目前不支持本地 OCR。"
 
-msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
-msgstr "PDF 需要启用了 Agent 工具的自带密钥模型或本地模型。请选择兼容的模型或移除 PDF。草稿已保留。"
+msgid "PDFs need a model with PDF inspection tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "检查 PDF 需要支持 PDF 检查工具的模型。请选择兼容的模型或移除 PDF。草稿已保留。"
 
 msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
 msgstr "PDF 功能需要经过验证的 Orca PDF 处理组件。草稿已保留。"
@@ -4062,8 +4062,8 @@ msgstr "列出资产结构"
 msgid "Inspect ZIP entry"
 msgstr "检查 ZIP 条目"
 
-msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
-msgstr "结构化资产需要支持代理工具的自带密钥或本地模型。已保留草稿。"
+msgid "Structured assets need a model with structured asset inspection tools. Your draft has been kept."
+msgstr "结构化资产需要支持结构化资产检查工具的模型。已保留草稿。"
 
 msgid "Attach up to four non-image files or scripts combined."
 msgstr "非图像文件和脚本合计最多可附加四个。"
@@ -4095,8 +4095,8 @@ msgstr "测量音频电平"
 msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
 msgstr "检查媒体需要 Orca 验证的 Linux 媒体处理程序。已保留草稿。"
 
-msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
-msgstr "媒体附件需要支持代理工具的自带密钥或本地模型。请选择兼容模型或移除媒体文件。已保留草稿。"
+msgid "Media needs a model with media inspection tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "检查媒体需要支持媒体检查工具的模型。请选择兼容模型或移除媒体文件。已保留草稿。"
 
 msgid "Attach up to four text files, PDFs, media files and scripts combined."
 msgstr "文本文件、PDF、媒体文件和脚本合计最多可附加四个。"

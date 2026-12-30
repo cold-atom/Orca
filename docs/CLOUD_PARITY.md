@@ -51,6 +51,21 @@ estimates normalize those tiers, and completed gateway requests can report the
 settled charge directly. The managed model remains ready automatically; a profile
 change asks for a model refresh rather than a user compatibility probe.
 
+## Attachment inspection
+
+An available, entitled Agent-ready Cloud model advertises `text_attachments`,
+`pdf_attachments`, `media_attachments` and `asset_attachments` as separate
+authenticated Booleans. The editor offers `inspect_attachment` only for the
+active supported snapshots and checks the relevant flags again at execution
+and before sending evidence. A flag for one attachment type does not enable
+another. PDF pages and video frames additionally need confirmed vision.
+
+Godot holds the original files and runs the local inspectors. The gateway
+validates the tool schemas and calls and forwards bounded text and selected
+still images. Completed tool pairs and their private evidence are retired
+from later Cloud requests. Direct OpenAI WAV input is a separate route;
+Cloud media inspection uses the local media companion.
+
 ## Reviewed file analysis
 
 An Agent-ready Cloud model must advertise the literal Boolean `file_references`
@@ -71,9 +86,8 @@ An advertisement never supplies local execution, Share or edit permission.
 The capability checks use the authenticated model and account bound to the turn.
 Old or malformed catalog fields leave the new tools unavailable; Chat-only
 profiles and History cannot authorize them. Settled tool pairs and live IDs
-cannot be replayed. Managed large-text attachments retain their separate
-`text_attachments` gate; the file-analysis flags do not enable PDF, media
-or structured asset inspection.
+cannot be replayed. File analysis and attachment inspection have independent
+catalog gates.
 
 ## Grouped project deletion
 
@@ -83,6 +97,12 @@ and advertise the strict boolean `orca.grouped_deletion` alongside
 projects settled grouped calls to receipts and rejects unsupported grouped
 calls before admitting them to an active tool batch. The same Work review
 and reference checks apply on every route.
+
+The separate `orca.live_sprite_addition` flag alongside `scene_authoring`
+enables `add_sprite_2d` in an eligible open 2D scene. The Cloud API admits the
+bounded texture path, position and optional scale. The editor checks saved
+and live state, applies only after exact review, and owns Undo and save
+status. Older catalogs retain the existing scene-operation schemas.
 
 ## Verification and delivery
 
@@ -96,6 +116,8 @@ Undo/Redo, public saving, a real owned startup process and follow-up context. It
 legacy 64k branch exercises context-pressure finalization and persistent bounded
 goal/report summaries without restoring live authority.
 
-New API profiles and the plugin changes require coordinated delivery and refreshed
-catalogs. Documentation-backed capacities and synthetic protocol/editor tests do
-not establish live visual placement quality or near-capacity provider acceptance.
+Deliver the matching backend and plugin source before running the production
+parity check, then deploy the gateway and refresh catalogs for the released
+plugin. The file workflow additions need no database migration or model-profile
+republication. Synthetic protocol/editor tests do not establish live model
+quality or near-capacity provider acceptance.

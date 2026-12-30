@@ -2037,8 +2037,8 @@ msgstr "8 MiB 以下の PDF を、添付ツールで送信したターン中に�
 msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
 msgstr "送信後、必要に応じて PDF を確認します。このターン中、モデルはメタデータやテキスト、選択したページの画像を取得できます。画像のみのページには画像入力対応モデルか検索可能な PDF が必要です。ローカル OCR は利用できません。"
 
-msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
-msgstr "PDF には、エージェントツールを使える独自 API キーのモデルまたはローカルモデルが必要です。対応モデルを選ぶか PDF を削除してください。下書きは保持されています。"
+msgid "PDFs need a model with PDF inspection tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "PDF を調べるには、PDF の検査ツールに対応したモデルが必要です。対応モデルを選ぶか PDF を取り除いてください。下書きは保持されています。"
 
 msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
 msgstr "PDF を使うには、Orca の検証済み PDF 処理コンポーネントが必要です。下書きは保持されています。"
@@ -4062,8 +4062,8 @@ msgstr "アセットの構造を一覧表示"
 msgid "Inspect ZIP entry"
 msgstr "ZIP エントリを調べる"
 
-msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
-msgstr "構造化アセットには、エージェントツールに対応した BYOK またはローカルモデルが必要です。下書きは保持されています。"
+msgid "Structured assets need a model with structured asset inspection tools. Your draft has been kept."
+msgstr "構造化アセットを調べるには、構造化アセットの検査ツールに対応したモデルが必要です。下書きは保持されています。"
 
 msgid "Attach up to four non-image files or scripts combined."
 msgstr "画像以外のファイルとスクリプトを合わせて 4 個まで添付できます。"
@@ -4095,8 +4095,8 @@ msgstr "音声レベルを測定"
 msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
 msgstr "メディア検査には Orca で検証済みの Linux 用メディア処理プログラムが必要です。下書きは保持されています。"
 
-msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
-msgstr "メディアの利用にはエージェントツールに対応した BYOK またはローカルモデルが必要です。対応モデルを選ぶか、メディアファイルを取り除いてください。下書きは保持されています。"
+msgid "Media needs a model with media inspection tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "メディアを調べるには、メディアの検査ツールに対応したモデルが必要です。対応モデルを選ぶか、メディアファイルを取り除いてください。下書きは保持されています。"
 
 msgid "Attach up to four text files, PDFs, media files and scripts combined."
 msgstr "テキストファイル、PDF、メディア、スクリプトを合わせて 4 個まで添付できます。"

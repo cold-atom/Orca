@@ -6,6 +6,10 @@ configured commands. It builds on the project-editing features of
 [1.11.0](../CHANGELOG.md#1110---2026-12-05) and the Work completion and linked-edit
 auto-save improvements in [1.12.0](../CHANGELOG.md#1120).
 
+[Orca 1.14.0](../CHANGELOG.md#1140) adds reviewed deletion of several files
+in one action and [direct Sprite2D placement](#place-an-image-in-the-current-2d-scene).
+Managed models require the matching Orca Cloud rollout and refreshed catalog.
+
 ## Choose the editing workflow once
 
 **Review edits** shows each original proposal. **Auto apply** authorizes supported

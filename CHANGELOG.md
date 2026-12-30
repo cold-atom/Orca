@@ -4,24 +4,34 @@ All notable changes to Orca are documented in this file.
 
 ## 1.14.0
 
-**Agent File Analysis** · Release candidate for Godot 4.7.2 and 4.8.
+**Agent File Analysis** for Godot 4.7.2 and 4.8.
+
+### Added
 
 - **Experimental isolated file analysis** for eligible Work sessions. The optional verified companion runs Python locally in WebAssembly on Linux/Windows x86-64 and macOS Intel/Apple Silicon. Review programs that inspect up to four frozen files (128 MiB combined), then choose whether to share structured evidence or a PNG preview. Includes standalone SQLite, XML and setup diagnostics. Library and documentation requests use a fixed, discoverable catalog. Off by default.
-- Managed models require a matching Cloud deployment and refreshed catalog. File listing, isolated analysis and project publication have separate capability checks.
-- Added TrustedRouter and MartLLM provider support.
-- Corrected updater lock cleanup after a successful rollback.
-- Improved compressed audio timing, late indexed video sampling and portrait H.264 decoding. Mislabeled PDFs are rejected at text intake. OpenAI model discovery filters eligible IDs before applying its result cap.
-- File copies expire independently. Attachment cards show their routes and operation labels; History checks private attachment fields consistently and retires echoed tool handles. Mixed file investigations can retain evidence reads under context pressure, and read-only batches save History once.
-- History fits large conversations with less repeated validation and serialization, preserving the existing storage cap and recovery checkpoints.
 - Attach unfamiliar formats as file references. Eligible Agents can list bounded file details for one turn. In Work, **Freeze** keeps the selected revision in a private temporary copy; file contents stay on the computer until you share evidence.
 - Choose **Freeze multiple files…** in Work to review up to four exact selections at once. Completed copies stay ready if a subsequent copy is cancelled or fails.
-- Attach PDFs in Plan or Work with a compatible BYOK or local Agent. Ask for metadata, page counts, text ranges and literal search. Vision-capable models can inspect selected rendered pages. PDFs are processed locally for one turn, with no raw upload or local OCR.
-- Inspect selected frames in indexed MP4 and WebM up to five minutes long (16 MiB per file), and bounded audio levels, with the separately provisioned experimental Linux x86-64 media worker. A distinct, confirmed direct-input route sends one eligible PCM WAV to OpenAI `gpt-audio-1.5` for a text reply.
-- Inspect GLB/glTF declarations, TTF/OTF tables and ZIP entries with compatible local or BYOK Agents, without loading project resources or extracting archives.
+- Attach UTF-8 documents, code, logs and structured data with the paperclip or drag project files from Godot’s FileSystem into chat. Preview small text snapshots before sending and in History. Combine up to four text files or script references with up to four images on a vision-capable model. Inline text also works with text-only models.
 - In Plan or Work, compatible Agent models can search and read numbered excerpts from attached UTF-8 files over 64 KiB through 1 MiB. Large files stay in memory for one turn. Reattach for later questions.
-- Attach UTF-8 documents, code, logs and structured data with the paperclip or drag project files from Godot’s FileSystem into chat. Preview text before sending and in History. Combine up to four text files or script references with up to four images on a vision-capable model. Text files also work with text-only models.
-- A locally blocked attachment send keeps the draft out of History and future model input. An explicit retry after a failure before tools uses the current draft once.
+- Attach PDFs in Plan or Work with a compatible Agent. Ask for metadata, page counts, text ranges and literal search. Vision-capable models can inspect selected rendered pages. The verified worker is prepared on first eligible use in official installs. PDFs are processed locally for one turn, with no raw upload or local OCR.
+- Inspect selected frames in indexed MP4 and WebM up to five minutes long (16 MiB per file), and bounded audio levels, with the separately provisioned experimental Linux x86-64 media worker. A distinct, confirmed direct-input route sends one eligible PCM WAV to OpenAI `gpt-audio-1.5` for a text reply.
+- Inspect GLB/glTF declarations, TTF/OTF tables and ZIP entries with compatible Agents, without loading project resources or extracting archives.
+- Review deletion of several project files in one action or add an imported image as a Sprite2D in an eligible open 2D scene. Direct Sprite2D placement uses one Godot Undo action.
+- Added TrustedRouter and MartLLM provider support.
 - [#25](https://github.com/cold-atom/Orca/issues/25): Hover over a user or Orca message or focus it with the keyboard to see its timestamp. Hover over the time for the full date, time and zone. Saved conversations retain their original message times.
+
+### Changed
+
+- With the matching Cloud deployment and a refreshed model catalog, eligible managed models support local file inspection, isolated analysis, grouped project deletion and direct Sprite2D placement. Attachment types, file listing, analysis and project publication have separate capability checks.
+- File copies expire independently. Attachment cards show their routes and operation labels; History checks private attachment fields consistently and retires echoed tool handles. Mixed file investigations can retain evidence reads under context pressure, and read-only batches save History once.
+- History fits large conversations with less repeated validation and serialization, preserving the existing storage cap and recovery checkpoints.
+- Orca wears the Santa hat in the dock and About page only from December 24 through 26.
+
+### Fixed
+
+- A locally blocked attachment send keeps the draft out of History and future model input. An explicit retry after a failure before tools uses the current draft once.
+- Improved compressed audio timing, late indexed video sampling and portrait H.264 decoding. Mislabeled PDFs are rejected at text intake. OpenAI model discovery filters eligible IDs before applying its result cap.
+- Corrected updater lock cleanup after a successful rollback and fixed editor-exit verification for subsequent Windows updates. On Windows, [upgrade from 1.13.0 manually](docs/UPDATES.md#windows-upgrading-from-1130).
 
 ## 1.13.0
 

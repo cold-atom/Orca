@@ -140,10 +140,13 @@ func _test_animated_empty_logo(view) -> void:
 	if logo.texture is AtlasTexture:
 		_expect(logo.texture.region.size == Vector2(194, 144), "animated Orca frames should preserve the SVG aspect ratio")
 		var frame: int = logo._frame
-		logo._set_month(Time.MONTH_NOVEMBER)
-		_expect(logo._hat == null and logo.texture.margin == Rect2(), "November uses the original animation")
-		logo._set_month(Time.MONTH_DECEMBER)
-		_expect(logo._hat != null and logo.texture.margin.position.y > 0, "December makes room for the imported hat")
+		logo._set_date(Time.MONTH_NOVEMBER, 24)
+		_expect(logo._hat == null and logo.texture.margin == Rect2(), "November 24 uses the original animation")
+		logo._set_date(Time.MONTH_DECEMBER, 23)
+		_expect(logo._hat == null and logo.texture.margin == Rect2(), "December 23 uses the original animation")
+		for day in range(24, 27):
+			logo._set_date(Time.MONTH_DECEMBER, day)
+			_expect(logo._hat != null and logo.texture.margin.position.y > 0, "December %d makes room for the imported hat" % day)
 		for index in logo.FRAME_COUNT:
 			logo._set_frame(index)
 			var rect: Rect2 = logo._hat_rect()
@@ -156,8 +159,8 @@ func _test_animated_empty_logo(view) -> void:
 			if rect.has_area():
 				_expect(rect.position.y >= -logo.HEADROOM and rect.end.y <= 122, "the hat should stay above the water and inside the logo slot")
 		logo._set_frame(frame)
-		logo._set_month(Time.MONTH_JANUARY)
-		_expect(logo._hat == null and logo.texture.margin == Rect2(), "January restores the unpadded animation")
+		logo._set_date(Time.MONTH_DECEMBER, 27)
+		_expect(logo._hat == null and logo.texture.margin == Rect2(), "December 27 restores the unpadded animation")
 		logo._refresh_season()
 
 

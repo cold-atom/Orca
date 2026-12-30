@@ -3,6 +3,9 @@ extends "res://addons/orca/scripts/providers/provider_base.gd"
 
 const ORIGIN := "https://cloud.aiorca.dev"
 const BASE_URL := ORIGIN + "/v1"
+# Managed attachment inspection uses distinct catalog flags for each local route.
+const ATTACHMENT_TOOL := "inspect_attachment"
+const ATTACHMENT_CAPABILITIES := ["text_attachments", "pdf_attachments", "media_attachments", "asset_attachments"]
 # Managed protocol names; keep in sync with file_references.gd and isolated_job_proposal.gd.
 const FILE_REFERENCE_TOOL := "list_file_references"
 const ISOLATED_IMPORT_TOOL := "propose_isolated_artifact_import"
@@ -14,7 +17,6 @@ const HISTORY_CAPABILITIES := {
 	"save_external_text": "hosted_external_text_save",
 	"import_local_asset": "hosted_local_asset_import",
 	"find_reference_assets": "hosted_asset_references",
-	"inspect_attachment": "hosted_text_attachments",
 	"run_configured_command": "hosted_configured_commands",
 	"propose_file_operation": "hosted_project_files",
 	"find_project_files": "hosted_project_exploration",
@@ -131,7 +133,7 @@ static func _advertises(config: Dictionary, capability: String) -> bool:
 	return typeof(config.get(capability)) == TYPE_BOOL and config[capability]
 
 
-static func supports_file_references(config: Dictionary) -> bool:
+static func _verified_agent_profile(config: Dictionary) -> bool:
 	# This checks the captured profile. The controller and transport separately
 	# check the live account and the controller owns all local permissions.
 	var principal = config.get("hosted_identity")
@@ -145,8 +147,16 @@ static func supports_file_references(config: Dictionary) -> bool:
 		and _valid_capability_version(version) and verified is String and verified == version \
 		and policy is Dictionary and policy.get("version") in ["utf8-conservative-v2"] \
 		and _advertises(config, "hosted_agent_ready") and _advertises(config, "hosted_tools") \
-		and _advertises(config, "hosted_allowed") and _advertises(config, "hosted_available") \
-		and _advertises(config, "hosted_file_references")
+		and _advertises(config, "hosted_allowed") and _advertises(config, "hosted_available")
+
+
+static func supports_attachment(config: Dictionary, capability: String) -> bool:
+	return capability in ATTACHMENT_CAPABILITIES and _verified_agent_profile(config) \
+		and _advertises(config, "hosted_" + capability)
+
+
+static func supports_file_references(config: Dictionary) -> bool:
+	return _verified_agent_profile(config) and _advertises(config, "hosted_file_references")
 
 
 static func supports_isolated_analysis(config: Dictionary) -> bool:
@@ -171,12 +181,9 @@ static func _supports_history_call(function: Dictionary, config: Dictionary, act
 	# These exact IDs, arguments, and results are turn-scoped even on catalogs
 	# that support the same function in the next turn. Keep the active pair
 	# intact even on denial; the transport checks its allowed disclosure.
-	if is_file_analysis_tool(name):
+	if name == ATTACHMENT_TOOL or is_file_analysis_tool(name):
 		return active
 	if HISTORY_CAPABILITIES.has(name) and not _advertises(config, HISTORY_CAPABILITIES[name]): return false
-	# Settled attachment calls have scrubbed arguments, so replaying them is
-	# neither useful nor compatible with the older text-only action contract.
-	if name == "inspect_attachment" and function.get("arguments") == "{}": return false
 	if name not in ["import_local_asset", "inspect_scene", "list_directory", "propose_scene_changes", "propose_file_operation"]: return true
 	var raw = function.get("arguments")
 	if not raw is String or raw.length() > 128 * 1024: return false
@@ -215,7 +222,7 @@ static func _historical_receipt(name: String, receipt: String) -> String:
 			return "Earlier external text save: saved outside the project." if saved else "Earlier external text save: no confirmed save in this receipt."
 		"import_local_asset": return "Earlier local asset import. Check the current project for the imported files."
 		"find_reference_assets": return "Earlier search of local asset reference folders. The filenames are unavailable in this request."
-		"inspect_attachment": return "Earlier attachment inspection. Reattach for further inspection."
+		ATTACHMENT_TOOL: return "Earlier attachment inspection. Reattach for further inspection."
 		"run_configured_command": return "Earlier configured command attempt. The original result is unavailable in this request."
 		"propose_file_operation": return "Earlier project file operation. Inspect the current project before relying on its outcome."
 	return "An earlier tool exchange used an unavailable function or argument. Inspect current state before relying on its outcome."
@@ -288,7 +295,8 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 		result[-1]["instance_removal"] = typeof(cloud.get("instance_removal")) == TYPE_BOOL and cloud.get("instance_removal") == true
 		result[-1]["local_asset_import"] = typeof(cloud.get("local_asset_import")) == TYPE_BOOL and cloud.get("local_asset_import") == true
 		result[-1]["asset_references"] = typeof(cloud.get("asset_references")) == TYPE_BOOL and cloud.get("asset_references") == true
-		result[-1]["text_attachments"] = typeof(cloud.get("text_attachments")) == TYPE_BOOL and cloud.get("text_attachments") == true
+		for capability in ATTACHMENT_CAPABILITIES:
+			result[-1][capability] = valid_revision and _advertises(cloud, capability)
 		result[-1]["file_references"] = valid_revision and _advertises(cloud, "file_references")
 		result[-1]["isolated_analysis"] = valid_revision and _advertises(cloud, "isolated_analysis")
 		result[-1]["configured_commands"] = typeof(cloud.get("configured_commands")) == TYPE_BOOL and cloud.get("configured_commands") == true

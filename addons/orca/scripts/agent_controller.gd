@@ -815,10 +815,12 @@ func _submission_error(images: Array, references: Array, files: Array, profile: 
 			return FileReferences.QUOTA_ERROR
 	var error := ScriptReferences.validate_references(references)
 	if files.size() > TextAttachments.MAX_FILES: return TextAttachments.COUNT_ERROR
+	var receipts: Array = []
 	if error.is_empty():
 		error = attachments.draft_error(files)
 	if error.is_empty():
-		error = TextAttachments.validate(AttachmentManager.receipts(files), references)
+		receipts = AttachmentManager.receipts(files)
+		error = TextAttachments.validate(receipts, references)
 	if error.is_empty():
 		var route := _native_audio_candidate(images, files, profile)
 		if not audio_confirmation.is_empty():
@@ -827,18 +829,19 @@ func _submission_error(images: Array, references: Array, files: Array, profile: 
 			return _submission_error_for_profile(images, profile)
 		if not route.is_empty(): return NativeAudio.CONSENT_ERROR
 		if files.any(TextAttachments.is_pdf):
-			if profile.get("provider") == "orca_cloud" or not _profile_allows_attachments(profile):
+			if not _profile_allows_attachments(profile, "pdf_attachments"):
 				return AttachmentManager.PDF_PROFILE_ERROR
 			if _pdf_executable().is_empty():
 				return PdfWorker.MISSING_ERROR
 		if files.any(TextAttachments.is_media):
-			if profile.get("provider") == "orca_cloud" or not _profile_allows_attachments(profile):
+			if not _profile_allows_attachments(profile, "media_attachments"):
 				return AttachmentManager.MEDIA_PROFILE_ERROR
 			if _media_executable().is_empty():
 				return MediaWorker.MISSING_ERROR
-		if files.any(TextAttachments.is_asset) and (profile.get("provider") == "orca_cloud" or not _profile_allows_attachments(profile)):
+		if files.any(TextAttachments.is_asset) and not _profile_allows_attachments(profile, "asset_attachments"):
 			return AssetInspector.PROFILE_ERROR
-		if files.any(func(file): return file.has("snapshot")) and not _profile_allows_attachments(profile):
+		if receipts.any(func(receipt): return TextAttachments.inspection_capability(receipt) == "text_attachments") \
+				and not _profile_allows_attachments(profile, "text_attachments"):
 			return AttachmentManager.PROFILE_ERROR
 	return error if not error.is_empty() else _submission_error_for_profile(images, profile)
 
@@ -3386,6 +3389,9 @@ func _validate_tool_batch(tool_calls: Array) -> Dictionary:
 			return {"success": false, "call_index": call_index, "reason": "malformed_json"}
 		if typeof(json.get_data()) != TYPE_DICTIONARY:
 			return {"success": false, "call_index": call_index, "reason": "non_object_json"}
+		if function.get("name") == AttachmentManager.NAME and _turn_provider_config.get("provider") == "orca_cloud" \
+				and not _attachments_allowed(_active_turn_id):
+			return {"success": false, "call_index": call_index, "reason": "attachment_unavailable"}
 		if function.get("name") == FileOperation.NAME and json.data.has("related_paths") \
 				and _turn_provider_config.get("provider") == "orca_cloud" and not _turn_allows_grouped_deletion():
 			return {"success": false, "call_index": call_index, "reason": "grouped_deletion_unavailable"}
@@ -3421,6 +3427,8 @@ func _handle_invalid_tool_batch(validation: Dictionary, turn_id: int) -> void:
 
 func _tool_batch_explanation(validation: Dictionary) -> String:
 	match str(validation.get("reason", "")):
+		"attachment_unavailable":
+			return "Attachment inspection is unavailable for this turn. Use only the tools provided."
 		"grouped_deletion_unavailable":
 			return "This profile does not support grouped deletion. Use only advertised tools and parameters; recheck references before each separate review."
 		"sprite_addition_unavailable":
@@ -5239,14 +5247,26 @@ func _turn_allows_external_save() -> bool:
 		typeof(_turn_provider_config.get("hosted_external_text_save")) == TYPE_BOOL and _turn_provider_config.get("hosted_external_text_save") == true))
 
 
-func _profile_allows_attachments(profile: Dictionary) -> bool:
+func _profile_allows_attachments(profile: Dictionary, capability: String) -> bool:
 	return not profile.is_empty() and _profile_allows_tools(profile) and (profile.get("provider") != "orca_cloud" or (
-		typeof(profile.get("hosted_text_attachments")) == TYPE_BOOL and profile["hosted_text_attachments"] == true))
+		CloudProvider.supports_attachment(profile, capability)))
+
+
+func can_prepare_pdf_companion() -> bool:
+	var profile := _capture_provider_config()
+	return profile.get("provider") != "orca_cloud" or _profile_allows_attachments(profile, "pdf_attachments")
 
 
 func _attachments_allowed(turn_id: int) -> bool:
-	return _owns_turn(turn_id) and not _cancel_requested and not _loop_final_request and attachments.available(turn_id) and _profile_allows_attachments(_turn_provider_config) \
-		and (_turn_provider_config.get("provider") != "orca_cloud" or (not attachments.has_pdf() and not attachments.has_media() and not attachments.has_assets()))
+	if not _owns_turn(turn_id) or _cancel_requested or _loop_final_request or not attachments.available(turn_id) \
+			or _turn_provider_config.is_empty() or not _turn_allows_tools():
+		return false
+	if _turn_provider_config.get("provider") != "orca_cloud":
+		return true
+	return (not attachments.has_large_text() or CloudProvider.supports_attachment(_turn_provider_config, "text_attachments")) \
+		and (not attachments.has_pdf() or CloudProvider.supports_attachment(_turn_provider_config, "pdf_attachments")) \
+		and (not attachments.has_media() or CloudProvider.supports_attachment(_turn_provider_config, "media_attachments")) \
+		and (not attachments.has_assets() or CloudProvider.supports_attachment(_turn_provider_config, "asset_attachments"))
 
 
 func file_reference_profile_key() -> String:

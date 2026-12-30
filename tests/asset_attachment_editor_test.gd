@@ -55,6 +55,7 @@ func _run() -> void:
 	_controller = _view.agent_controller
 	_client = CaptureClient.new()
 	_controller.set_api_client_for_testing(_client)
+	use_managed_attachment_fixture(_view, _client, "gpt-3.5-turbo")
 	_controller.set_mode(Controller.AgentMode.PLAN)
 	await process_frame
 	_test_formats()
@@ -147,6 +148,8 @@ func _test_workflow() -> void:
 	if _client.bodies.size() != 1:
 		_check(false, "Text-only Agent sent the structured asset receipts")
 		return
+	if OS.get_environment("ORCA_TEST_MANAGED_ATTACHMENTS") == "1":
+		_check(_client._configured_provider == "orca_cloud", "the dock uses the managed transport for structured assets")
 	var initial := JSON.stringify(_client.bodies.back())
 	_check(initial.contains("asset_items") and initial.contains("archive_entry") and not initial.contains("emerald bridge") \
 		and not initial.contains("Synthetic Ω Face") and not initial.contains(_folder), "initial body has schemas and filename/size receipts only")

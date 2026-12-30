@@ -181,6 +181,16 @@ static func is_asset(record: Dictionary) -> bool:
 	return not Assets.kind(str(record.get("name", "")).get_extension().to_lower()).is_empty()
 
 
+static func inspection_capability(receipt: Dictionary) -> String:
+	if receipt.has("content"):
+		return ""
+	match receipt.get("kind"):
+		"pdf": return "pdf_attachments"
+		"video", "audio": return "media_attachments"
+		"model_3d", "font", "archive": return "asset_attachments"
+		_: return "text_attachments"
+
+
 static func validate(files, references = []) -> String:
 	if typeof(files) != TYPE_ARRAY or typeof(references) != TYPE_ARRAY or files.size() + references.size() > MAX_FILES:
 		return COUNT_ERROR

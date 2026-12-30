@@ -6,9 +6,12 @@ user-owned maintenance, never agent tools, and their public downloads require no
 Orca account or GitHub token.
 
 [Download the latest stable release](https://github.com/cold-atom/Orca/releases/latest).
-**1.13.0 — Asset Workflows & Reviewed Saves** supports Godot 4.7.2 and 4.8
-with one addon ZIP. Regular disk edits require the matching verified helper
-regardless of provider. See the [1.13.0 changelog](../CHANGELOG.md#1130).
+**1.14.0 — Agent File Analysis** targets Godot 4.7.2 and 4.8 with one binary-free
+addon ZIP. The credential helper, PDF worker and optional analysis worker are
+separate downloads from the matching official release. Regular disk edits
+still require the verified credential helper regardless of provider. See the
+[1.14.0 changelog](../CHANGELOG.md#1140). On Windows,
+[upgrade from 1.13.0 manually](#windows-upgrading-from-1130).
 
 **1.12.0 — Mistral, Z.ai & Workflow Reliability** shipped for Godot 4.7.2 on
 **2026-12-14 UTC** with a version-matched ZIP,
@@ -168,7 +171,7 @@ visibly and are separate from a missing helper.
 
 ## Release contract
 
-1. Bump `addons/orca/plugin.cfg`, MCP `clientInfo.version` in
+1. Set `addons/orca/plugin.cfg`, MCP `clientInfo.version` in
    `addons/orca/scripts/mcp_stdio_client.gd`, version-sensitive tests and current
    docs to the intended stable `major.minor.patch`. Finalize that version's changelog
    and incoming heading links before tagging. Use a version-only heading to keep
@@ -213,18 +216,18 @@ visibly and are separate from a missing helper.
    orca-v<version>.zip.sha256
    credential_helper_linux.x86_64
    credential_helper_windows.x86_64.exe
-    credential_helper_macos.arm64
-    credential_helper_macos.x86_64
-    pdf_worker_linux.x86_64
-    pdf_worker_windows.x86_64.exe
-    pdf_worker_macos.arm64
-    pdf_worker_macos.x86_64
-    PDF-WORKER-NOTICES.txt
-    analysis_worker_linux.x86_64
-    analysis_worker_windows.x86_64.exe
-    analysis_worker_macos.arm64
-    analysis_worker_macos.x86_64
-    ANALYSIS-WORKER-NOTICES.txt
+   credential_helper_macos.arm64
+   credential_helper_macos.x86_64
+   pdf_worker_linux.x86_64
+   pdf_worker_windows.x86_64.exe
+   pdf_worker_macos.arm64
+   pdf_worker_macos.x86_64
+   PDF-WORKER-NOTICES.txt
+   analysis_worker_linux.x86_64
+   analysis_worker_windows.x86_64.exe
+   analysis_worker_macos.arm64
+   analysis_worker_macos.x86_64
+   ANALYSIS-WORKER-NOTICES.txt
    ```
 
    Submit **only the plugin ZIP** to Godot. The updater selects its exact official
@@ -285,11 +288,12 @@ under `addons/orca/native/`, then use `package_release.py --helper-assets …`
 and copy the exact companion to the cache as above. A source checkout without
 an analysis catalog entry can still use the older pinned Linux broker.
 
-### Optional PDF worker (unreleased)
+### Optional PDF worker
 
-In a release with a matching PDF worker in its catalog, the first PDF
-selection can prepare the worker from the same official release as the addon.
-The verified worker is cached in its own hash directory.
+Starting in 1.14.0, official installs prepare the matching PDF worker from the
+same release as the addon when you first attach a PDF with a compatible Agent.
+The verified worker is cached in its own hash directory. Builds target Linux
+and Windows x86-64 and macOS 13+ on Intel and Apple Silicon.
 It does not share an executable with the credential bridge. Offline
 provisioning uses the same exact `asset`/`sha256` procedure above. For a local
 test ZIP, run `python3 scripts/build_pdf_worker.py` and copy the worker for your
@@ -298,7 +302,7 @@ in a disposable source copy before running `package_release.py --helper-assets �
 The ZIP includes the notices and catalog; the worker stays separate. No
 downloads or model calls are needed for offline provisioning.
 
-### Local media worker (unreleased)
+### Local media worker
 
 Experimental video-frame and audio-level inspection uses the separately built
 [Linux x86_64 media worker](../addons/orca/native/README.md#media-worker).
@@ -316,12 +320,11 @@ credential helpers use separate executables and independent cache entries.
    profile. Remove unneeded BYOK keys in Provider settings. These connection
    settings are shared across projects.
 2. Disable **Orca** in **Project → Project Settings → Plugins**, close the
-   project's editors, and remove only `addons/orca/`. An unreleased Work
-   Freeze releases its held copies when the dock unloads. Experimental
-    analysis grants and prepared libraries are memory-only. The portable
-    worker stays in the per-user cache without changing system Python.
-    Files previously
-   edited or imported in your project remain ordinary project files.
+   project's editors, and remove only `addons/orca/`. Unloading the dock
+   releases frozen file copies and clears experimental analysis grants and
+   prepared libraries. The portable worker stays in the per-user cache without
+   changing system Python. Files previously edited or imported in your project
+   remain ordinary project files.
 3. The per-user `Orca/native/<sha256>/` cache is separate and may serve other
    projects or a rollback. With those editors closed, remove only cache
    entries you no longer need. Keep `res://.orca-update/` while any update
@@ -358,12 +361,13 @@ The plugin does not download authenticated/expiring Actions artifacts. Downloadi
 an artifact does not publish it. A test ZIP's helper install requires its assets to
 be published under the catalog's tag; use the isolated fixtures before publication.
 
-**Prepare Orca release** is manually dispatched against an existing stable tag.
-It imports assets with plugins disabled, restores exact project settings and
+**Prepare Orca release** is manually dispatched against an existing stable tag
+or, in Qualification mode, a selected branch commit. It imports assets with
+plugins disabled, restores exact project settings and
 checks normal initialization through the same bounded strict runner as Tests.
 It rebuilds/tests the helpers, checks the plugin/updater/helper flow, then produces
 **orca-release** with the ZIP, checksum, all raw helpers and `release-notes.md`
-copied from `docs/releases/<tag>.md` in the selected tag. Missing or empty notes
+copied from `docs/releases/<tag>.md` in the selected commit. Missing or empty notes
 fail preparation. Its Publish checkbox defaults off. The updater editor case runs
 through the isolated normal-editor runner, matching Tests rather than launching a
 tool Node with `--editor --script`.
@@ -372,10 +376,11 @@ downloads that one `orca-release` artifact, checks its digest, and tests
 clean install and upgrade from the pinned published 1.13.0 ZIP on both
 editors. On Windows this uses the closed-editor manual migration; the
 corrected in-editor update and rollback are verified separately.
-**Qualification** uses the exact selected
-branch commit to stage this matrix without making a tag or publishing.
-Publication still requires an existing stable tag, tag-push Tests and the
-native acceptance results for the packaged artifact.
+For 1.14.0, run with `tag` set to `v1.14.0`, **Qualification** on and
+**Publish** off to check the candidate before tagging. After qualification,
+tag the accepted commit and wait for its tag-push Tests run. Publication uses
+the existing stable tag, with **Qualification** off and **Publish** on, and
+requires the native acceptance results for the artifact built for publication.
 Only explicit publication has repository write permission; jobs do
 not commit, tag, push or submit to Godot.
 

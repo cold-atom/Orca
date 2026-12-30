@@ -5,6 +5,7 @@ const Instructions = preload("res://addons/orca/scripts/project_instructions.gd"
 const Budget = preload("res://addons/orca/scripts/context_budget.gd")
 const LiveScene = preload("res://addons/orca/scripts/editor_scene_inspector.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
+const Cloud = preload("res://addons/orca/scripts/providers/orca_cloud_provider.gd")
 
 class ReadyHostedController extends Controller:
 	# Simulate the already-authenticated snapshot and ready helper; the
@@ -29,7 +30,11 @@ func _run() -> void:
 	var controller := ReadyHostedController.new()
 	root.add_child(controller)
 	controller._turn_provider_config = {
-		"provider": "orca_cloud", "hosted_code_navigation": true, "hosted_focused_inspection": true,
+		"provider": "orca_cloud", "base_url": Cloud.BASE_URL, "model": "fixture",
+		"hosted_identity": "catalog-fixture", "capability_version": "fixture-v1", "hosted_verified_capability": "fixture-v1",
+		"hosted_agent_ready": true, "hosted_tools": true, "hosted_allowed": true, "hosted_available": true,
+		"hosted_context_policy": {"version": "utf8-conservative-v2"},
+		"hosted_code_navigation": true, "hosted_focused_inspection": true,
 		"hosted_project_exploration": true, "hosted_scene_authoring": true, "hosted_scene_instances": true,
 		"hosted_instance_removal": true, "hosted_local_asset_import": true, "hosted_project_files": true, "hosted_grouped_deletion": true,
 		"hosted_live_sprite_texture": true, "hosted_external_text_save": true,

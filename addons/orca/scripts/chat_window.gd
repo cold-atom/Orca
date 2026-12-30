@@ -1015,7 +1015,7 @@ func _observe_reference_batch(observations: Array, profile: String, files: Array
 
 
 func _prepare_pdf_worker(retry: bool = false) -> void:
-	if not Engine.is_editor_hint() or Config.get_provider() == "orca_cloud":
+	if not Engine.is_editor_hint() or not agent_controller is AgentController or not agent_controller.can_prepare_pdf_companion():
 		return
 	if _pdf_helper == null:
 		_pdf_helper = AttachmentHelper.new(true)

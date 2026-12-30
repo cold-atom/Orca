@@ -124,7 +124,7 @@ class TranslationCatalogTest(unittest.TestCase):
                        "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept.",
                        "3D assets, fonts and ZIP archives", "Structured asset · %d bytes",
                        "List asset structure", "Inspect ZIP entry",
-                       "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept.",
+                       "Structured assets need a model with structured asset inspection tools. Your draft has been kept.",
                        "Full text on Send", "Full text attached", "Searchable this turn", "Script source",
                        "Script snapshot", "PDF pages", "Video samples", "Audio levels", "Structure only",
                        "ZIP entries", "Uninspected", "File receipt", "List file references",

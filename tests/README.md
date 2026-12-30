@@ -563,6 +563,11 @@ python3 tests/pdf_worker_test.py --worker .ci/pdf-worker/pdf_worker_linux.x86_64
 python3 tests/run_editor_test.py pdf_attachment_editor_test.gd
 ```
 
+Set `ORCA_TEST_MANAGED_ATTACHMENTS=1` when running the PDF, media, or
+structured-asset editor case to exercise the same local workflows with a
+synthetic authenticated Cloud catalog and captured Cloud request bodies.
+CI runs those cases with both provider routes.
+
 Run the editor case with `GODOT_BIN` set to each supported engine. It installs
 a locally assembled binary-free ZIP and the exact cataloged worker in isolated
 user data and drives the normal paperclip,

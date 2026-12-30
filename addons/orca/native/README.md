@@ -68,10 +68,11 @@ helpers cannot execute. Cancelling sign-in leaves preparation running; disabling
 the plugin cancels it. BYOK/local use is available throughout.
 
 The aggregate artifacts are `orca-native-helpers` (a local-preparation tar.gz),
-`orca-native-release-assets` (four separate raw executables) and `orca-package`
-(binary-free `orca-v<version>.zip` and checksum, named from `plugin.cfg`). Publish
-the raw executables alongside their matching ZIP under the same official tag;
-submit only the ZIP to Godot. Download/unzip `orca-package` for installation.
+`orca-native-release-assets` (the four credential helpers, PDF and analysis
+workers, and worker notices) and `orca-package` (binary-free `orca-v<version>.zip`
+and checksum, named from `plugin.cfg`). Publish the separate assets alongside
+their matching ZIP under the same official tag; submit only the ZIP to Godot.
+Download/unzip `orca-package` for installation.
 For local source preparation, download the helper bundle from the matching source
 commit, unzip its Actions wrapper, then extract its tar.gz at the repository root.
 See the [release/Asset Library procedure](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#builds-and-downloads-from-github-actions).

@@ -2061,8 +2061,8 @@ msgstr "Listar estructura del recurso"
 msgid "Inspect ZIP entry"
 msgstr "Examinar entrada ZIP"
 
-msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
-msgstr "Los recursos estructurados necesitan un modelo local o con tu propia clave y herramientas de agente. Se ha conservado tu borrador."
+msgid "Structured assets need a model with structured asset inspection tools. Your draft has been kept."
+msgstr "Los recursos estructurados necesitan un modelo compatible con herramientas para examinarlos. Se ha conservado tu borrador."
 
 msgid "Attach up to four non-image files or scripts combined."
 msgstr "Adjunta hasta cuatro archivos que no sean imágenes, incluidos los scripts."
@@ -2094,8 +2094,8 @@ msgstr "Medir niveles de audio"
 msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
 msgstr "Para examinar archivos multimedia necesitas el componente verificado de Orca para Linux. Se ha conservado tu borrador."
 
-msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
-msgstr "Los adjuntos multimedia necesitan un modelo local o con tu propia clave y herramientas de agente. Elige un modelo compatible o quita estos archivos. Se ha conservado tu borrador."
+msgid "Media needs a model with media inspection tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "Los adjuntos multimedia necesitan un modelo con herramientas para examinarlos. Elige un modelo compatible o quita estos archivos. Se ha conservado tu borrador."
 
 msgid "Attach up to four text files, PDFs, media files and scripts combined."
 msgstr "Adjunta hasta cuatro archivos en total entre textos, PDF, multimedia y scripts."
@@ -2118,8 +2118,8 @@ msgstr "Los PDF de hasta 8 MiB usan herramientas de adjuntos durante un turno. L
 msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
 msgstr "Los PDF se examinan bajo demanda después de enviarlos. Durante este turno, el modelo puede pedir metadatos, texto o imágenes de páginas concretas. Para las páginas que solo contienen imágenes, usa un modelo con visión o un PDF con texto buscable. No hay OCR local."
 
-msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
-msgstr "Los PDF necesitan un modelo local o con tu propia clave y herramientas de agente. Elige un modelo compatible o quita los PDF. Se ha conservado tu borrador."
+msgid "PDFs need a model with PDF inspection tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "Los PDF necesitan un modelo con herramientas para examinarlos. Elige un modelo compatible o quita los PDF. Se ha conservado tu borrador."
 
 msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
 msgstr "Para usar PDF necesitas el componente de PDF verificado de Orca. Se ha conservado tu borrador."

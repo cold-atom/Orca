@@ -2037,8 +2037,8 @@ msgstr "최대 8 MiB의 PDF는 보낸 턴에서 첨부 도구로 확인할 수 �
 msgid "PDFs are inspected on demand after Send. The model can request page metadata, text or selected page images during this turn. Image-only pages need vision or a searchable PDF; local OCR is unavailable."
 msgstr "전송 후 필요할 때 PDF를 살펴봅니다. 이번 턴에서 모델은 메타데이터, 텍스트 또는 선택한 페이지 이미지를 요청할 수 있습니다. 이미지로만 된 페이지에는 이미지 입력 지원 모델이나 검색 가능한 PDF가 필요합니다. 로컬 OCR은 지원되지 않습니다."
 
-msgid "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
-msgstr "PDF에는 에이전트 도구가 켜진 자체 API 키 모델 또는 로컬 모델이 필요합니다. 호환 모델을 선택하거나 PDF를 제거하세요. 초안은 유지되었습니다."
+msgid "PDFs need a model with PDF inspection tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+msgstr "PDF를 검사하려면 PDF 검사 도구를 지원하는 모델이 필요합니다. 호환 모델을 선택하거나 PDF를 제거하세요. 초안은 유지되었습니다."
 
 msgid "PDF support needs Orca’s verified PDF worker. Your draft has been kept."
 msgstr "PDF를 사용하려면 검증된 Orca PDF 처리 구성 요소가 필요합니다. 초안은 유지되었습니다."
@@ -4062,8 +4062,8 @@ msgstr "에셋 구조 나열"
 msgid "Inspect ZIP entry"
 msgstr "ZIP 항목 검사"
 
-msgid "Structured assets need a BYOK or local model with Agent tools. Your draft has been kept."
-msgstr "구조화된 에셋에는 에이전트 도구를 지원하는 BYOK 또는 로컬 모델이 필요합니다. 초안을 유지했습니다."
+msgid "Structured assets need a model with structured asset inspection tools. Your draft has been kept."
+msgstr "구조화된 에셋을 검사하려면 해당 검사 도구를 지원하는 모델이 필요합니다. 초안을 유지했습니다."
 
 msgid "Attach up to four non-image files or scripts combined."
 msgstr "이미지 외 파일과 스크립트를 합쳐 최대 4개까지 첨부하세요."
@@ -4095,8 +4095,8 @@ msgstr "오디오 레벨 측정"
 msgid "Media inspection needs Orca’s verified Linux media worker. Your draft has been kept."
 msgstr "미디어를 검사하려면 Orca의 검증된 Linux 미디어 처리 프로그램이 필요합니다. 초안을 유지했습니다."
 
-msgid "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
-msgstr "미디어를 사용하려면 에이전트 도구를 지원하는 BYOK 또는 로컬 모델이 필요합니다. 호환 모델을 선택하거나 미디어 파일을 제거하세요. 초안을 유지했습니다."
+msgid "Media needs a model with media inspection tools. Choose a compatible model or remove the media files. Your draft has been kept."
+msgstr "미디어를 검사하려면 미디어 검사 도구를 지원하는 모델이 필요합니다. 호환 모델을 선택하거나 미디어 파일을 제거하세요. 초안을 유지했습니다."
 
 msgid "Attach up to four text files, PDFs, media files and scripts combined."
 msgstr "텍스트 파일, PDF, 미디어, 스크립트를 합쳐 최대 4개까지 첨부할 수 있습니다."

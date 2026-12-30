@@ -63,6 +63,7 @@ func _run() -> void:
 	_controller = _view.agent_controller
 	_client = CaptureClient.new()
 	_controller.set_api_client_for_testing(_client)
+	use_managed_attachment_fixture(_view, _client, "gpt-4o")
 	_controller.set_mode(Controller.AgentMode.PLAN)
 	await process_frame
 	var before := FileAccess.get_sha256(PROJECT_PDF)
@@ -157,6 +158,8 @@ func _test_picker_and_plan() -> bool:
 		_check(false, "Plan accepts PDF with the verified worker and a vision Agent profile")
 		return false
 	var initial: Dictionary = _client.bodies.back()
+	if OS.get_environment("ORCA_TEST_MANAGED_ATTACHMENTS") == "1":
+		_check(_client._configured_provider == "orca_cloud", "the dock uses the managed transport for the PDF turn")
 	var wire := JSON.stringify(initial)
 	_check(wire.contains("start_page") and wire.contains("render") and wire.contains(expected.name) and wire.contains("Inventory begins here"), "initial request advertises PDF capabilities and mixed document metadata")
 	_check(not wire.contains(_fixtures) and not wire.contains("Inventory slot rules") and not wire.contains("Orca design") and not wire.contains("apply_patch") and not wire.contains("image_url"), "Plan sends no raw PDF, page text, metadata title, render or mutation schema early")
@@ -432,7 +435,8 @@ func _test_pdf_inspection_limit() -> void:
 
 func _test_text_and_stop(settings: EditorSettings) -> void:
 	_controller.set_mode(Controller.AgentMode.BUILD)
-	settings.set_setting("orca/providers/openai/model", "gpt-3.5-turbo")
+	var model_setting := "orca/providers/%s/model" % Config.get_provider()
+	settings.set_setting(model_setting, "gpt-3.5-turbo")
 	_view._sync_model_ui()
 	if not _view._attach_files([PROJECT_PDF]):
 		_check(false, "text-only Work can attach PDF")
@@ -448,7 +452,7 @@ func _test_text_and_stop(settings: EditorSettings) -> void:
 	var body := await _invoke([_call("list_work", {"action": "list"})])
 	if body.is_empty(): return
 	var attachment: String = _report(body.messages.back()).get("files", [{}])[0].get("id", "")
-	settings.set_setting("orca/providers/openai/model", "gpt-4o")
+	settings.set_setting(model_setting, "gpt-4o")
 	body = await _invoke([_call("no_vision", {"action": "render", "id": attachment, "start_page": 2})])
 	_check(not body.is_empty() and body.model == "gpt-3.5-turbo" and body.messages.back().content.contains("requires confirmed vision"), "a mid-turn model setting change cannot bypass the fixed vision policy")
 	count = _client.bodies.size()

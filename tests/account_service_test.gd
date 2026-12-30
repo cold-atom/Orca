@@ -234,8 +234,10 @@ func _test_byok_to_legacy_history() -> void:
 		"the projected receipts carry no old arguments, results or provider-private data")
 	for name in extensions:
 		check(not serialized.contains(name), "legacy Cloud does not receive unsupported history: " + name)
-	check(provider.prepare_messages(history, current).size() == history.size() and history == original,
-		"current catalogs retain supported pairs and projection does not modify canonical history")
+	var current_wire := provider.prepare_messages(history, current)
+	check(current_wire.size() == history.size() - 1 and history == original and current_wire.slice(-2) == continuation \
+		and not JSON.stringify(current_wire).contains("inspect_attachment"),
+		"current catalogs retain supported project pairs but retire settled attachment exchanges without rewriting history")
 	check(ContextBudget.estimate_tokens(history, [], true, true, {}, legacy) == ContextBudget.estimate_tokens(wire, [], true, true, {}, legacy),
 		"BYOK-to-Cloud budgets use the same projected receipts as the wire")
 
@@ -362,6 +364,18 @@ func _run() -> void:
 	var pdf_call := {"id": "pdf", "function": {"name": "inspect_attachment", "arguments": JSON.stringify(pdf_args)}}
 	var pdf_denial: Dictionary = await controller._execute_tool_call(pdf_call, 55)
 	check(pdf_denial["outcome"] == "failed" and controller.attachments._pdf_attempts == 0 and not controller._get_tool_definitions().any(func(tool): return tool.function.name == "inspect_attachment"), "legacy Cloud cannot dispatch PDF tools even with active bytes and advertised text support")
+	check(controller._validate_tool_batch([pdf_call]).get("reason") == "attachment_unavailable",
+		"unadvertised Cloud attachment calls are denied before entering continuation history")
+	service.models[0]["pdf_attachments"] = true
+	controller._turn_provider_config = service.profile_config("model-fixture")
+	service.models[0]["pdf_attachments"] = "true"
+	var pdf_listing: Dictionary = await controller._execute_tool_call(inspect, 55)
+	check(pdf_listing["outcome"] == "completed" and controller._attachments_allowed(55) \
+		and not service.profile_config("model-fixture")["hosted_pdf_attachments"] \
+		and not controller._turn_provider_config["hosted_text_attachments"],
+		"an independent strict PDF advertisement allows current snapshots without a large-text grant")
+	controller.attachments.begin(55, [pdf, draft])
+	check(not controller._attachments_allowed(55), "a mixed turn must authorize every attached snapshot kind")
 	controller.attachments.clear()
 	controller._active_turn_id = 0
 	controller._is_running = false

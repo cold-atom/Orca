@@ -3,8 +3,8 @@
 Orca is a safety-first AI development assistant integrated into the Godot editor.
 
 This addon targets **Godot 4.7.2 and 4.8**. The **1.14.0 — Agent File Analysis**
-candidate adds [file attachments](#file-attachments) and opt-in, local
-analysis of unfamiliar files. See the [changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md).
+release adds [file attachments](#file-attachments) and opt-in, local
+analysis of unfamiliar files. See the [1.14.0 changelog](https://github.com/cold-atom/Orca/blob/main/CHANGELOG.md#1140).
 Disk edits, asset imports, external text saves and configured commands need the
 matching verified native helper, including with BYOK and local providers.
 
@@ -28,9 +28,11 @@ interactive previews, GLB export/import/recovery and native scene placement.
 Optional official Blender Lab connections can separately enable live authoring
 in an already open document. Workspace and live Auto apply have distinct explicit
 scopes; Godot import and placement always require review.
-Plugin ZIPs are binary-free. On enable, Orca quietly downloads and verifies this
-platform's credential helper from the matching official GitHub Release if missing.
-Helpers are cached outside the project, with no install prompt or update notice.
+Plugin ZIPs are binary-free. Orca prepares the matching platform's credential
+helper on enable and its PDF worker on first eligible PDF selection. The
+experimental analysis worker downloads only when explicitly enabled in System
+Settings. These verified companions come from the matching official GitHub
+Release and are cached outside the project.
 Early Cloud sign-in waits in the existing Account page. Chat, project reads and
 reviewed native Undo edits remain available while the helper is being prepared.
 The [1.11.0 release-tag Tests run](https://github.com/cold-atom/Orca/actions/runs/47540566248)
@@ -250,8 +252,8 @@ Assistant cards show the full configured model ID on the left and the generating
 
 ## File Attachments
 
-Still images and project-script references are available in 1.13.0. The
-additional file routes below describe the unreleased source.
+Orca 1.14.0 adds text, PDF, media, structured assets and unfamiliar file
+references alongside still images and project-script references.
 
 In Plan or Work, click the **paperclip** to select files, or drag project files
 from Godot's **FileSystem** dock onto the conversation or prompt. For example,
@@ -269,7 +271,7 @@ whole selection is rejected and the existing draft stays intact.
 - If Orca blocks a send locally, the message and files stay out of History and future model requests. When a provider request fails before tools, the attempted message stays visible in History and is excluded from later model requests. Orca returns the attachment draft when the composer is empty. Newer drafts take precedence, and retrying requires **Send**.
 - **For external files, use the paperclip.** Godot imports desktop files dropped onto its editor, including the Orca dock, and can overwrite a same-named file in the selected project folder.
 
-### File references and Freeze (unreleased)
+### File references and Freeze
 
 In Work, set up the [analysis companion](#isolated-file-analysis-experimental),
 select the file, click its chip and confirm **Freeze** to keep a private
@@ -358,12 +360,12 @@ Chat-only profiles cannot enable analysis. Orca Cloud needs an updated service
 and a refreshed model catalog supporting file references and isolated analysis.
 The program still runs locally when using Cloud.
 
-### PDF documents (unreleased)
+### PDF documents
 
 Attach a PDF in Plan or Work and ask, for example, “Compare pages 8–12 of this
 design PDF with `items.csv`,” or “Find the inventory rules and show which page
-contains them.” An Agent-enabled BYOK or local model can inspect the page count
-and document metadata, read bounded page ranges, and search the embedded text.
+contains them.” A compatible Agent can inspect the page count and document
+metadata, read bounded page ranges, and search the embedded text.
 PDFs can be up to **8 MiB each, 16 MiB per message and 500 pages each**.
 Page numbers are counted from the first page of the file. Encrypted PDFs are
 unsupported.
@@ -376,18 +378,18 @@ unsupported.
   each result. If it reaches the turn's 16-operation PDF limit partway through
   a range, check the **Partial PDF read** activity for pages that returned text.
   Use targeted searches or reattach for another turn.
-- Parsing happens locally with Orca’s separately verified PDF worker. A
-  release with a matching PDF worker in its catalog can prepare it on first
-  PDF selection. For development/offline setup, see the
-  [PDF worker instructions](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#optional-pdf-worker-unreleased).
-  Without a ready worker or a compatible model, Send keeps the draft. This
-  PDF workflow does not yet run on Orca Cloud.
+- Parsing happens locally with Orca’s separately verified PDF worker. An
+  official install prepares it when you first attach a PDF with a compatible
+  Agent. For development/offline setup, see the
+  [PDF worker instructions](https://github.com/cold-atom/Orca/blob/main/docs/UPDATES.md#optional-pdf-worker).
+  Without a ready worker or a compatible model, Send keeps the draft. Managed
+  models require the matching Orca Cloud rollout and refreshed model catalog.
 - The selected provider receives the filename/details and only the evidence
   the tools retrieve. The raw PDF is never uploaded. The PDF stays in memory
   for the sending turn; History keeps the name and size. Reattach to inspect it
   again. Review the entire file before sending.
 
-### Video and audio (unreleased)
+### Video and audio
 
 Attach a clip and ask, “Show frames around 1.5 seconds and tell me when the
 target changes color,” or attach audio and ask for peak and RMS levels between
@@ -396,7 +398,7 @@ codecs in MP4, MOV, WebM, OGV, WAV, MP3, Ogg and FLAC. It requires separate
 local provisioning from source; the addon does not download it. See
 [Media worker](native/README.md#media-worker).
 
-- Compatible BYOK/local Agents can read duration, stream/channel details and
+- Compatible Agents can read duration, stream/channel details and
   levels. Selected video frames require confirmed vision; their actual decoded
   timestamps can differ from those requested. The worker accepts 16 MiB per
   file and 24 MiB per message. Indexed MP4/WebM metadata and frames support
@@ -407,7 +409,7 @@ local provisioning from source; the addon does not download it. See
   and sample coverage for the selected range.
 - During local inspection the selected provider receives file details and the
   evidence requested by the model. Orca keeps the original file local and
-  does not transcribe speech.
+  does not transcribe speech. Managed models require the matching Cloud catalog.
   History keeps the filename, kind and size; ordinary replies may cite inspected
   evidence. Reattach to inspect the media in a later turn.
 
@@ -419,15 +421,16 @@ the entire recording, with text output, no tools and `store=false`. The
 recording and consent are not saved in Orca History. Use a compatible Agent
 and the media worker for local inspection.
 
-### 3D assets, fonts and ZIP archives (unreleased)
+### 3D assets, fonts and ZIP archives
 
 Use the same picker or project drop to attach GLB/glTF 2.0, TTF/OTF, or ZIP.
-Click a draft chip to preview its structure. With a BYOK/local Agent in Plan
+Click a draft chip to preview its structure. With a compatible Agent in Plan
 or Work, ask for a mesh or animation list, font names and table sizes, or
 ZIP entry details. Small stored UTF-8 entries can provide a text excerpt;
 compressed entries provide metadata. Limits are 8 MiB per file and 16 MiB
 per message. Inspection is read-only and does not open dependencies or
-extract, render, or import assets. Reattach for a new turn.
+extract, render, or import assets. Reattach for a new turn. Managed models
+require the matching Cloud catalog.
 
 ## Image Attachments
 
@@ -437,7 +440,7 @@ extract, render, or import assets. Reattach for a new turn.
 - In Work, ask Orca to import an attached file into a project folder. The review shows the original file and exact destination; click **Import** without picking the file again. If the image is already there, Orca can use it directly. For a project image in another folder, ask Orca to move it or make a copy.
 - Image capability is model/endpoint-specific. Unconfirmed profiles offer an explicit setting under Provider; vision support does not enable Agent tools.
 - Sessions can switch between vision and text-only models. Earlier images become placeholders only in text-only request copies; original previews/history remain intact and images return to vision requests when retained in context. New drafts still require confirmed image input, and active tool turns retain one model/image policy.
-- Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Animated images, Office document parsing and automatic screenshots are unavailable. See [Video and audio](#video-and-audio-unreleased) for the separate, bounded media workflows.
+- Source images are bounded to 10 MiB and 16 megapixels, resized to at most 2048 pixels per side, and normalized to at most 1 MiB each. Animated images, Office document parsing and automatic screenshots are unavailable. See [Video and audio](#video-and-audio) for the separate, bounded media workflows.
 
 ## Project Code Navigation (1.5.0)
 
@@ -508,7 +511,7 @@ currently have an absolute lifetime, so expiry/revocation can require reauthenti
 
 Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Zhipu AI (BigModel), Qwen, OpenRouter, TrustedRouter, MartLLM, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
 
-### Zhipu AI (BigModel, unreleased)
+### Zhipu AI (BigModel)
 
 1. Select **Zhipu AI (BigModel)** in **Settings → Provider** and enter a [BigModel API key](https://open.bigmodel.cn/usercenter/apikeys). The dedicated BYOK route is `https://open.bigmodel.cn/api/paas/v4`; requests and billing belong to your Zhipu account.
 2. The default model is `glm-5.4`. **Refresh Models** uses `/models`; enter an exact model ID manually if discovery fails or omits a model. Discovery keeps compatible GLM chat IDs and typed vision/function-calling capabilities. Unknown context limits and prices remain unavailable.
@@ -530,14 +533,14 @@ Automated coverage uses synthetic HTTP/SSE replies and a real two-process Godot 
 
 This is a dedicated BYOK integration; Orca Cloud accounts, catalogs and managed-model readiness are unaffected. Synthetic HTTP/editor tests cover discovery, streaming, tool continuations, images, cancellation, invalid replies and restart persistence. Live discovery/model quality remains unverified until the optional `ORCA_MISTRAL_LIVE_KEY` checks pass.
 
-### TrustedRouter (unreleased)
+### TrustedRouter
 
 1. Select **TrustedRouter** in **Settings → Provider** and enter a [TrustedRouter API key](https://trustedrouter.com/console/api-keys?utm_source=orca). Requests use `https://api.trustedrouter.com/v1`; API access and billing belong to your TrustedRouter account.
 2. The initial model is `trustedrouter/auto`. **Refresh** reads the public model list without your key and keeps text models that list tool support, up to Orca's limit of 200. Enter any other exact **Model ID** manually. A wrong key shows up on the first message, not when models load.
 3. Reasoning effort appears only for models whose levels TrustedRouter has verified; **Off** sends `none`. Other models keep **Provider default**.
 4. Plan and Work tools need no compatibility test, as with OpenRouter. A Model ID you type yourself must support tool calls.
 
-### MartLLM (unreleased)
+### MartLLM
 
 1. Select **MartLLM** in **Settings → Provider** and enter a [MartLLM API key](https://martllm.com/signup). Requests use `https://api.martllm.com/v1`; MartLLM routes them to third-party providers. API access and billing belong to your prepaid MartLLM account.
 2. The initial model is `deepseek/deepseek-v4-pro`. **Refresh** reads the public model list without sending your key and keeps text models that list tool support, up to Orca's limit of 200. Orca uses discovered limits to budget context. Enter another exact **Model ID** manually. A wrong key shows up when you chat or test Agent tools.

@@ -14,6 +14,7 @@ const Tools = preload("res://addons/orca/scripts/tools.gd")
 const Store = preload("res://addons/orca/scripts/session_store.gd")
 const Journal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const Config = preload("res://addons/orca/scripts/config.gd")
+const ApiClient = preload("res://addons/orca/scripts/api_client.gd")
 const Placement = preload("res://tests/scene_instance_editor_test.gd")
 const Harness = preload("res://tests/startup_verification_editor_test.gd")
 const EditorContext = preload("res://addons/orca/scripts/editor_context.gd")
@@ -137,6 +138,7 @@ func _route(route: String) -> void:
 		var account := MemoryAccount.new()
 		root.add_child(account)
 		account.models = Cloud.normalize_catalog({"data": [{"id": "gpt-6-1-sol", "name": "Sol fixture", "context_window": 1050000, "max_output_tokens": 128000, "input_modalities": ["text", "image"], "effort": {"supported_levels": ["default"]}, "orca": {"protocol": "chat_completions", "upstream_protocol": "responses", "tools": true, "continuation_style": "reasoning_content", "capability_version": "parity-v4", "availability": "available", "access": {"allowed": true}, "agent": {"status": "operator_verified", "capability_version": "parity-v4", "tool_contract": "orca-tools-v1"}, "context_budget": {"version": "utf8-conservative-v2", "text_bytes_per_token": 3, "message_overhead": 32, "tool_overhead": 64, "image_tokens": 16384, "opaque_reasoning_bytes": true, "projection": "responses-v1", "max_input_tokens": 922000, "max_messages": 512}, "project_code_navigation": true, "focused_inspection": true, "project_exploration": true, "scene_authoring": true, "scene_instances": true, "instance_removal": true, "local_asset_import": true, "project_files": true, "asset_references": true, "configured_commands": true}}]})
+		account.models[0].merge({"grouped_deletion": true, "live_sprite_addition": true, "text_attachments": true}, true)
 		if OS.has_environment("ORCA_TEST_SOL_CATALOG"):
 			var catalog = JSON.parse_string(FileAccess.get_file_as_string(OS.get_environment("ORCA_TEST_SOL_CATALOG")))
 			account.models = Cloud.normalize_catalog(catalog) if typeof(catalog) == TYPE_DICTIONARY else []
@@ -222,13 +224,43 @@ func _route(route: String) -> void:
 	api.reply("Five coins were placed; the startup check passed.")
 	await _idle()
 	await _remove_group(game, scene)
-	if route == "orca_cloud": await _legacy_pressure_and_restore(game, attachment)
+	if route == "orca_cloud":
+		await _inspect_large_text()
+		await _legacy_pressure_and_restore(game, attachment)
 	controller.set_auto_apply_enabled(false)
 	if route == "orca_cloud": controller.account_service.queue_free()
 	controller.queue_free()
 	service.queue_free()
 	await _settle()
 	store.delete_all_sessions()
+
+
+func _inspect_large_text() -> void:
+	var log := "Private unrequested prelude.\n".repeat(3000) + "E347: checkpoint reached\n"
+	var draft: Dictionary = controller.attachments.capture("trace.log", log, log.to_utf8_buffer().size())["file"]
+	controller.set_mode(Controller.AgentMode.PLAN)
+	var count := api.requests.size()
+	_expect(controller.send_user_message("Find E347 in the attached log.", [], [], [draft]), "managed Plan accepts a large text attachment")
+	await _settle()
+	if api.requests.size() != count + 1: return
+	var ids := controller.attachments.active_ids(controller._active_turn_id)
+	_expect(ids.size() == 1, "managed Plan binds one current snapshot")
+	if ids.size() != 1: return
+	var id: String = ids[0]
+	await _call("inspect_attachment", {"action": "search", "id": id, "query": "E347", "start_line": 3001})
+	var request: Dictionary = api.requests.back()
+	var history: Array = request["messages"]
+	var active_user := Images.latest_user_index(history)
+	var outgoing := ApiClient.build_request_body(history, request["tools"], request["config"], true, active_user)
+	var wire := JSON.stringify(outgoing.get("body", {}))
+	_expect(outgoing.get("success", false) and wire.contains("checkpoint reached") and not wire.contains("Private unrequested prelude.")
+		and not request["tools"].any(func(tool): return tool.function.name == "apply_patch"),
+		"managed Plan wire includes only the requested line and read-only tools")
+	if OS.has_environment("ORCA_TEST_SOL_ATTACHMENT_BODY"):
+		_write(OS.get_environment("ORCA_TEST_SOL_ATTACHMENT_BODY"), wire)
+	api.reply("E347 is on line 3001.")
+	await _idle()
+	controller.set_mode(Controller.AgentMode.BUILD)
 
 
 func _remove_group(game: String, scene: Node2D) -> void:
@@ -270,12 +302,10 @@ func _remove_group(game: String, scene: Node2D) -> void:
 		var fields: Dictionary = reference_scene_parameters.properties.operations.items.properties
 		_expect("add_sprite_2d" in fields.operation.enum and fields.has("texture_path") and fields.has("scale"),
 			"Foundry advertises the native open-scene Sprite2D operation")
-		fields.operation.enum.erase("add_sprite_2d")
-		fields.erase("texture_path")
-		fields.erase("scale")
-		fields.position.description = "Optional instantiate_child_scene local placement. Place in the same review; no save is required between insertion and positioning."
 	else:
-		_expect(schema == reference_scene_parameters, "Cloud without the new advertisement retains the shared scene-operation parameters")
+		_expect(schema == reference_scene_parameters, "Cloud and direct Foundry offer the same scene operations")
+		var file_tool: Dictionary = api.requests[-1].tools.filter(func(t): return t.function.name == "propose_file_operation")[0]
+		_expect(file_tool.function.parameters.properties.has("related_paths"), "managed Work receives grouped project file review")
 		if OS.has_environment("ORCA_TEST_SOL_TOOLS"):
 			_write(OS.get_environment("ORCA_TEST_SOL_TOOLS"), JSON.stringify(api.requests[-1].tools))
 	await _call("propose_scene_changes", args)

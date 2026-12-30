@@ -415,6 +415,7 @@ func _test_managed_evidence() -> void:
 	var mixed := preview + [{"role": "assistant", "content": "", "tool_calls": [page_call]},
 		{"role": "tool", "tool_call_id": "pdf", "content": "Image follows",
 			manager.PAGE_FIELD: {"id": pdf_id, "page": 1, "image": image}}]
+	mixed[0] = user.merged({"text_attachments": [{"name": "fixture.pdf", "kind": "pdf", "bytes": 256}]})
 	client.send_chat_completion(mixed, [], profile, approved)
 	_expect(client.bodies.size() == 1 and failures.size() == 6, "the isolated preview gate must not admit a mixed PDF/image request")
 
@@ -435,6 +436,18 @@ func _test_managed_evidence() -> void:
 	_expect(client.bodies.size() == 3 and input.size() == 4 and input[2].get("call_id") == "share"
 		and input[2].get("type") == "function_call_output" and input[3]["content"][1].get("type") == "input_image"
 		and not client.bodies.back().get("store", true), "direct Responses retains its private projection and matching output/image sequence")
+	client.cancel_request()
+	var managed := profile.merged({"hosted_pdf_attachments": true}, true)
+	client.account_service.principal = "changed-account"
+	client.send_chat_completion(mixed, [], managed, approved)
+	_expect(client.bodies.size() == 3 and failures.size() == 7,
+		"a changed account cannot receive mixed attachment evidence")
+	client.account_service.principal = profile["hosted_identity"]
+	client.send_chat_completion(mixed, [], managed, approved)
+	wire = client.bodies.back().get("messages", [])
+	_expect(client.bodies.size() == 4 and wire.size() == 7 and wire[-2].get("tool_call_id") == "pdf"
+		and wire[-1].content[1].type == "image_url" and not JSON.stringify(wire).contains(manager.PAGE_FIELD),
+		"independent managed capabilities permit both requested images after their own matching results")
 	client.cancel_request()
 	client.free()
 

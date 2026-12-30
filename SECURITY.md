@@ -81,9 +81,12 @@ cancellation and supported versions.
 ## Supported Version
 
 Security work targets the [latest stable Orca release](https://github.com/cold-atom/Orca/releases/latest).
-Orca 1.13.0 supports Godot 4.7.2 and 4.8. It requires the matching verified
-native helper for regular disk edits and explicit review for project file
-operations, local asset imports, external text saves and configured commands.
+Orca 1.14.0 targets Godot 4.7.2 and 4.8. The binary-free addon uses
+version-matched, SHA-256-verified companions for local PDF inspection and
+opt-in isolated Python analysis. A Python job requires separate approval to
+run and to share its output. Regular disk edits still require the matching
+verified credential helper; project file operations, local asset imports,
+external text saves and configured commands retain their explicit reviews.
 Version 1.12.0 adds the Mistral and Z.ai providers and rejects
 malformed line patch arguments before preparing an edit. Version 1.11.0 added
 unified exact-project Auto apply, source-bound startup checks,
@@ -218,14 +221,14 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
   embedded text and, with confirmed vision, selected page images from the
   attached revision. The initial request sends the project-relative name or
   external basename and byte count; actual excerpts and images are sent only
-  after matching tool calls to the selected BYOK/local endpoint. Review the
+  after matching tool calls to the selected endpoint. Review the
   whole PDF, including hidden text and metadata. History retains file details
   and activity outcomes; model replies can still quote retrieved data.
    Reattach for later turns. Generic project text reads and searches exclude
    `.pdf` files and files with a leading PDF signature. Generic text attachment
    intake also rejects a leading PDF header, including after a UTF-8 BOM. There is no raw PDF
-   upload, separate OCR service, document write, external path, page image or
-   access handle in History, or Cloud PDF access under the text-attachment flag.
+    upload, separate OCR service, document write, external path, page image or
+    access handle in History. Cloud PDF tools require `pdf_attachments`.
     During a large-text, PDF, media or structured asset attachment turn, HTTP and streaming errors use
    local descriptions so provider error echoes do not reach logs or History.
 - The separately verified PDF worker receives bytes and an allowlisted
@@ -237,7 +240,7 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
   worker from GitHub; this download sends no document data and shares the
   per-user checksum-verified native cache. The executable itself is trusted
    Orca code, separate from the credential bridge.
-- Video and audio are immutable, memory-only attachment snapshots. A BYOK/local
+- Video and audio are immutable, memory-only attachment snapshots. A compatible
   Agent gets the project-relative name or external basename and byte count. It
   can ask for duration, streams and audio levels, and a vision profile can request selected
   video frames from the attached revision. The companion receives only bounded
@@ -246,15 +249,15 @@ Orca is designed to reduce accidental project changes, not to sandbox arbitrary 
    media bytes, frame PNGs, stream details and access handles are excluded from
    saved attachment receipts. A reply can still cite what the model received.
    The experimental decoder is locally provisioned for Linux x86_64; ordinary
-   addon packages do not install it.
+    addon packages do not install it. Cloud requires `media_attachments`.
 - Structured asset attachments are bounded, one-turn GLB/glTF, font and ZIP
   snapshots. Inspection reads declarations and table directories without
   native resource loading, referenced paths or URLs. ZIP inspection rejects
   traversal and links and never decompresses or writes anything. A selected
-  small stored text entry can be sent to the chosen BYOK/local Agent after
+   small stored text entry can be sent to the chosen Agent after
   checksum and UTF-8 checks. Saved receipts exclude structural and entry
   evidence, external paths and access handles. Import still requires its own
-  Work approval of the exact source and destination.
+   Work approval of the exact source and destination. Cloud requires `asset_attachments`.
 - Direct audio is a separate user-confirmed route for one bounded PCM WAV.
   The confirmation discloses the full recording and the exact model and
   endpoint. Orca sends it inline only to OpenAI Chat Completions for

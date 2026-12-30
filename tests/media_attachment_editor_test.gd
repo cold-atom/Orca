@@ -57,6 +57,7 @@ func _run() -> void:
 	_controller = _view.agent_controller
 	_client = CaptureClient.new()
 	_controller.set_api_client_for_testing(_client)
+	use_managed_attachment_fixture(_view, _client, "gpt-4o")
 	_controller.set_mode(Controller.AgentMode.PLAN)
 	await process_frame
 	var before := FileAccess.get_sha256(PROJECT_CLIP)
@@ -74,7 +75,7 @@ func _run() -> void:
 
 
 func _set_model(model: String) -> void:
-	_settings.set_setting("orca/providers/openai/model", model)
+	_settings.set_setting("orca/providers/%s/model" % Config.get_provider(), model)
 	if is_instance_valid(_view): _view._sync_model_ui()
 
 
@@ -143,6 +144,8 @@ func _test_gameplay() -> bool:
 		_check(false, "vision Agent sent media: " + _view.intake_error)
 		return false
 	var initial: Dictionary = _client.bodies.back()
+	if OS.get_environment("ORCA_TEST_MANAGED_ATTACHMENTS") == "1":
+		_check(_client._configured_provider == "orca_cloud", "the dock uses the managed transport for media")
 	var wire := JSON.stringify(initial)
 	_check("frame" in _action_schema(initial) and wire.contains(receipt.name) and not wire.contains(_fixtures)
 		and not wire.contains("image_url") and not wire.contains("duration_us\":") and not wire.contains("apply_patch"),

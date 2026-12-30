@@ -39,16 +39,17 @@ closed levels receive text-preserving insertion. Position is included in the rev
 See [project workflow](docs/PROJECT_WORKFLOW.md). Cloud's matching source contract is
 prepared; rollout/catalog refresh is required. Startup checks do not prove gameplay.
 
-**1.14.0 — Agent File Analysis** (candidate) targets Godot 4.7.2 and 4.8.
+**1.14.0 — Agent File Analysis** targets Godot 4.7.2 and 4.8.
 An optional local companion lets the Agent write and refine short Python
 programs against selected files and combine reviewed evidence with existing
-Godot tools. See the [candidate changelog](CHANGELOG.md#1140).
+Godot tools. PDF inspection uses its own verified worker; experimental Linux
+media inspection requires separate setup. See the [1.14.0 changelog](CHANGELOG.md#1140).
 
 **1.13.0 — Asset Workflows & Reviewed Saves** targets Godot 4.7.2 and 4.8.
 It adds reviewed asset imports, open-scene Sprite2D texture assignment, external
 text saves, project file operations and configured development commands. See the
 [1.13.0 changelog](CHANGELOG.md#1130) and
-[latest published release](https://github.com/cold-atom/Orca/releases/latest).
+[published release](https://github.com/cold-atom/Orca/releases/tag/v1.13.0).
 
 **1.12.0 — Mistral, Z.ai & Workflow Reliability** shipped for Godot 4.7.2 on
 **2026-12-14 UTC**. It adds Mistral and Z.ai (GLM), puts
@@ -187,7 +188,7 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
      - Orca prefers provider-reported cost, then automatically resolves public model context and pricing metadata from a cached `models.dev` catalog with built-in offline fallbacks.
     - Multi-step work can maintain a bounded persistent checklist with pending, active, completed, blocked, and cancelled states.
 7. **Configuration (`config.gd`, `settings_view.gd`)**
-    - Provides an in-dock settings page for managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Qwen, Anthropic, OpenRouter, Microsoft Foundry / Azure, Ollama, LM Studio, Local OpenAI-compatible and custom OpenAI-compatible endpoints.
+    - Provides an in-dock settings page for Orca Cloud accounts and [supported BYOK and local providers](README.md#supported-providers), including TrustedRouter and MartLLM.
    - Stores separate API key, endpoint, model, and reasoning-effort selections per provider and discovers bounded model lists from provider APIs. Editable profiles start in Chat mode; **Test & Enable Agent tools** runs the isolated synthetic function-call probe and enables only after an exact matching pass. The toggle preserves manual opt-out, including when reopening Settings.
    - The version 2 compatibility probe includes synthetic refreshed system context after its tool result. Older passes require retesting and explicit tool enablement; no project context is used by the probe.
    - Uses Ollama `/api/tags` and LM Studio `/api/v1/models` metadata to hide known embedding models, with a conservative name fallback and unrestricted manual Model ID override.
@@ -195,12 +196,11 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
     - The About page copies a memory-only strict-allowlist support report with Orca/Godot versions and coarse provider/request state while excluding endpoint addresses, credentials, model IDs, project and conversation data, model output, logs, file changes, and hashes.
       - Provider, System, Account, and About use icon navigation. System offers English, Simplified Chinese, Spanish, Japanese and Korean since 1.7.0, with remembered live Orca-only switching; About links to docs, website, source, issues and discussions. Managed account credentials use the OS vault rather than EditorSettings.
 8. **File attachments** ([user guide](addons/orca/README.md#file-attachments))
-    - Use the paperclip or drag project files from Godot's FileSystem to attach UTF-8 files or PDFs in Plan and Work. Files share four slots with project scripts. Text up to 64 KiB is inline and previewable in History. Compatible Agent models can inspect larger text snapshots up to 1 MiB each using one-turn search and paging. BYOK/local Agents can retrieve PDF page counts, metadata and selected text, or render selected pages with confirmed vision. There is no local OCR. Reattach large text and PDFs to inspect again.
+    - Use the paperclip or drag project files from Godot's FileSystem to attach UTF-8 files or PDFs in Plan and Work. Files share four slots with project scripts. Text up to 64 KiB is inline and previewable in History. Compatible Agents can inspect larger text snapshots up to 1 MiB each, retrieve PDF page counts, metadata and selected text, and render selected PDF pages with confirmed vision. Managed models require the matching [Cloud attachment capabilities](docs/CLOUD_PARITY.md#attachment-inspection). There is no local OCR. Reattach large text and PDFs to inspect again.
     - Attach up to four bounded PNG/JPEG/WebP still images with floating previews, removal, and larger preview actions. Vision capability is model/endpoint-specific and independent of Agent-tool support.
       - Select unfamiliar file formats as references. Compatible Agents can list names, sizes and readiness for one turn. Plan is metadata-only. Work can explicitly freeze a private temporary copy on a supported local filesystem. Freeze alone grants no inspection.
       - Opt into [experimental Python analysis](addons/orca/README.md#isolated-file-analysis-experimental) for one Work session. Companion targets: Linux/Windows x86-64 and macOS Intel/Apple Silicon. Review the exact program and up to four frozen inputs before each run. The runtime includes standalone SQLite and XML tools. Sharing bounded evidence, preparing an optional library, looking up reference material and copying a validated PNG into the project each have separate decisions. Cloud requires the corresponding [authenticated capabilities](docs/CLOUD_PARITY.md#reviewed-file-analysis).
-     - Unreleased local media inspection uses a separately provisioned experimental Linux worker for selected frames and measured audio levels. Direct input is a separate, explicitly confirmed PCM WAV route on `gpt-audio-1.5`. GLB/glTF, fonts and ZIPs offer bounded structural inspection without resource loading or extraction.
-     - Generated execution, Share, artifact import, dependency preparation and documentation lookup are developer fixtures. The ordinary addon has no such routes.
+     - Experimental local media inspection uses a separately provisioned Linux x86-64 worker for selected frames and measured audio levels. Direct input is a separate, explicitly confirmed PCM WAV route on `gpt-audio-1.5`. GLB/glTF, fonts and ZIPs offer bounded structural inspection without resource loading or extraction.
     - Paste screenshot pixels into the prompt or use the paperclip for external files. Godot imports desktop files dropped onto the editor, including the Orca dock.
      - Images are normalized and included in multimodal requests throughout tool follow-ups, with conservative image context reserves and deduplicated project-scoped local history. Submitted images restore after restart and are deleted with the conversation; pending drafts are memory-only.
       - Switch between vision and text-only models within the same session. Text-only requests use explicit placeholders for earlier images and retain prior descriptions; original images/previews stay intact and return to vision requests when still in retained context. New images require confirmed input support, and model/image policy changes apply to the next turn.

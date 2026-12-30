@@ -39,7 +39,7 @@ Independent translation review remains separate from catalog and synthetic layou
   Interface captions, summaries and known Orca-owned notices are localized.
 - Language selection does not change Plan/Work, provider compatibility, approval,
   execution trust, Auto apply or remembered project edit authorization.
-- In the unreleased attachment workflows, file-reference chips, Freeze prompts,
+- In the 1.14.0 attachment workflows, file-reference chips, Freeze prompts,
   local status and History receipts use these same bundled catalogs. Filenames,
   byte counts, model recipients and approval scope remain tied to the original
   selection. A native file picker uses the operating system's language.

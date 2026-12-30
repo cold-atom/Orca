@@ -30,9 +30,9 @@ const MAX_SCAN_CHARS := 256 * 1024
 const SEARCH_USEC := 20000
 const LIMIT_ERROR := "Large text files allow up to 1 MiB each, 2 MiB per message, 131072 lines and 16384 characters per line."
 const PROFILE_ERROR := "Files over 64 KiB need a model with attachment tools. Choose a compatible model or remove the large files. Your draft has been kept."
-const PDF_PROFILE_ERROR := "PDFs need a BYOK or local model with Agent tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
+const PDF_PROFILE_ERROR := "PDFs need a model with PDF inspection tools. Choose a compatible model or remove the PDFs. Your draft has been kept."
 const PDF_LIMIT_ERROR := "PDF inspection limit reached for this message."
-const MEDIA_PROFILE_ERROR := "Media needs a BYOK or local model with Agent tools. Choose a compatible model or remove the media files. Your draft has been kept."
+const MEDIA_PROFILE_ERROR := "Media needs a model with media inspection tools. Choose a compatible model or remove the media files. Your draft has been kept."
 const EXPIRED_ERROR := "This attachment is unavailable. Reattach the file to use it again."
 const UNAVAILABLE := "Attachment unavailable for this turn. Ask the user to reattach it."
 

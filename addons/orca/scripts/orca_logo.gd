@@ -23,14 +23,16 @@ func _ready() -> void:
 
 func _refresh_season() -> void:
 	if is_visible_in_tree():
-		_set_month(Time.get_date_dict_from_system().month)
+		var date := Time.get_date_dict_from_system()
+		_set_date(date.month, date.day)
 
 
-func _set_month(month: int) -> void:
-	if (month == Time.MONTH_DECEMBER) == (_hat != null):
+func _set_date(month: int, day: int) -> void:
+	var show_hat := month == Time.MONTH_DECEMBER and day >= 24 and day <= 26
+	if show_hat == (_hat != null):
 		return
 	# Optional artwork must never block the dock on a cold import.
-	_hat = load(HAT_PATH) if month == Time.MONTH_DECEMBER and ResourceLoader.exists(HAT_PATH, "Texture2D") else null
+	_hat = load(HAT_PATH) if show_hat and ResourceLoader.exists(HAT_PATH, "Texture2D") else null
 	# AtlasTexture reports integer dimensions. Round the extra width so
 	# proportional TextureRects keep their original layout at editor scale.
 	var padding := (_atlas.region.size * (HEADROOM / DESIGN_HEIGHT)).round() if _hat else Vector2.ZERO

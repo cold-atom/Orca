@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-30
+Last updated: 2026-12-31
 
 ## Purpose
 
@@ -1365,7 +1365,7 @@ new integration case through the transport suite. Isolated headless editor init
 passed after each changed file. Live paid-provider, graphical and Windows/macOS
 acceptance were not exercised.
 
-## TrustedRouter BYOK provider (unreleased)
+## TrustedRouter BYOK provider (1.14.0)
 
 `providers/trustedrouter_provider.gd` uses the shared Chat Completions transport at
 `https://api.trustedrouter.com/v1`, like the OpenRouter adapter. It differs in these ways:
@@ -1382,7 +1382,7 @@ acceptance were not exercised.
 
 `provider_test.gd` covers these with synthetic data. No live request was made.
 
-## MartLLM BYOK provider (unreleased)
+## MartLLM BYOK provider (1.14.0)
 
 `providers/martllm_provider.gd` uses the shared Chat Completions transport at
 `https://api.martllm.com/v1`, like the TrustedRouter adapter. It differs in these ways:
@@ -2478,7 +2478,7 @@ The plugin has public GitHub releases and remains a functional development-stage
 - Response footers show only the full configured model ID on the left and the generating request's Plan/Work mode on the right. Readable muted metadata typography, existing orange/green accents, and one consistent editor-scaled gap keep the footer inside the response card. Long IDs wrap to at most two lines with the complete identifier in the tooltip. Plain/code answers, tool prefaces, and visible interrupted text share the same attribution; unrecorded legacy answers and local recovery notices remain unlabeled.
 - Editor-scaled typography and custom geometry across the dock, settings, history, activity, task, and review surfaces.
 - Compact line-height-driven composer, animated transparent branded empty state, descriptive Plan/Work selector, and a current-model shortcut into model settings.
-- The welcome and About logos check the local month when shown. In December, `orca_logo.gd` draws the Orca website's Santa hat (`orca-op/public/assets/christmas/hat.svg`, sized to 96×68 for Godot import) inside the existing logo slot. `animated_logo.gd` tracks the larger fin and clips the hat and shadow at the waterline. Keep the frame coordinates in sync when replacing the sprite sheet. The toolbar and provider icons always use the original mark.
+- The welcome and About logos check the local date when shown. From December 24 through 26, `orca_logo.gd` draws the Orca website's Santa hat (`orca-op/public/assets/christmas/hat.svg`, sized to 96×68 for Godot import) inside the existing logo slot. `animated_logo.gd` tracks the larger fin and clips the hat and shadow at the waterline. Keep the frame coordinates in sync when replacing the sprite sheet. The toolbar and provider icons always use the original mark.
 - Transient five-square working states remain visible from submission until actual text or tool activity, distinguish initial thinking from post-tool response preparation, and reuse mode-aware animation for runtime observation and assessment.
 - The chat follows newly inserted and late-resizing messages, tool activity and review cards while at the bottom. Scrolling up pauses following, including during streaming and sequential approvals. The localized **↓ View latest** button appears above the composer when more content is below; clicking it or scrolling back to the bottom resumes following. The button and attachment trays float without taking layout space. A new submission or restored chat opens at the latest activity.
 - A Plan turn can show one inline, turn-bound Work-mode request with explicit `Stay in Plan` and `Switch to Work` actions. Approval continues the same task automatically; rejection stays in Plan and suppresses another request for that turn.
@@ -2561,7 +2561,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
 - `Config.record_agent_probe_pass()` still records a disabled pass by default. The Settings action separately calls guarded `set_agent_enabled()` using the captured user intent; a protocol pass alone never authorizes tools. Runtime exact-binding checks and project approvals are retained. No pending intent or credentials enter persisted compatibility metadata.
 - URL edits immediately refresh visible compatibility state. Saving when switching providers retains Azure API/continuation selections so an enabled exact profile does not lose its binding on return. Real EditorSettings/UI regressions cover all five editable provider types, manual opt-out/restoration, duplicate/stale outcomes, model/credential/API/style drift, failure/cancellation, and origin-confirmation paths.
 
-#### File attachments (unreleased)
+#### File attachments (1.14.0)
 
 - The paperclip opens a multi-select filesystem picker in Plan and Work. Up to four non-image files and project scripts combined can accompany up to four still images. Non-image filters stay available without vision. `chat_window.gd` accepts internal `res://` drops over the chat and prompt, and permits external absolute paths only through the current picker. Mixed batches validate type, capacity and image capability before decoding. Commit all chips and thumbnails together after preparation and storage checks. Hover never opens files. No project asset is created.
 - **File references:** The paperclip’s **All Files** filter and internal project drops accept individual regular files in otherwise unrecognized formats. Recognized formats keep their existing validators; a denied known input does not become a reference. Protected project paths, editor-dirty inputs, linked paths and generated sidecars stay excluded. Directories are never expanded; the approved asset-reference search only discovers filenames. `file_references.gd` separates these selections from the four shared file/script slots and the image limit. Draft references have a separate ceiling of 24 entries, 128 MiB per file and 160 MiB total, expire 15 minutes after selection, and use private paths to deduplicate repeated selections. Different files with the same basename remain distinct. The composer shows uninspected/ready state, the reason Freeze is unavailable and removable chips in a scrollable tray.
@@ -2596,7 +2596,7 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
   History. HTTP status and retry guidance are retained. Successful replies and
   the sanitized recovery checkpoint keep their normal behavior.
 
-#### PDF documents (unreleased)
+#### PDF documents (1.14.0)
 
 - Capture exact PDF bytes at selection, using the existing project/protected-path,
   symlink and picker checks. Require a `%PDF-` header, up to **8 MiB per file /
@@ -2609,12 +2609,11 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
   basenames. Never store access handles, page contents, document metadata,
   rendered images or external source paths in receipts. Ordinary replies may
   quote what the model saw. A PDF can be used again by reattaching it.
-- Send requires an eligible BYOK/local Agent profile and the matching verified
-  PDF worker. Failed preflight preserves the draft. Cloud's legacy
-  `text_attachments` capability retains its original schema; PDF submission and
-  rendering are unavailable on Cloud. On subsequent Cloud turns, settled
-  attachment calls with scrubbed arguments project to plain historical receipts.
-  An attachment grants no project access or edit/import authority.
+- Send requires an eligible Agent profile and the matching verified PDF worker.
+  Managed profiles need the authenticated `pdf_attachments` capability.
+  Failed preflight preserves the draft. On subsequent Cloud turns, settled
+  attachment exchanges project to plain historical receipts. An attachment
+  grants no project access or edit/import authority.
 - `pdf_attachment_worker.gd` starts a version-matched companion by absolute
   path after catalog, platform, checksum and no-link verification. A dedicated
   IO thread transfers one fixed operation and raw snapshot on bounded private
@@ -2671,7 +2670,7 @@ Python or Go at runtime. See
 [native components](addons/orca/native/README.md#pdf-worker) for provenance,
 builds and runtime support.
 
-#### Video and audio attachments (unreleased)
+#### Video and audio attachments (1.14.0)
 
 - The shared picker/project drop accepts MP4, MOV, WebM, OGV, WAV, MP3, Ogg and
   FLAC. It captures immutable bytes under the existing picker, project,
@@ -2688,11 +2687,11 @@ builds and runtime support.
   call IDs locally while keeping call/result pairing; active provider IDs remain
   exact. Stop, unload, finish and session changes retire the snapshots and
   evidence. Reattach to inspect again.
-- Requires a BYOK/local Agent profile with the verified local worker. Metadata
+- Requires an eligible Agent profile with the verified local worker. Metadata
   is available on text-only Agent profiles. Frame sampling requires confirmed
   vision in the frozen turn profile and is independently checked at execution
   and before transport. Missing worker or unsupported profile keeps the draft.
-  The existing authenticated Cloud large-text capability remains unchanged.
+  Managed profiles need the independent authenticated `media_attachments` flag.
 - `attachment_worker_pipe.gd` runs one fixed operation per subprocess, off the UI
   thread for pipe IO. The `OMD1` header has a magic and two little-endian 32-bit
   lengths (request parameters and source, or reply JSON and PNG). The request is
@@ -2740,7 +2739,7 @@ builds and runtime support.
   arrangement, notices, codec-patent review and target-specific verification
   are ready. The addon ZIP stays binary-free.
 
-#### Structured asset attachments (unreleased)
+#### Structured asset attachments (1.14.0)
 
 - The shared picker and project drop accept `.glb`, `.gltf`, `.ttf`, `.otf`, and
   `.zip`. The four non-image slots are shared with the existing attachment
@@ -2758,9 +2757,9 @@ builds and runtime support.
   the existing Blender validator, which keeps its independent import criteria.
   `.tscn`/`.tres` continue to use existing text attachment and supported scene
   inspection tools. Binary Godot resources are not loaded by attachments.
-- BYOK/local Agent tooling is required in Plan or Work; vision is optional.
-  Cloud's legacy large-text contract does not admit these assets. Generic
-  project text tools skip recognized Phase 5 extensions.
+- Compatible Agent tooling is required in Plan or Work; vision is optional.
+  Managed profiles need `asset_attachments`. Generic project text tools skip
+  recognized structured asset extensions.
 - Attachments confer no import authority. An exact-snapshot Work import was
   considered: it would need to keep the original validated source explicitly,
   bind the exact bytes and destination to a separate user approval, and use a
@@ -2814,7 +2813,7 @@ builds and runtime support.
   revision; deleting History removes the local conversation record. Ordinary
   replies may quote earlier disclosures. There is no persistent asset store.
 
-#### Direct audio routing (unreleased)
+#### Direct audio routing (1.14.0)
 
 - Attachment Send keeps inline text/images and local Agent inspection on their
   existing routes. For the exact OpenAI `gpt-audio-1.5` model, canonical
@@ -3358,13 +3357,13 @@ Each user turn allows at most three successful run attempts, in addition to 24 t
 
 ## Tool Contracts
 
-### `list_file_references` (unreleased)
+### `list_file_references` (1.14.0)
 
-Advertise only for a current eligible local/BYOK Agent reference submission. `start_index` is optional (default `0`), integral and in range; use the returned `next_index` until it is `null`. Extra fields, including IDs, paths and requested operations, are invalid. A version 1 result carries `total`, `entries`, `next_index` and `untrusted: true`. Each row contains `id`, a sanitized basename (`name`, at most 80 UTF-8 bytes), `bytes`, `route: "reference"`, `state` (`metadata_only` or `ready`), `coverage: "uninspected"` and `ops: ["list"]`. Results contain at most four rows and 1 KiB of serialized UTF-8 JSON. The existing context estimator and body builder count the actual page JSON and continuation history. The no-tools finalization request can summarize pages already read. There is no per-file operation behind the ID.
+Advertise only for a current eligible Agent reference submission. Cloud additionally requires `file_references`. `start_index` is optional (default `0`), integral and in range; use the returned `next_index` until it is `null`. Extra fields, including IDs, paths and requested operations, are invalid. A version 1 result carries `total`, `entries`, `next_index` and `untrusted: true`. Each row contains `id`, a sanitized basename (`name`, at most 80 UTF-8 bytes), `bytes`, `route: "reference"`, `state` (`metadata_only` or `ready`), `coverage: "uninspected"` and `ops: ["list"]`. Results contain at most four rows and 1 KiB of serialized UTF-8 JSON. The existing context estimator and body builder count the actual page JSON and continuation history. The no-tools finalization request can summarize pages already read. There is no per-file operation behind the ID.
 
-### `inspect_attachment` (unreleased)
+### `inspect_attachment` (1.14.0)
 
-Expose one batchable read-only function only with supported active snapshots in an eligible turn. Check eligibility again at execution, including cancellation and no-tools finalization. Cloud **large text only** requires authenticated literal `orca.text_attachments: true` in the fixed model snapshot plus managed readiness. Missing, false and malformed flags disable submission and access. PDF, media and structured assets are BYOK/local only.
+Expose one batchable read-only function only with supported active snapshots in an eligible turn. Check eligibility again at execution, including cancellation and no-tools finalization. In Cloud the authenticated turn snapshot needs normal managed readiness and a literal Boolean opt-in for each selected kind: `text_attachments`, `pdf_attachments`, `media_attachments`, or `asset_attachments`. The transport rechecks the relevant flags and active account before disclosure. Settled pairs and projected visual evidence do not carry into later Cloud requests. [Gateway contract](docs/CLOUD_PARITY.md#attachment-inspection).
 
 - `action: "list"` takes no other fields. Returns current snapshots in order with `id`, `name`, and source `bytes` plus `lines` for text or `kind` for structured formats. Names beyond 160 characters are clipped with `name_truncated`. For text, `info` takes just `id` and returns the full name, encoding and indexing conventions. No operation accepts a path.
 - `read` and `search` require `id`; optional one-based `start_line` defaults to 1 and `limit` defaults to 20 (1–64 rows). `read` accepts an optional one-based `column` on the first line and returns up to 768 characters per fragment. `search` requires a case-sensitive, single-line literal `query` of 1–128 characters. Return one snippet of up to 288 characters per matching line with the first `match_column`. Scan at most 8,192 lines and 256 Ki characters, with a cooperative 20 ms deadline checked between lines.
@@ -4332,7 +4331,13 @@ before testing the logger, so a short case cannot exit with that scan still acti
 - Add richer changed-file summaries and context-budget warnings.
 - Implement prompt enhancement and expand image context toward bounded screenshot observation; user image attachments are implemented in 1.3.0.
 - Keep bounded PDF/text and Linux media inspection on their existing routes. Expand representative compressed recording and platform testing after the local timing, indexed seek and portrait fixes.
-- **1.14.0 file analysis candidate:** qualify the portable companion on all four native targets and both editors. Keep live resource acceptance, independent agent evaluation, managed service deployment and exact tagged installation/upgrade/rollback evidence separate. General web/package access and production processing of oversized compressed recordings remain outside the supported workflow.
+- **1.14.0 release qualification:** version metadata and release notes are ready
+  for the candidate. Run the [artifact-only qualification](docs/UPDATES.md#builds-and-downloads-from-github-actions)
+  on the final commit. Publication requires the exact tagged Tests run and
+  package acceptance on all four native targets and both Godot versions.
+  Managed availability, live resource acceptance and independent model
+  quality remain separate. General web/package access and oversized compressed
+  recording analysis are outside the supported workflow.
 - Desktop drops onto docked chat require a Godot hook that supplies the receiving window and drop position and lets the targeted control consume the drop before `EditorNode` copies files. Validate zero project changes for accepted, rejected and cancelled drops, normal import elsewhere, detached windows and plugin teardown before offering this path.
 
 ### P2: Providers And Privacy
@@ -4433,6 +4438,20 @@ Decision: use public `Logger`, validation, and play-state APIs. Do not scrape pr
 Decision: use a compact unified diff in the narrow dock and an expanded side-by-side Previous/Proposed viewer. This preserves readability without requiring a wide dock.
 
 ## Milestone Log
+
+### 2026-12-31 — Managed attachment inspection and project reviews
+
+- Orca Cloud now negotiates the same local text, PDF, media and structured
+  attachment tools as eligible direct models. The companion API supports
+  grouped deletion and direct Sprite2D placement. Authorizations and writes
+  stay with the editor; rendered pages and selected frames still need vision.
+- Linux headless initialization and normal-editor tests passed on 4.7.2 and
+  4.8 for managed and direct PDF, media and structured attachments, grouped
+  asset cleanup, direct Sprite2D placement and file-reference lifetime. The
+  companion API's 185 focused tests passed against disposable PostgreSQL on
+  both editor versions, including actual managed editor schemas and a
+  synthetic authenticated PDF continuation. Deployment and live managed
+  inference remain separate. Direct WAV input uses the existing OpenAI route.
 
 ### 2026-12-30 — Image placement without closing the level
 
