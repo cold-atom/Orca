@@ -526,11 +526,14 @@ func _begin(phase: String) -> String:
 	if not _open_freeze(_source):
 		_check(false, _freeze_diagnostic(phase, "explicit Freeze confirmation"))
 		return ""
+	var progress_start := _view.progress.size()
 	_view._reference_freeze_dialog.get_ok_button().pressed.emit()
 	if not await _wait_until(func(): return not _view._reference_copying and not broker.busy(), phase + ": Freeze settled"):
 		return ""
 	if _state(_source) != "ready" or not broker.has_frozen_revision(token):
-		_check(false, _freeze_diagnostic(phase, "Freeze retains the exact selected revision"))
+		var details := "Freeze retains the exact selected revision (reply=%s, copy_progress=%s)" % [
+			broker._status.left(32), _view.progress.slice(progress_start)]
+		_check(false, _freeze_diagnostic(phase, details))
 		return ""
 	_view.prompt_input.text = "Inspect the selected recording."
 	var previous := _client.requests.size()

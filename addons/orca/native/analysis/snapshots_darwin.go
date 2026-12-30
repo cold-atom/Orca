@@ -152,8 +152,22 @@ func (a snapshotAnchor) openRead(name string) (snapshotHandle, string) {
 }
 
 func (h snapshotHandle) readAt(destination []byte, offset int64) bool {
-	n, err := unix.Pread(int(h), destination, offset)
+	n, err := retryDarwinSnapshotIO(func() (int, error) {
+		return unix.Pread(int(h), destination, offset)
+	})
 	return err == nil && n == len(destination)
+}
+
+// An interrupted call with no result did not observe a revision change.
+// Retry on the same descriptor, without resetting the watch or read offset.
+func retryDarwinSnapshotIO(call func() (int, error)) (int, error) {
+	for range 4 {
+		n, err := call()
+		if err != unix.EINTR || n > 0 {
+			return n, err
+		}
+	}
+	return -1, unix.EINTR
 }
 
 type snapshotWatch struct {
@@ -194,7 +208,9 @@ func (w *snapshotWatch) unchanged(_ snapshotHandle) bool {
 		return false
 	}
 	var events [1]unix.Kevent_t
-	n, err := unix.Kevent(int(w.queue), nil, events[:], &unix.Timespec{})
+	n, err := retryDarwinSnapshotIO(func() (int, error) {
+		return unix.Kevent(int(w.queue), nil, events[:], &unix.Timespec{})
+	})
 	w.changed = err != nil || n != 0
 	return !w.changed
 }
