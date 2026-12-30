@@ -64,6 +64,15 @@ FileSystem** to locate it; use Godot's FileSystem dock if you need to remove it.
 The import requires the matching verified native helper. An image attached for
 visual context is separate and does not create a project asset.
 
+### Place an image in the current 2D scene
+
+Keep the level open. In Work, attach or name the image and ask Orca where to
+place it. If an existing 2D scene already contains the image, Orca can reuse it
+as a linked instance. Otherwise, compatible profiles can offer **Add Sprite2D
+from Image** for an imported PNG, JPEG or WebP. Review the parent, image,
+position and scale, then choose **Apply in editor**. The direct sprite is one
+Godot Undo action. Save the scene when ready.
+
 ### Assign an imported image to the open Sprite2D
 
 Keep the saved scene current. In Work, ask Orca to import the image and assign it

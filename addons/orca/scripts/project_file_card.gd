@@ -21,6 +21,7 @@ var _reject := Button.new()
 var _revert := Button.new()
 var _preview: TextureRect
 var _path := ""
+var _deleting := false
 
 
 func _enter_tree() -> void:
@@ -57,8 +58,9 @@ func configure(proposal: Dictionary) -> void:
 	_title.text = TITLES[proposal.operation]
 	_paths.text = "\n".join(proposal.review)
 	_path = proposal.filepath
-	_apply.text = "Delete" if proposal.operation == "delete" else "Apply"
-	if proposal.operation == "delete": _apply.add_theme_color_override("font_color", Color.SALMON)
+	_deleting = proposal.operation == "delete"
+	_apply.text = "Delete" if _deleting else "Apply"
+	if _deleting: _apply.add_theme_color_override("font_color", Color.SALMON)
 	if proposal.operation == "import_preview":
 		var image: Dictionary = proposal["artifact_preview"]
 		_preview = TextureRect.new()
@@ -75,7 +77,7 @@ func configure(proposal: Dictionary) -> void:
 	else:
 		var existing: String = proposal.get("existing_assets_note", "")
 		var parts: Array = [["Check dynamic paths manually. Revert is available in this session.", []]]
-		if proposal.operation == "delete" and not proposal.get("related_paths", []).is_empty():
+		if _deleting and not proposal.get("related_paths", []).is_empty():
 			parts.push_front(["Delete removes every file listed above.\n", []])
 		if not existing.is_empty():
 			parts.push_front(["%s\n", [existing]])
@@ -84,7 +86,7 @@ func configure(proposal: Dictionary) -> void:
 
 
 func set_status(status: String, message: String) -> void:
-	CardHeader.set_status(_badge, status, message)
+	CardHeader.set_status(_badge, "files_deleted" if status == "applied" and _deleting else status, message)
 	_apply.hide()
 	_reject.hide()
 	_revert.visible = status in ["applied", "applied_recovery", "revert_failed"]

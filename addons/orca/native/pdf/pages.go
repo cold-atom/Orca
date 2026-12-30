@@ -87,6 +87,7 @@ func (pdf pdfEngine) readPages(doc uint64, count int, req request, first, last i
 			continue
 		}
 		row := map[string]any{"page": page}
+		var size int
 		if req.Action == "search" {
 			hit := strings.Index(text, req.Query)
 			if hit < 0 {
@@ -98,23 +99,23 @@ func (pdf pdfEngine) readPages(doc uint64, count int, req request, first, last i
 			row["match_offset"] = column + 1
 			row["offset"] = start + 1
 			row["text"] = string(runes[start:min(len(runes), start+192)])
+			encoded, _ := json.Marshal(row)
+			size = len(encoded) + 1
+			if size > budget {
+				break
+			}
 		} else {
 			runes := []rune(text)
 			if offset > len(runes) {
 				return failure("offset")
 			}
-			end := min(len(runes), offset-1+384)
 			row["offset"] = offset
-			row["text"] = string(runes[offset-1 : end])
-			if end < len(runes) {
-				row["next_offset"] = end + 1
+			size = fitReadRow(row, runes[offset-1:], offset, budget)
+			if size == 0 {
+				break
 			}
 		}
-		encoded, _ := json.Marshal(row)
-		if len(encoded)+1 > budget {
-			break
-		}
-		budget -= len(encoded) + 1
+		budget -= size
 		rows = append(rows, row)
 		if next, more := row["next_offset"]; more {
 			report["next_offset"] = next
@@ -131,6 +132,38 @@ func (pdf pdfEngine) readPages(doc uint64, count int, req request, first, last i
 		report["next_page"] = page
 	}
 	return response{report: report}
+}
+
+func fitReadRow(row map[string]any, text []rune, offset, budget int) int {
+	// Try the whole remainder first: a complete row needs no cursor.
+	if len(text) <= budget {
+		row["text"] = string(text)
+		encoded, _ := json.Marshal(row)
+		if size := len(encoded) + 1; size <= budget {
+			return size
+		}
+	}
+	// Search only proper prefixes, including the cursor in their encoded size.
+	// JSON escaping and multibyte text can exceed the budget long before the
+	// rune count does. The +1 accounts for the separating comma.
+	fitted, size := 0, 0
+	for low, high := 1, min(len(text)-1, budget); low <= high; {
+		length := low + (high-low)/2
+		row["text"] = string(text[:length])
+		row["next_offset"] = offset + length
+		encoded, _ := json.Marshal(row)
+		if len(encoded)+1 <= budget {
+			fitted, size = length, len(encoded)+1
+			low = length + 1
+		} else {
+			high = length - 1
+		}
+	}
+	if fitted > 0 {
+		row["text"] = string(text[:fitted])
+		row["next_offset"] = offset + fitted
+	}
+	return size
 }
 
 func (pdf pdfEngine) render(doc uint64, number, count int) response {

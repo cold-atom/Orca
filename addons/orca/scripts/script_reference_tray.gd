@@ -8,6 +8,7 @@ const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const TextAttachments = preload("res://addons/orca/scripts/text_attachments.gd")
 const FileReferences = preload("res://addons/orca/scripts/file_references.gd")
+const ImageAttachmentTray = preload("res://addons/orca/scripts/image_attachment_tray.gd")
 const VISIBLE_ROWS := 4
 var _grid: GridContainer
 var _scroll: ScrollContainer
@@ -38,6 +39,7 @@ func configure(references: Array, removable: bool = true) -> void:
 	for index in references.size():
 		var reference: Dictionary = references[index]
 		var is_file := reference.has("name")
+		var pdf_close := removable and TextAttachments.is_pdf(reference)
 		var path: String = reference["name"] if is_file else reference["filepath"]
 		var row := HBoxContainer.new()
 		row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -67,6 +69,12 @@ func configure(references: Array, removable: bool = true) -> void:
 		chip.set_corner_radius_all(UiMetrics.scaled_int(6))
 		var padding := UiMetrics.scaled(5)
 		chip.set_content_margin_all(padding)
+		var close_size := UiMetrics.scaled(ImageAttachmentTray.REMOVE_BUTTON_SIZE)
+		var close_inset := UiMetrics.scaled(2)
+		var right_padding := padding
+		if pdf_close:
+			right_padding += close_size + close_inset
+			chip.content_margin_right = right_padding
 		var hover := chip.duplicate() as StyleBoxFlat
 		hover.border_color = Color(0.55, 0.57, 0.6)
 		button.add_theme_stylebox_override("normal", chip)
@@ -84,7 +92,7 @@ func configure(references: Array, removable: bool = true) -> void:
 		button.add_child(route)
 		route.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
 		route.offset_left = padding
-		route.offset_right = -padding
+		route.offset_right = -right_padding
 		route.offset_bottom = -padding
 		# Measure with the inherited editor theme and keep the reserve current
 		# when the translated label's font metrics change.
@@ -100,7 +108,17 @@ func configure(references: Array, removable: bool = true) -> void:
 			button.pressed.connect(func(): preview_requested.emit(reference))
 		else:
 			button.pressed.connect(func(): open_requested.emit(path))
-		if removable:
+		if pdf_close:
+			var remove := ImageAttachmentTray.create_remove_button("Remove file")
+			remove.name = "RemoveAttachment"
+			button.add_child(remove)
+			remove.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+			remove.offset_left = -close_inset - close_size
+			remove.offset_right = -close_inset
+			remove.offset_top = close_inset
+			remove.offset_bottom = close_inset + close_size
+			remove.pressed.connect(func(): remove_requested.emit(index))
+		elif removable:
 			var remove := Button.new()
 			remove.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
 			remove.text = "×"

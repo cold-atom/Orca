@@ -4,10 +4,14 @@ extends PanelContainer
 const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const CardHeader = preload("res://addons/orca/scripts/card_header.gd")
+const CardFooter = preload("res://addons/orca/scripts/card_footer.gd")
+const Attachments = preload("res://addons/orca/scripts/attachment_manager.gd")
 const Tools = preload("res://addons/orca/scripts/tools.gd")
+const SceneProposal = Tools.SceneProposal
 
 signal open_requested(filepath: String, line: int, column: int)
 signal help_requested(topic: String)
+signal cleanup_requested(recheck_only: bool)
 
 const MAX_HELP_TOPIC_CHARS := 256
 const HELP_TOPIC_PREFIXES := ["class_name", "class_method", "class_property", "class_signal", "class_constant", "class_enum"]
@@ -22,6 +26,7 @@ var _open_button: Button
 var _help_button: Button
 var _expanded := false
 var _tool_name := ""
+var _scene_operation := ""
 var _attachment_action := ""
 var _target := ""
 var _target_is_caption := false
@@ -34,6 +39,9 @@ var _match_list: VBoxContainer
 var _match_summary: Label
 var _has_match_results := false
 var _validation_note: Label
+var _cleanup_footer: CardFooter
+var _cleanup_button: Button
+var _cleanup_recheck_only := false
 
 
 func _enter_tree() -> void:
@@ -133,6 +141,18 @@ func _ready() -> void:
 
 func configure(tool_name: String, arguments: Dictionary) -> void:
 	_tool_name = tool_name
+	_scene_operation = SceneProposal.operation_name(tool_name, arguments)
+	if tool_name == "propose_file_operation" and _cleanup_footer == null:
+		_cleanup_footer = CardFooter.new()
+		_cleanup_footer.hide()
+		var content := _validation_note.get_parent()
+		content.add_child(_cleanup_footer)
+		content.move_child(_cleanup_footer, _validation_note.get_index() + 1)
+		_cleanup_button = Button.new()
+		_cleanup_button.text = "Continue cleanup"
+		_cleanup_button.hide()
+		_cleanup_button.pressed.connect(func(): cleanup_requested.emit(_cleanup_recheck_only))
+		_cleanup_footer.actions.add_child(_cleanup_button)
 	if tool_name == "inspect_attachment":
 		_attachment_action = str(arguments.get("action", ""))
 	_target = _target_from_arguments(arguments)
@@ -153,7 +173,9 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 	_details.text = result
 	if _tool_name == "inspect_attachment":
 		_target = str(data.get("attachment_name", ""))
-		if result == preload("res://addons/orca/scripts/attachment_manager.gd").EXPIRED_ERROR:
+		if data.has("pdf_page_count"):
+			Localization.bind(_details, &"text", Attachments.PdfWorker.PAGE_RANGE_ERROR, [data["pdf_page_count"]])
+		elif result == Attachments.EXPIRED_ERROR:
 			Localization.bind(_details, &"text", result)
 		elif data.get("attachment_error") is String:
 			Localization.bind(_details, &"text", data["attachment_error"])
@@ -187,7 +209,17 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 		_help_button.visible = true
 	_duration_ms = maxi(0, duration_ms)
 	_display_outcome = "failed" if outcome in CardHeader.ACTIVITY_BADGES else outcome
-	if _tool_name == "inspect_editor_scene" and outcome == "completed" \
+	if _tool_name == "inspect_attachment" and outcome in ["limited", "completed"] and data.get("partial_pdf_pages") is String:
+		if outcome == "completed":
+			_display_outcome = "partial_pdf_read"
+		var pages: String = data["partial_pdf_pages"]
+		if not pages.is_empty():
+			Localization.bind(_validation_note, &"text", "Text returned from PDF pages %s. Some content may be missing.", [pages])
+			_validation_note.show()
+		elif outcome == "completed":
+			Localization.bind(_validation_note, &"text", Attachments.PDF_LIMIT_ERROR)
+			_validation_note.show()
+	elif _tool_name == "inspect_editor_scene" and outcome == "completed" \
 			and data.get("confirmed_absent") is bool and data["confirmed_absent"]:
 		_display_outcome = "confirmed_absent"
 	elif _tool_name == "discover_dependencies" and outcome == "completed" \
@@ -203,16 +235,81 @@ func complete(execution: Dictionary, duration_ms: int) -> void:
 	elif _tool_name == "import_local_asset" and outcome == "no_changes":
 		_validation_note.text = str(execution.get("content", ""))
 		_validation_note.show()
-	CardHeader.set_status(_status_label, _display_outcome)
+	elif _tool_name == "propose_file_operation" and outcome == "blocked" and data.has("file_blocker"):
+		Localization.bind_parts(_validation_note, &"text", file_blocker_note(data.file_blocker))
+		_validation_note.show()
+	if _tool_name in ["propose_scene_changes", "propose_sprite_texture_change"]:
+		var operation = data.get("scene_operation")
+		if operation is String and SceneProposal.OPERATION_TITLES.has(operation): _scene_operation = operation
+		var failure = data.get("scene_failure")
+		if outcome == "failed" and failure is String and SceneProposal.PREPARATION_FAILURE_MESSAGES.has(failure) and failure != "preparation_failed":
+			var reason: String = SceneProposal.PREPARATION_FAILURE_MESSAGES[failure]
+			Localization.bind(_validation_note, &"text", reason)
+			_validation_note.show()
+			if result == reason: Localization.bind(_details, &"text", reason)
 	Localization.bind(_duration_label, &"text", "Duration: %s", [_format_duration(_duration_ms)])
+	_set_badge(_display_outcome, data.get("model_truncated", false))
+	_duration_label.visible = _expanded
+	_update_header()
+
+
+func _set_badge(outcome: String, model_truncated := false) -> void:
+	CardHeader.set_status(_status_label, outcome)
 	var tooltip_parts: Array = _status_label.get_meta(Localization.BINDINGS)[&"tooltip_text"]["parts"].duplicate(true)
 	tooltip_parts.append(["\n", []])
 	tooltip_parts.append(["Duration: %s", [_format_duration(_duration_ms)]])
-	if _tool_name == "read_file" and data.get("model_truncated", false):
+	if _tool_name == "read_file" and model_truncated:
 		tooltip_parts.append(["\nThe model received a bounded source view with explicit omissions. Expand for the saved source evidence.", []])
 	Localization.bind_parts(_status_label, &"tooltip_text", tooltip_parts)
-	_duration_label.visible = _expanded
-	_update_header()
+
+
+func set_file_cleanup(target: Dictionary, idle_work: bool) -> void:
+	if target.is_empty():
+		_cleanup_button.hide()
+		_cleanup_footer.hide()
+		Localization.bind(_validation_note, &"text", "This cleanup action is no longer available.")
+		_set_badge("blocked")
+		return
+	var blocker: Dictionary = target.blocker
+	var code: String = blocker.get("code", "")
+	_cleanup_recheck_only = code in ["filesystem_busy", "inspected_resource", "cached_resource", "open_resource", "retained_instance", "retained_texture"]
+	_cleanup_button.text = "Recheck" if _cleanup_recheck_only else "Continue cleanup"
+	_cleanup_button.disabled = not idle_work or (not blocker.is_empty() and not _cleanup_recheck_only)
+	_cleanup_button.visible = code not in ["stale_files", "removal_undone"]
+	_cleanup_footer.visible = _cleanup_button.visible
+	var parts := file_blocker_note(blocker) if not blocker.is_empty() else []
+	if code not in ["stale_files", "removal_undone"]:
+		if not parts.is_empty(): parts.append(["\n", []])
+		parts.append(["%s references %s. Both files can be checked for one Delete review.", [target.scene, target.image]])
+	Localization.bind_parts(_validation_note, &"text", parts)
+	_validation_note.show()
+	_set_badge("cleanup_ready" if blocker.is_empty() else "blocked")
+
+
+static func file_blocker_note(blocker: Dictionary) -> Array:
+	match blocker.code:
+		"close_level":
+			return [["To delete the project files, close the saved %s tab first. Closing ends its Undo history.", [blocker.path.get_file()]]]
+		"save_level":
+			return [["Save the removal in %s before reviewing file deletion.", [blocker.path]]]
+		"save_required":
+			return [["Save unsaved scripts and scenes before organizing project files.", []]]
+		"inspected_resource":
+			return [["The Inspector is displaying %s. Inspect something else, then recheck. If it stays loaded, close the saved tab where you inspected it.", [blocker.path]]]
+		"cached_resource":
+			return [["Resource is still loaded by the editor: %s. Close any saved tabs using it and recheck. If it stays loaded, reopen the project and request a fresh Delete review.", [blocker.path]]]
+		"referenced":
+			return [["%s is still referenced by %s.", [blocker.path, blocker.owner]]]
+		"stale_files":
+			return [["The saved files changed. Recheck current references before reviewing deletion.", []]]
+		"removal_undone":
+			return [["The linked instance was restored in the editor. Inspect the current scene before deleting files.", []]]
+		"filesystem_busy":
+			return [["Wait for the editor filesystem to settle.", []]]
+		"open_resource":
+			return [["Close the open resource first: %s", [blocker.path]]]
+		_:
+			return [["%s", [blocker.message]]]
 
 
 func _toggle_details() -> void:
@@ -226,7 +323,7 @@ func _toggle_details() -> void:
 
 func _update_header() -> void:
 	CardHeader.set_disclosure(_header_button, _expanded)
-	var label := _display_name(_tool_name)
+	var label: String = SceneProposal.OPERATION_TITLES.get(_scene_operation, _display_name(_tool_name))
 	var parts: Array = [["%s", [Localization.source(label)]]]
 	if not _target.is_empty():
 		parts.append(["  %s", [Localization.source(_target) if _target_is_caption else _target]])

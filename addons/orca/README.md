@@ -165,10 +165,12 @@ Check the paths and reference changes before choosing **Apply** or **Delete**.
 
 For a linked image such as a logo, Orca can remove its placement and save an
 eligible clean level with **Auto apply**. In review mode, or if you already had
-unsaved edits, save the level yourself. To also delete the unused project
-files, close the saved level tab to release its Undo history, then choose
-**Continue cleanup** on the removal card. Verify the scene, image and `.import`
-sidecar on the **Delete** review. Use **Revert** to restore the files together.
+unsaved edits, save the level yourself. To also delete the unused image, ask in
+chat or use **Continue cleanup** on the removal card. Orca explains which prefab
+references the image and prompts you to close the saved level tab to release
+its Undo history. Use **Continue cleanup** on the deletion activity to check
+both files. Confirm the prefab, image and `.import` sidecar in the **Delete**
+review. Use **Revert** to restore the files together.
 
 Moves keep Godot UIDs and update supported `ext_resource` paths in saved
 `.tscn` and `.tres` files. Copies get separate identities. Orca blocks known
@@ -370,9 +372,10 @@ unsupported.
   could be scanned, blank, or use an unsupported encoding. Orca has no local
   OCR. With a confirmed vision model, ask it to inspect a specific page image
   (up to four distinct pages per turn). Text-only models can use the embedded
-  text or a searchable copy of the PDF. Dense pages can reach the turn's
-  16-operation PDF limit partway through a range; check the reported pages
-  and use targeted searches or reattach for another turn.
+  text or a searchable copy of the PDF. Orca reads as much text as fits in
+  each result. If it reaches the turn's 16-operation PDF limit partway through
+  a range, check the **Partial PDF read** activity for pages that returned text.
+  Use targeted searches or reattach for another turn.
 - Parsing happens locally with Orca’s separately verified PDF worker. A
   release with a matching PDF worker in its catalog can prepare it on first
   PDF selection. For development/offline setup, see the

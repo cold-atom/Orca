@@ -23,6 +23,23 @@ static func parse_source(content: String, deadline: int = 0) -> Dictionary:
 	return _parse(content, {"deadline": mini(deadline, local_deadline) if deadline > 0 else local_deadline})
 
 
+static func single_sprite_image(content: String, deadline: int = 0) -> String:
+	var source := parse_source(content, deadline)
+	if not source.get("success", false) or source.external.size() != 1 or source.nodes.size() > 2 \
+			or source.records.size() != source.nodes.size() + 2:
+		return ""
+	if source.nodes.size() == 2 and source.nodes["."].fields.get("type") != "Node2D": return ""
+	for path in source.nodes:
+		var record: Dictionary = source.nodes[path]
+		if record.fields.has("instance") or record.fields.has("instance_placeholder") or record.properties.has("script"): return ""
+		if path == "." and source.nodes.size() == 2: continue
+		if record.fields.get("type") != "Sprite2D": return ""
+		var texture := _external(record.properties.get("texture", ""), source)
+		if texture.get("reference", {}).get("type") == "Texture2D":
+			return texture.reference.path
+	return ""
+
+
 static func inspect(path: String, node_path: String, content: String = "") -> Dictionary:
 	var state := {"deadline": Time.get_ticks_msec() + TIMEOUT_MS, "bytes": 0, "files": {}, "hashes": {}}
 	var source := _source(path, state, content)

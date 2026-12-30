@@ -13,6 +13,7 @@ const LEVEL := "res://scenes/game.tscn"
 const PREFAB := "res://scenes/" + "blender_logo.tscn"
 const IMAGE := "res://assets/sprites/" + "blender_logo.png"
 const TARGET := "./BlenderLogo"
+const DELETE_PAIR := {"operation": "delete", "path": IMAGE, "related_paths": [PREFAB]}
 
 var failures := PackedStringArray()
 var view
@@ -43,6 +44,8 @@ func _run() -> void:
 	var plugin := get_parent() as EditorPlugin
 	plugin.scene_saved.connect(controller.record_editor_scene_save)
 	plugin.scene_closed.connect(func(_path): controller.queue_editor_scene_refresh())
+	plugin.scene_changed.connect(func(_scene): controller.queue_editor_scene_refresh())
+	EditorInterface.get_editor_undo_redo().version_changed.connect(controller.queue_editor_scene_refresh)
 	view._on_new_session_pressed()
 	EditorInterface.open_scene_from_path(LEVEL)
 	await _settle()
@@ -65,7 +68,7 @@ func _exercise(level: Node) -> void:
 	var tiles: PackedInt32Array = terrain.get("layer_0/tile_data") if terrain != null else PackedInt32Array()
 	_expect(controller.set_project_auto_apply_enabled(true), "grant project Auto apply")
 	_expect(view._attach_files(PackedStringArray([IMAGE])), "attach the original project image")
-	_send("Remove the logo from the game and delete the now unused image and scene.")
+	_send("Can you remove this Blender logo from the scene?")
 	_expect(controller._turn_image_sources.size() == 1, "the user attachment identifies its project asset")
 	_call("invalid", "discover_dependencies", {"filepath": IMAGE, "direction": "reverse", "max_depth": 1.5})
 	_expect(_result("invalid").begins_with("Error:"), "fractions remain invalid")
@@ -93,6 +96,8 @@ func _exercise(level: Node) -> void:
 	var card = view._change_cards.remove
 	_expect(card._cleanup_button.visible and card._cleanup_button.disabled and card._cleanup_note.text.contains("Undo"),
 		"explain why saving alone cannot release the retained image")
+	_expect(card._startup_status == "passed" and card._status_label.get_parent()._note.text == "Startup passed on this saved revision.",
+		"the removal card shows the matching startup evidence")
 	for locale in Localization.LOCALES:
 		Localization.select_language(locale)
 		card.size.x = 220
@@ -126,22 +131,94 @@ func _exercise(level: Node) -> void:
 		if view._active_tool_group != null:
 			restored_card = view._active_tool_group.get_card(event.id)
 		_expect(restored_card._display_outcome == event.activity_detail, "restore the " + event.activity_detail + " badge")
+	_send("Can you also delete this image from the project?")
+	_call("typed_delete", "propose_file_operation", {"operation": "delete", "path": IMAGE})
+	var activity = view._tool_cards.get("typed_delete")
+	_expect(is_instance_valid(activity) and activity._display_outcome == "blocked" and activity._cleanup_button.visible \
+		and activity._cleanup_button.disabled and activity._validation_note.text.contains(LEVEL.get_file()) \
+		and activity._validation_note.text.contains(PREFAB) and _result("typed_delete").contains("close_level")
+		and not view._change_cards.has("typed_delete") and FileAccess.file_exists(IMAGE) and FileAccess.file_exists(PREFAB),
+		"the typed follow-up shows an actionable block at the latest activity, with no deletion: " + _result("typed_delete"))
+	await _finish_turn()
+	if not is_instance_valid(activity): return
 	# Only the user closes a saved level, ending its native Undo history.
 	EditorInterface.close_scene()
 	await _settle()
 	_expect(PREFAB not in Removal.retained_scene_paths(), "closing the saved tab releases the detached instance")
 	_expect(card._cleanup_button.visible and not card._cleanup_button.disabled and not card._revert_button.visible,
 		"the live card now offers cleanup instead of an unusable Undo: " + card._validation_label.text)
+	_expect(activity._status_label.text == "Ready to check" and not activity._cleanup_button.disabled and not api.busy,
+		"the latest cleanup becomes available after closing, without starting a request")
+	for locale in Localization.LOCALES:
+		Localization.select_language(locale)
+		activity.size.x = 220
+		await process_frame
+		_expect(activity.get_combined_minimum_size().x <= 221 and activity._status_label.text == Localization.message("Ready to check") \
+			and activity._validation_note.text.contains(IMAGE), "localized activity fits a narrow dock and preserves paths in %s: width %.0f, badge %s" % [
+			locale, activity.get_combined_minimum_size().x, activity._status_label.text])
+	Localization.select_language("en")
 	view.prompt_input.text = "Unrelated draft"
-	card._cleanup_button.pressed.emit()
+	activity._cleanup_button.pressed.emit()
 	_expect(not api.busy and view.prompt_input.text == "Unrelated draft", "cleanup preserves a draft")
 	view.prompt_input.clear()
-	card._cleanup_button.pressed.emit()
+	activity._cleanup_button.pressed.emit()
 	_expect(api.busy and controller.message_history.any(func(msg): return msg.role == "user" and str(msg.content).contains(PREFAB) and str(msg.content).contains(IMAGE)),
 		"Continue cleanup is a fresh explicit request for the pair")
 	if not api.busy: return
 	await _delete_and_restore(checkpoint)
 	if failures.is_empty(): await _manual_save()
+
+
+func _deletion_blockers() -> void:
+	# The selection history of the active tab holds resources even after
+	# changing the Inspector target. Own that history in a disposable tab.
+	var parking := "res://scenes/inspect_logo_fixture.tscn"
+	_write(parking, "[gd_scene format=3]\n[node name=\"InspectorFixture\" type=\"Node2D\"]\n")
+	EditorInterface.open_scene_from_path(parking)
+	await _settle()
+	var inspected := ResourceLoader.load(IMAGE) as Texture2D
+	EditorInterface.inspect_object(inspected)
+	await _settle()
+	_send("Can you delete the image and its prefab now?")
+	_call("inspected", "propose_file_operation", DELETE_PAIR)
+	var activity = view._tool_cards.get("inspected")
+	_expect(_result("inspected").contains("inspected_resource") and is_instance_valid(activity)
+		and activity._validation_note.text.contains("Inspector") and not view._change_cards.has("inspected"),
+		"the actual Inspector target is identified: " + _result("inspected"))
+	await _finish_turn()
+	if is_instance_valid(activity):
+		activity._cleanup_button.pressed.emit()
+		_expect(not api.busy and activity._cleanup_recheck_only, "Recheck stays local while the Inspector holds the image")
+	EditorInterface.inspect_object(null)
+	await _settle()
+	inspected = null
+	_send("Check again with the Inspector closed.")
+	_call("cached", "propose_file_operation", DELETE_PAIR)
+	_expect(_result("cached").contains("cached_resource") and not _result("cached").contains("inspected_resource"),
+		"a held texture is not attributed to the Inspector after it switches away: " + _result("cached"))
+	await _finish_turn()
+	EditorInterface.close_scene()
+	await _settle()
+	DirAccess.remove_absolute(parking)
+	activity = view._tool_cards.get("cached")
+	_expect(is_instance_valid(activity) and not activity._cleanup_recheck_only and not activity._cleanup_button.disabled \
+		and not ResourceLoader.has_cached(IMAGE), "closing the saved Inspector tab releases its history and refreshes the action")
+	var other := "res://scenes/other_logo_consumer.tscn"
+	_write(other, '[gd_scene format=3]\n[ext_resource type="Texture2D" path="%s" id="1"]\n[node name="Other" type="Sprite2D"]\ntexture = ExtResource("1")\n' % IMAGE)
+	_send("Delete the image and its old prefab if nothing else uses them.")
+	_call("referenced", "propose_file_operation", DELETE_PAIR)
+	activity = view._tool_cards.get("referenced")
+	_expect(_result("referenced").contains("referenced") and _result("referenced").contains(other) \
+		and is_instance_valid(activity) and activity._display_outcome == "blocked" and not activity._cleanup_button.visible \
+		and not view._change_cards.has("referenced") and FileAccess.file_exists(IMAGE) and FileAccess.file_exists(PREFAB),
+		"an outside saved dependency blocks deletion without expanding the selection: " + _result("referenced"))
+	await _finish_turn()
+	DirAccess.remove_absolute(other)
+	_send("Can you delete just the image?")
+	_call("image_only", "propose_file_operation", {"operation": "delete", "path": IMAGE})
+	_expect(_result("image_only").contains("linked_wrapper") and _result("image_only").contains(PREFAB)
+		and not view._change_cards.has("image_only"), "an image-only call explains why the wrapper is needed without enlarging the review")
+	await _finish_turn()
 
 
 func _delete_and_restore(checkpoint: Dictionary) -> void:
@@ -159,7 +236,7 @@ func _delete_and_restore(checkpoint: Dictionary) -> void:
 	var wrapper_bytes := FileAccess.get_file_as_string(PREFAB)
 	_write(PREFAB, wrapper_bytes + "\n; changed after continuing\n")
 	_call("stale_members", "propose_file_operation", {"operation": "delete", "path": IMAGE, "related_paths": [PREFAB]})
-	_expect(_result("stale_members").begins_with("Error:") and not view._change_cards.has("stale_members"),
+	_expect(_result("stale_members").contains("stale_files") and not view._change_cards.has("stale_members"),
 		"the deletion review rejects a file replaced after the user continued")
 	_write(PREFAB, wrapper_bytes)
 	_call("delete", "propose_file_operation", {"operation": "delete", "path": IMAGE, "related_paths": [PREFAB]})
@@ -175,6 +252,7 @@ func _delete_and_restore(checkpoint: Dictionary) -> void:
 		_expect(not FileAccess.file_exists(path) and _result("delete").contains(path), "delete " + path + ": " + _result("delete"))
 	await _finish_turn()
 	_expect(controller._startup_check.status == "passed" and service.launches == 2, "check startup after deletion: " + controller._startup_check.summary())
+	_expect(card._badge.text == "Deleted" and view._cleanup_activity_cards.is_empty(), "deletion has its own status and retires live cleanup actions")
 	_expect(not view._change_cards.remove._cleanup_button.visible and view._session.changed_file_count == 3, "retire cleanup and count level, image and prefab")
 	var denied := Tools.revert_project_checkpoint(checkpoint, func(): return true)
 	_expect(denied.begins_with("Conflict:") and not FileAccess.get_file_as_string(LEVEL).contains(PREFAB),
@@ -208,6 +286,14 @@ func _manual_save() -> void:
 	await _settle()
 	_expect(LEVEL in EditorInterface.get_unsaved_scenes() and FileAccess.get_sha256(LEVEL) == original and not card._cleanup_button.visible,
 		"manual mode leaves the scene unsaved and cleanup unavailable")
+	_call("unsaved_delete", "propose_file_operation", DELETE_PAIR)
+	_expect(_result("unsaved_delete").contains("save_level") and not view._change_cards.has("unsaved_delete"),
+		"the deletion activity asks for the actual unsaved level to be saved")
+	await _scene_history_shortcut(false)
+	_call("undone_delete", "propose_file_operation", DELETE_PAIR)
+	_expect(_result("undone_delete").contains("removal_undone") and not view._tool_cards.undone_delete._cleanup_button.visible \
+		and FileAccess.file_exists(IMAGE), "native Undo prevents cleanup of a restored placement")
+	await _scene_history_shortcut(true)
 	EditorInterface.save_scene_as(LEVEL, false)
 	var did_save := LEVEL not in EditorInterface.get_unsaved_scenes()
 	var receipt: Dictionary = controller._editor_save_receipts.get(LEVEL, {})
@@ -219,7 +305,33 @@ func _manual_save() -> void:
 	_expect(card._cleanup_button.visible and not card._cleanup_button.disabled,
 		"record Save and Close while responding: saved=%s captured=%s bound=%s status=%s" % [
 			did_save, not receipt.is_empty(), not held_hash.is_empty(), proposal.get("status")])
+	await _deletion_blockers()
 	var scene := FileAccess.get_file_as_string(PREFAB)
+	_send("Review deletion of both of those files.")
+	_call("stale_review", "propose_file_operation", DELETE_PAIR)
+	var stale_card = view._change_cards.get("stale_review")
+	_expect(is_instance_valid(stale_card) and controller._startup_check.explicitly_forbids_run(),
+		"typed grouped review binds the saved removal and carries its no-run choice: " + _result("stale_review"))
+	if is_instance_valid(stale_card):
+		_write(PREFAB, scene + "\n; changed during review\n")
+		stale_card._apply.pressed.emit()
+		_expect(_result("stale_review").contains("Path changed") and FileAccess.file_exists(IMAGE),
+			"Apply refuses a stale reviewed member: " + _result("stale_review"))
+		_write(PREFAB, scene)
+	await _finish_turn()
+	_send("Review deletion of both files again.")
+	_call("level_reopened", "propose_file_operation", DELETE_PAIR)
+	var reopened_card = view._change_cards.get("level_reopened")
+	_expect(is_instance_valid(reopened_card), "a fresh typed request can review the pair")
+	if is_instance_valid(reopened_card):
+		EditorInterface.open_scene_from_path(LEVEL)
+		await _settle()
+		reopened_card._apply.pressed.emit()
+		_expect(_result("level_reopened").contains("reopened") and FileAccess.file_exists(IMAGE) and FileAccess.file_exists(PREFAB),
+			"a typed cleanup review rechecks the bound level at Apply: " + _result("level_reopened"))
+		EditorInterface.close_scene()
+		await _settle()
+	await _finish_turn()
 	_write(PREFAB, scene + "\n; changed independently\n")
 	card._cleanup_button.pressed.emit()
 	_expect(not api.busy, "a changed wrapper invalidates the cleanup shortcut")
@@ -235,10 +347,40 @@ func _manual_save() -> void:
 			_call("repeated_cleanup", "propose_file_operation", {"operation": "delete", "path": IMAGE, "related_paths": [PREFAB]})
 			_expect(not view._change_cards.has("repeated_cleanup") and _result("repeated_cleanup").contains("one exact grouped Delete"),
 				"a rejected review cannot be repeated in the same cleanup turn")
+			_expect([IMAGE, PREFAB, IMAGE + ".import"].all(func(path): return FileAccess.file_exists(path)), "reject keeps every reviewed file")
 	controller.cancel_current_request()
 	await _settle()
+	_expect(controller.set_mode(controller.AgentMode.PLAN), "switch to Plan while idle")
+	card._cleanup_button.pressed.emit()
+	_expect(not api.busy and card._cleanup_button.disabled, "the live action cannot start a deletion in Plan")
+	_send("Can you delete the image and prefab?")
+	_call("plan_delete", "propose_file_operation", DELETE_PAIR)
+	_expect(_result("plan_delete").contains("Plan mode") and not view._change_cards.has("plan_delete"), "Plan also denies the typed tool")
+	await _finish_turn()
+	var history: Dictionary = view.session_store.load_session(view._session.id)
+	_expect(view._restore_session(history) and view._cleanup_activity_cards.is_empty() and controller.removal_cleanup("review").is_empty(),
+		"History restores the blocked receipt without a live cleanup action")
+	var receipts: Array = history.events.filter(func(event): return event.get("id") == "typed_delete")
+	_expect(receipts.size() == 1 and receipts[0].outcome == "blocked" and not receipts[0].has("cleanup_id"), "History keeps only the bounded file-deletion outcome")
 	view._start_new_session()
 	_expect(controller.removal_cleanup("review").is_empty() and FileAccess.file_exists(IMAGE), "new session never inherits a cleanup action")
+
+
+func _scene_history_shortcut(redo: bool) -> void:
+	EditorInterface.set_main_screen_editor("2D")
+	var viewport := EditorInterface.get_base_control().get_viewport()
+	var focused := viewport.gui_get_focus_owner()
+	if focused != null: focused.release_focus()
+	var key := InputEventKey.new()
+	key.keycode = KEY_Z
+	key.ctrl_pressed = true
+	key.shift_pressed = redo
+	key.pressed = true
+	viewport.push_input(key)
+	key = key.duplicate()
+	key.pressed = false
+	viewport.push_input(key)
+	await _settle()
 
 
 func _make_fixture() -> void:

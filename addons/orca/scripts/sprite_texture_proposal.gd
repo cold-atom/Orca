@@ -10,18 +10,21 @@ const MAX_DEPENDENCY_TEXTURE_BYTES := 2 * 1024 * 1024
 
 
 static func prepare(id: String, arguments: Dictionary, live: bool = false) -> Dictionary:
-	if arguments.keys().any(func(key): return key not in ["base_hash", "scene_path", "node_path", "texture_path"]): return _failure("Unknown Sprite2D texture-proposal argument.")
+	if arguments.keys().any(func(key): return key not in ["base_hash", "scene_path", "node_path", "texture_path"]):
+		return _failure("Unknown Sprite2D texture-proposal argument.").merged({"scene_failure": "invalid_operation"})
 	for field in ["base_hash", "scene_path", "node_path", "texture_path"]:
-		if typeof(arguments.get(field)) != TYPE_STRING: return _failure("Texture proposals require string " + field + ".")
+		if typeof(arguments.get(field)) != TYPE_STRING:
+			return _failure("Texture proposals require string " + field + ".").merged({"scene_failure": "invalid_operation"})
 	var path: String = arguments["scene_path"]
 	var error := _target_error(path, live)
 	if not error.is_empty(): return _failure(error)
 	var read := _read_scene(path)
 	if not read.get("success", false): return read
 	var old: String = read["content"]
-	if old.sha256_text() != arguments["base_hash"]: return _failure("base_hash does not match the saved scene; read it again.")
+	if old.sha256_text() != arguments["base_hash"]:
+		return _failure("base_hash does not match the saved scene; read it again.").merged({"scene_failure": "stale_scene_hash"})
 	var image := _read_texture(arguments["texture_path"])
-	if not image.get("success", false): return image
+	if not image.get("success", false): return image.merged({"scene_failure": "unsupported_texture"})
 	if live:
 		return {
 			"success": true, "id": id, "kind": "scene", "tool_name": "propose_sprite_texture_change",
@@ -34,7 +37,7 @@ static func prepare(id: String, arguments: Dictionary, live: bool = false) -> Di
 			"status": "pending", "_texture_image": image,
 		}
 	if Engine.is_editor_hint() and _texture_remap(arguments["texture_path"]).is_empty():
-		return _failure("The image needs a current Godot import for its own project path. Finish importing it before assigning it.")
+		return _failure("The image needs a current Godot import for its own project path. Finish importing it before assigning it.").merged({"scene_failure": "unsupported_texture"})
 	var built := _candidate(old, arguments["node_path"], arguments["texture_path"])
 	if not built.get("success", false): return built
 	var summary: Dictionary = built["summary"]

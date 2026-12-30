@@ -5,6 +5,7 @@ extends RefCounted
 const SavedScene = preload("res://addons/orca/scripts/saved_scene_transform.gd")
 const Images = preload("res://addons/orca/scripts/image_attachments.gd")
 const SpriteTransaction = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
+const SpriteAddition = preload("res://addons/orca/scripts/editor_sprite_addition.gd")
 const MAX_FILES := 32
 const MAX_FILE_BYTES := 2 * 1024 * 1024
 const MAX_TOTAL_BYTES := 8 * 1024 * 1024
@@ -82,7 +83,7 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 	status = "pending" if _enabled else "skipped"
 	reason = "" if _enabled else "Execution was disabled for this turn."
 	reason_code = ""
-	var sprite_assignment: bool = proposal.get("scene_validation") == "live_sprite_texture" and outcome in ["applied_editor", "saved_editor"]
+	var sprite_assignment: bool = proposal.get("scene_validation") in ["live_sprite_texture", SpriteAddition.VALIDATION] and outcome in ["applied_editor", "saved_editor"]
 	if changed_paths.size() >= MAX_FILES and not changed_paths.has(path):
 		_blocked_change = "The changed-source binding exceeds its 32-file limit."
 	else:
@@ -90,7 +91,7 @@ func record_change(proposal: Dictionary, outcome: String) -> bool:
 		var assignments: Dictionary = changed_paths.get(path, {}).get("sprite_assignments", {})
 		if sprite_assignment:
 			var transaction = proposal.get("_editor_transaction")
-			var target: int = transaction.applied_texture_target_id() if transaction is SpriteTransaction else 0
+			var target: int = transaction.applied_texture_target_id() if transaction is SpriteTransaction or transaction is SpriteAddition else 0
 			if target == 0:
 				_blocked_change = "The applied Sprite2D identity could not be retained for startup."
 			elif not assignments.has(target) and assignments.size() >= MAX_FILES:
@@ -203,6 +204,11 @@ func enabled() -> bool:
 
 func explicitly_forbids_run() -> bool:
 	return _explicit_no_run
+
+
+func forbid_run() -> void:
+	_explicit_no_run = true
+	_enabled = false
 
 
 func capture(path: String, validate_path: Callable) -> Dictionary:
@@ -381,6 +387,10 @@ func has_fresh_result(validate_path: Callable) -> bool:
 
 func evidence_run_id() -> int:
 	return int(_evidence.get("run_id", 0))
+
+
+func evidence_source_hash(path: String) -> String:
+	return _evidence.get("hashes", {}).get(path, "")
 
 
 func set_disposition(value: String, explanation: String = "", cause: String = "") -> void:

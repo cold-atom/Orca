@@ -15,6 +15,7 @@ var replacements := {}
 var review := PackedStringArray()
 var group_dependencies := {}
 var group_external_dependencies := {}
+var delete_reference := {}
 var _paths := {}
 var _uids := {}
 var _group_paths := {}
@@ -130,6 +131,11 @@ func _record_group_reference(owner: String, target: String) -> bool:
 	return true
 
 
+func _delete_referenced(owner: String, target: String, message: String) -> String:
+	delete_reference = {"path": target, "owner": owner}
+	return message
+
+
 func _inspect_group_serialized(path: String, text: String, deleting: bool) -> String:
 	var found := _external_resource.search(text)
 	while found != null:
@@ -162,7 +168,7 @@ func _inspect_group_serialized(path: String, text: String, deleting: bool) -> St
 				return "Serialized dependency UID does not match its path in " + path
 		if _paths.has(member):
 			if not _record_group_reference(path, member):
-				return "Cannot delete a resource referenced by " + path
+				return _delete_referenced(path, member, "Cannot delete a resource referenced by " + path)
 		elif deleting:
 			if not target.begins_with("res://") or target.length() > MAX_LITERAL_PATH:
 				return "Cannot verify the external dependency for restoring " + path
@@ -199,7 +205,8 @@ func _inspect_script(path: String, code: String, deleting: bool, moving: bool) -
 				elif not absolute and script_relative and moving:
 					return "Relative dependency needs manual review in " + path
 			if not target.is_empty() and ((deleting and script_relative) or not _record_group_reference(path, target)):
-				return _script_dependency_error(path, target, deleting)
+				var error := _script_dependency_error(path, target, deleting)
+				return _delete_referenced(path, target, error) if not deleting and _paths[target] == "" else error
 		token = _script_literal.search(code, token.get_end())
 	return ""
 
@@ -244,7 +251,7 @@ func _inspect(path: String) -> String:
 			break
 	for uid: String in _uids:
 		if text.contains(uid) and _paths[_uids[uid]] == "" and not _record_group_reference(path, _uids[uid]):
-			return "Cannot delete a resource referenced by UID in " + path
+			return _delete_referenced(path, _uids[uid], "Cannot delete a resource referenced by UID in " + path)
 	var serialized := extension in ["tscn", "tres"]
 	if serialized and grouped:
 		var error := _inspect_group_serialized(path, text, deleting)
@@ -288,7 +295,8 @@ func _inspect(path: String) -> String:
 		if _paths.has(resolved):
 			var target: String = _paths[resolved]
 			if target.is_empty():
-				if not _record_group_reference(path, resolved): return "Cannot delete a resource referenced by " + path
+				if not _record_group_reference(path, resolved):
+					return _delete_referenced(path, resolved, "Cannot delete a resource referenced by " + path)
 				found = _literal.search(text, found.get_end())
 				continue
 			var header := text.substr(line_start, 16384).get_slice("\n", 0)
@@ -310,7 +318,8 @@ func _inspect(path: String) -> String:
 		var unresolved := _has_unresolved_reference(final_text, source)
 		if Time.get_ticks_msec() >= _deadline: return "Project reference scan exceeded its time bound."
 		if unresolved and not _record_group_reference(path, source):
-			return "Unresolved reference to %s in %s." % [source, path]
+			var error := "Unresolved reference to %s in %s." % [source, path]
+			return _delete_referenced(path, source, error) if _paths[source] == "" else error
 	if cursor > 0:
 		originals[path] = bytes
 		var replacement := final_text.to_utf8_buffer()

@@ -197,6 +197,9 @@ static func _supports_history_call(function: Dictionary, config: Dictionary, act
 			if not operations is Array or operations.size() > 16: return false
 			for operation in operations:
 				if not operation is Dictionary: return false
+				if operation.get("operation") == "add_sprite_2d":
+					if not (_advertises(config, "hosted_scene_authoring") and _advertises(config, "hosted_live_sprite_addition")): return false
+					continue
 				if operation.has("position") and not _advertises(config, "hosted_scene_instances"): return false
 				if operation.has("node_paths") and not (_advertises(config, "hosted_scene_instances") and _advertises(config, "hosted_instance_removal")): return false
 				if operation.get("operation") == "add_node" and not _advertises(config, "hosted_scene_authoring") \
@@ -279,6 +282,7 @@ static func normalize_catalog(response) -> Array[Dictionary]:
 		result[-1]["project_exploration"] = typeof(cloud.get("project_exploration")) == TYPE_BOOL and cloud.get("project_exploration") == true
 		result[-1]["scene_authoring"] = typeof(cloud.get("scene_authoring")) == TYPE_BOOL and cloud.get("scene_authoring") == true
 		result[-1]["live_sprite_texture"] = typeof(cloud.get("live_sprite_texture")) == TYPE_BOOL and cloud.get("live_sprite_texture") == true
+		result[-1]["live_sprite_addition"] = _advertises(cloud, "live_sprite_addition")
 		result[-1]["external_text_save"] = typeof(cloud.get("external_text_save")) == TYPE_BOOL and cloud.get("external_text_save") == true
 		result[-1]["scene_instances"] = typeof(cloud.get("scene_instances")) == TYPE_BOOL and cloud.get("scene_instances") == true
 		result[-1]["instance_removal"] = typeof(cloud.get("instance_removal")) == TYPE_BOOL and cloud.get("instance_removal") == true

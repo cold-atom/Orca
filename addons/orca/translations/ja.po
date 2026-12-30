@@ -1251,8 +1251,77 @@ msgstr "続行すると、%s と %s を削除できるか確認します。削�
 msgid "Finish or clear the current draft before continuing cleanup."
 msgstr "整理を続ける前に、現在の下書きを送信するか消去してください。"
 
-msgid "Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."
-msgstr "整理には、保存済みファイルが変わっておらず、レベルが閉じていて、未保存の編集がないことが必要です。プロジェクトを再確認してから続行してください。"
+msgid "Cleanup could not start. Check the cleanup card and the current connection before trying again."
+msgstr "整理を開始できませんでした。整理カードと現在の接続を確認してから、もう一度お試しください。"
+
+msgid "Ready to check"
+msgstr "確認可能"
+
+msgid "Recheck"
+msgstr "再確認"
+
+msgid "Deleted"
+msgstr "削除済み"
+
+msgid "This cleanup action is no longer available."
+msgstr "この整理操作は利用できなくなりました。"
+
+msgid "%s references %s. Both files can be checked for one Delete review."
+msgstr "%s は %s を参照しています。両方のファイルを確認し、まとめて削除をレビューできます。"
+
+msgid "Save the removal in %s before reviewing file deletion."
+msgstr "ファイルの削除をレビューする前に、%s でインスタンスを削除した変更を保存してください。"
+
+msgid "Save unsaved scripts and scenes before organizing project files."
+msgstr "プロジェクトファイルを整理する前に、未保存のスクリプトやシーンを保存してください。"
+
+msgid "The Inspector is displaying %s. Inspect something else, then recheck. If it stays loaded, close the saved tab where you inspected it."
+msgstr "インスペクターに %s が表示されています。別の項目を表示して再確認してください。まだ読み込まれている場合は、確認に使った保存済みタブを閉じてください。"
+
+msgid "Resource is still loaded by the editor: %s. Close any saved tabs using it and recheck. If it stays loaded, reopen the project and request a fresh Delete review."
+msgstr "エディターがまだリソースを読み込んでいます: %s。そのリソースを使用している保存済みタブを閉じて再確認してください。それでも読み込まれたままの場合は、プロジェクトを開き直し、もう一度削除レビューを依頼してください。"
+
+msgid "%s is still referenced by %s."
+msgstr "%s はまだ %s から参照されています。"
+
+msgid "The saved files changed. Recheck current references before reviewing deletion."
+msgstr "保存済みファイルが変更されました。削除をレビューする前に、現在の参照を再確認してください。"
+
+msgid "The linked instance was restored in the editor. Inspect the current scene before deleting files."
+msgstr "リンクされたインスタンスがエディターで復元されました。ファイルを削除する前に、現在のシーンを確認してください。"
+
+msgid "Wait for the editor filesystem to settle."
+msgstr "エディターのファイルスキャンやインポートが終わるまでお待ちください。"
+
+msgid "Close the open resource first: %s"
+msgstr "先に開いているリソースを閉じてください: %s"
+
+msgid "Startup verification is separate."
+msgstr "起動確認の結果は別に表示されます。"
+
+msgid "Startup check pending."
+msgstr "起動確認待ちです。"
+
+msgid "Startup check running."
+msgstr "起動を確認しています。"
+
+msgid "Startup passed on this saved revision."
+msgstr "この保存済みリビジョンは起動確認に合格しました。"
+
+msgid "Startup failed on this saved revision."
+msgstr "この保存済みリビジョンの起動確認に失敗しました。"
+
+msgid "Startup check skipped."
+msgstr "起動確認をスキップしました。"
+
+msgid "Startup check inconclusive."
+msgstr "起動確認では判定できませんでした。"
+
+msgid "Startup check blocked."
+msgstr "起動確認は保留されています。"
+
+msgid "Startup check cancelled."
+msgstr "起動確認がキャンセルされました。"
 
 msgid "Continue cleanup after removing the instance from %s. Recheck references and propose deletion of %s and %s only if both are unused. Leave other files alone."
 msgstr "%s からインスタンスを削除した後の整理を続けてください。参照を再確認し、%s と %s が両方とも未使用の場合のみ削除を提案してください。他のファイルは変更しないでください。"
@@ -2004,6 +2073,9 @@ msgstr "PDF のページ数を取得できないか、500 ページの上限を�
 msgid "Select a valid one-based page range within the document."
 msgstr "ドキュメント内の有効なページ範囲を 1 始まりで指定してください。"
 
+msgid "Choose a valid page range. This PDF ends at page %d."
+msgstr "有効なページ範囲を指定してください。この PDF の最終ページは %d ページです。"
+
 msgid "The requested offset is outside the extracted page text."
 msgstr "指定した位置は、ページから抽出したテキストの範囲外です。"
 
@@ -2013,8 +2085,17 @@ msgstr "選択した PDF のページを画像化できませんでした。"
 msgid "The PDF result exceeded its output limit."
 msgstr "PDF の処理結果が出力上限を超えました。"
 
-msgid "PDF inspection budget exhausted. Report partial coverage."
-msgstr "PDF の確認上限に達したため、一部のみ確認できました。"
+msgid "PDF inspection limit reached for this message."
+msgstr "このメッセージの PDF 確認上限に達しました。"
+
+msgid "Text returned from PDF pages %s. Some content may be missing."
+msgstr "PDF の %s ページからテキストを取得しました。一部の内容が含まれていない場合があります。"
+
+msgid "Partial PDF read"
+msgstr "PDF を一部読み取り"
+
+msgid "Limit reached"
+msgstr "上限に到達"
 
 msgid "Use info, read, search or render for a PDF."
 msgstr "PDF には info、read、search または render を使ってください。"
@@ -4034,3 +4115,30 @@ msgstr "MP4 または WebM 動画を調べるには、再生時間が判明し�
 
 msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
 msgstr "120 秒を超える動画には、利用可能な MP4 または WebM のシークインデックスが必要です。"
+
+msgid "Add Sprite2D from Image"
+msgstr "画像から Sprite2D を追加"
+
+msgid "Scene  %s\nParent  %s\nSprite  %s\nImage  %s\nLocal position  %s\nLocal scale  %s"
+msgstr "シーン  %s\n親ノード  %s\nスプライト  %s\n画像  %s\nローカル位置  %s\nローカルスケール  %s"
+
+msgid "Validated the destination and the imported Sprite2D texture."
+msgstr "追加先とインポート済みの Sprite2D テクスチャを検証しました。"
+
+msgid "This operation cannot edit an open scene. Use a supported editor operation."
+msgstr "この操作では開いているシーンを編集できません。エディターで対応している操作を使用してください。"
+
+msgid "This operation does not support the existing scene dependencies."
+msgstr "この操作はシーンの既存の依存関係に対応していません。"
+
+msgid "Check the arguments for this scene operation."
+msgstr "このシーン操作の引数を確認してください。"
+
+msgid "Read the current saved scene hash before preparing the change again."
+msgstr "変更を再準備する前に、現在の保存済みシーンのハッシュを読み取ってください。"
+
+msgid "Choose a supported project image with a verified Godot import."
+msgstr "Godot でのインポートが確認済みの、対応するプロジェクト画像を選んでください。"
+
+msgid "Use the exact saved path of the current scene tab."
+msgstr "現在のシーンタブの保存済みパスを正確に指定してください。"

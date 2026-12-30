@@ -6,6 +6,7 @@ signal preview_requested(image: Dictionary)
 const ImageAttachments = preload("res://addons/orca/scripts/image_attachments.gd")
 const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
+const REMOVE_BUTTON_SIZE := 24
 var _row: HBoxContainer
 
 
@@ -62,33 +63,39 @@ func configure(images: Array, removable: bool = true) -> void:
 		image.offset_right = -UiMetrics.scaled(4)
 		image.offset_bottom = -UiMetrics.scaled(4)
 		if removable:
-			var remove := Button.new()
-			remove.text = ""
-			# Keep editor font metrics from enlarging the close button's click target.
-			var close_image := Image.create(12, 12, false, Image.FORMAT_RGBA8)
-			close_image.fill(Color.TRANSPARENT)
-			for pixel in range(2, 10):
-				close_image.set_pixel(pixel, pixel, Color(0.85, 0.86, 0.88))
-				close_image.set_pixel(11 - pixel, pixel, Color(0.85, 0.86, 0.88))
-			remove.icon = ImageTexture.create_from_image(close_image)
-			remove.expand_icon = true
-			remove.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			remove.add_theme_constant_override("icon_max_width", UiMetrics.scaled_int(12))
-			remove.tooltip_text = "Remove image"
-			var remove_style := StyleBoxFlat.new()
-			remove_style.bg_color = Color(0.17, 0.18, 0.2, 0.96)
-			remove_style.set_corner_radius_all(UiMetrics.scaled_int(10))
-			remove_style.set_content_margin_all(0)
-			remove.add_theme_stylebox_override("normal", remove_style)
-			var hover_style := remove_style.duplicate() as StyleBoxFlat
-			hover_style.bg_color = Color(0.28, 0.29, 0.31)
-			remove.add_theme_stylebox_override("hover", hover_style)
-			remove.add_theme_stylebox_override("pressed", hover_style)
+			var remove := create_remove_button("Remove image")
 			remove.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-			remove.offset_left = -UiMetrics.scaled(22)
+			remove.offset_left = -UiMetrics.scaled(REMOVE_BUTTON_SIZE - 2)
 			remove.offset_top = -UiMetrics.scaled(2)
 			remove.offset_right = UiMetrics.scaled(2)
-			remove.offset_bottom = UiMetrics.scaled(22)
+			remove.offset_bottom = UiMetrics.scaled(REMOVE_BUTTON_SIZE - 2)
 			remove.pressed.connect(func(): remove_requested.emit(index))
 			tile.add_child(remove)
 	visible = not images.is_empty()
+
+
+static func create_remove_button(tooltip: String) -> Button:
+	var remove := Button.new()
+	remove.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	# Keep editor font metrics from enlarging the icon-only control.
+	var close_image := Image.create(12, 12, false, Image.FORMAT_RGBA8)
+	close_image.fill(Color.TRANSPARENT)
+	for pixel in range(2, 10):
+		close_image.set_pixel(pixel, pixel, Color(0.85, 0.86, 0.88))
+		close_image.set_pixel(11 - pixel, pixel, Color(0.85, 0.86, 0.88))
+	remove.icon = ImageTexture.create_from_image(close_image)
+	remove.expand_icon = true
+	remove.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	remove.add_theme_constant_override("icon_max_width", UiMetrics.scaled_int(12))
+	Localization.bind(remove, &"tooltip_text", tooltip)
+	Localization.bind(remove, &"accessibility_name", tooltip)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.17, 0.18, 0.2, 0.96)
+	style.set_corner_radius_all(UiMetrics.scaled_int(10))
+	style.set_content_margin_all(0)
+	remove.add_theme_stylebox_override("normal", style)
+	var hover := style.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.28, 0.29, 0.31)
+	remove.add_theme_stylebox_override("hover", hover)
+	remove.add_theme_stylebox_override("pressed", hover)
+	return remove

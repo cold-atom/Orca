@@ -378,6 +378,7 @@ func _run() -> void:
 	service.models[0]["project_files"] = true
 	service.models[0]["scene_authoring"] = true
 	service.models[0]["live_sprite_texture"] = true
+	service.models[0]["live_sprite_addition"] = true
 	service.models[0]["external_text_save"] = true
 	controller._turn_provider_config = service.profile_config("model-fixture")
 	check(controller._get_tool_definitions().any(func(tool): return tool["function"]["name"] == "import_local_asset"), "authenticated asset vocabulary enables the Work schema")
@@ -395,10 +396,15 @@ func _run() -> void:
 	check(controller._turn_allows_grouped_deletion() and JSON.stringify(controller._get_tool_definitions()).contains("related_paths")
 		and controller._validate_tool_batch([grouped_call]).get("success", false)
 		and not service.profile_config("model-fixture")["hosted_grouped_deletion"], "grouped deletion requires authenticated turn-fixed support")
-	check(controller._turn_allows_live_texture() and controller._turn_provider_config["hosted_external_text_save"], "authenticated catalog opt-ins reach the turn snapshot")
+	check(controller._turn_allows_live_texture() and controller._turn_provider_config["hosted_external_text_save"]
+		and controller._turn_provider_config["hosted_live_sprite_addition"], "authenticated catalog opt-ins reach the turn snapshot")
 	service.models[0]["live_sprite_texture"] = "true"
+	service.models[0]["live_sprite_addition"] = "true"
 	service.models[0]["external_text_save"] = 1
-	check(controller._turn_allows_live_texture() and not service.profile_config("model-fixture")["hosted_live_sprite_texture"] and not service.profile_config("model-fixture")["hosted_external_text_save"], "new capability gates stay fixed for the turn and reject non-booleans")
+	check(controller._turn_allows_live_texture() and controller._turn_provider_config["hosted_live_sprite_addition"]
+		and not service.profile_config("model-fixture")["hosted_live_sprite_texture"]
+		and not service.profile_config("model-fixture")["hosted_live_sprite_addition"]
+		and not service.profile_config("model-fixture")["hosted_external_text_save"], "new capability gates stay fixed for the turn and reject non-booleans")
 	service.models[0]["project_files"] = "true"
 	check(controller._turn_allows_project_files() and not service.profile_config("model-fixture")["hosted_project_files"], "file operations require a strict turn-fixed flag")
 	service.models[0]["local_asset_import"] = "true"

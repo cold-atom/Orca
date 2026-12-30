@@ -5,11 +5,13 @@ const IDENTICAL_CALL_RESULT_THRESHOLD := 3
 const ALTERNATING_CYCLE_LENGTH := 6
 const IDENTICAL_ROUND_THRESHOLD := 3
 const NO_PROGRESS_ROUND_THRESHOLD := 4
+const REPEATED_BLOCKER_THRESHOLD := 2
 
 const REASON_IDENTICAL_CALL_RESULT := "identical_call_result"
 const REASON_ALTERNATING_CALL_CYCLE := "alternating_call_cycle"
 const REASON_IDENTICAL_ROUND := "identical_round"
 const REASON_NO_PROGRESS := "no_progress"
+const REASON_REPEATED_BLOCKER := "repeated_blocker"
 
 var _call_fingerprints := PackedStringArray()
 var _round_fingerprints := PackedStringArray()
@@ -17,6 +19,7 @@ var _last_progress_epoch := 0
 var _has_progress_epoch := false
 var _no_progress_rounds := 0
 var _trigger := {}
+var _blocked_calls := {}
 
 
 func _init() -> void:
@@ -30,6 +33,7 @@ func reset() -> void:
 	_has_progress_epoch = false
 	_no_progress_rounds = 0
 	_trigger = {}
+	_blocked_calls.clear()
 
 
 func record_round(calls: Array, progress_epoch: int) -> Dictionary:
@@ -40,8 +44,15 @@ func record_round(calls: Array, progress_epoch: int) -> Dictionary:
 	var call_trigger := {}
 	for call_value in calls:
 		var call: Dictionary = call_value if call_value is Dictionary else {}
+		var blocker = call.get("blocker")
+		if blocker is Dictionary and not blocker.is_empty():
+			var key := fingerprint(blocker)
+			_blocked_calls[key] = int(_blocked_calls.get(key, 0)) + 1
+			if _blocked_calls[key] >= REPEATED_BLOCKER_THRESHOLD and call_trigger.is_empty():
+				call_trigger = _make_trigger(REASON_REPEATED_BLOCKER, REPEATED_BLOCKER_THRESHOLD)
 		var call_fingerprint := fingerprint({
 			"arguments": fingerprint(call.get("arguments")),
+			"blocker": fingerprint(blocker),
 			"name": fingerprint(call.get("name", "")),
 			"outcome": fingerprint(call.get("outcome")),
 			"result": fingerprint(call.get("result")),

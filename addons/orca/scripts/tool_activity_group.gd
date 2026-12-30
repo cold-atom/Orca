@@ -127,7 +127,7 @@ func aggregate_outcome() -> String:
 	var has_completed := outcomes.has("completed")
 	if outcomes.has("failed"):
 		return "completed_with_issues" if has_completed else "failed"
-	for outcome in ["interrupted", "cancelled", "rejected"]:
+	for outcome in ["interrupted", "cancelled", "rejected", "limited"]:
 		if outcomes.has(outcome):
 			return "partially_completed" if has_completed else outcome
 	return "completed"
@@ -177,7 +177,9 @@ func _update_header() -> void:
 	if count == 1 and outcome != "running" and is_instance_valid(cards[0]):
 		display_outcome = cards[0]._display_outcome
 	elif count > 1 and outcome != "running":
-		if cards.any(func(card): return is_instance_valid(card) and card._display_outcome == "successful_retry"):
+		if outcome in ["completed", "partially_completed"] and cards.any(func(card): return is_instance_valid(card) and card._display_outcome == "partial_pdf_read"):
+			display_outcome = "partial_pdf_read"
+		elif cards.any(func(card): return is_instance_valid(card) and card._display_outcome == "successful_retry"):
 			qualification = "Dependency lookup succeeded on retry."
 		elif cards.any(func(card): return is_instance_valid(card) and card._display_outcome == "confirmed_absent"):
 			qualification = "A node was confirmed absent."

@@ -545,8 +545,11 @@ func _grouped_deletion(directory: String) -> void:
 	var outside := directory.path_join("outside_group.cfg")
 	for reference in [ResourceUID.id_to_text(scene_uid), scene_path, sidecar]:
 		_write(outside, '[fixture]\nreference="%s"\n' % reference)
-		_expect(str(Operation.new().prepare("outside", args).get("error", "")).contains(outside),
-			"an outside reference to a UID, selected file or automatic companion blocks grouped Delete")
+		var blocked := Operation.new().prepare("outside", args)
+		var blocker: Dictionary = blocked.get("file_blocker", {})
+		_expect(str(blocked.get("error", "")).contains(outside) and blocker.get("code") == "referenced" \
+			and blocker.get("owner") == outside and blocker.get("path") == (sidecar if reference == sidecar else scene_path),
+			"an outside reference to a UID, selected file or companion names the exact file and its owner")
 	DirAccess.remove_absolute(outside)
 	var late := Operation.new()
 	_expect(late.prepare("late_group_ref", args).get("success", false), "prepare the exact group before outside evidence changes")
@@ -643,7 +646,8 @@ func _grouped_cache_history(directory: String, image: String, wrapper: String, a
 		"the saved level stopped referencing the prefab, but native Undo still owns the detached node")
 	print("Grouped Delete native Undo cache: image=", cached_image, " wrapper=", cached_wrapper)
 	var retained := Operation.new().prepare("retained_wrapper", {"operation": "delete", "path": wrapper})
-	_expect(str(retained.get("error", "")).contains("Undo"), "Undo blocks Delete of a detached wrapper regardless of PackedScene cache")
+	_expect(retained.get("file_blocker", {}).get("code") == "retained_instance" and str(retained.get("error", "")).contains("Undo"),
+		"the undo blocker identifies the detached wrapper regardless of PackedScene cache")
 	if cached_image or cached_wrapper:
 		var denied := Operation.new().prepare("cached_group", arguments)
 		_expect(str(denied.get("error", "")).contains("still loaded") or str(denied.get("error", "")).contains("Undo"),

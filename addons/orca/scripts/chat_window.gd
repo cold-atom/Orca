@@ -208,6 +208,7 @@ var _active_tool_group
 var _tool_groups_by_call_id: Dictionary = {}
 var _task_tool_arguments: Dictionary = {}
 var _change_cards: Dictionary = {}
+var _cleanup_activity_cards: Dictionary = {}
 var _startup_cards: Dictionary = {}
 var _change_origin_turns: Dictionary = {}
 var _mode_items: Array[Button] = []
@@ -412,6 +413,7 @@ func _ready() -> void:
 	agent_controller.edit_proposed.connect(_on_turn_edit_proposed)
 	agent_controller.edit_resolved.connect(_on_edit_resolved)
 	agent_controller.texture_import_stale_changed.connect(_on_texture_import_stale_changed)
+	agent_controller.linked_removal_refreshed.connect(_on_linked_removal_refreshed)
 	agent_controller.message_stream_started.connect(_on_turn_message_stream_started)
 	agent_controller.message_stream_delta.connect(_on_turn_message_stream_delta)
 	agent_controller.request_state_changed.connect(_on_turn_request_state_changed)
@@ -1992,7 +1994,7 @@ func _on_send_button_pressed(audio_confirmation: Dictionary = {}, cleanup_id: St
 		_set_request_active(false)
 		_remove_transient_card()
 		if not cleanup_id.is_empty():
-			_add_message("Scene Change", Localization.message("Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."), Color(0.78, 0.64, 0.36), "status")
+			_add_message("Scene Change", Localization.message("Cleanup could not start. Check the cleanup card and the current connection before trying again."), Color(0.78, 0.64, 0.36), "status")
 		else:
 			_add_message("Attachments", "Submission was not accepted. Your draft has been kept.", Color.INDIAN_RED, "error")
 
@@ -2307,7 +2309,16 @@ func _on_tool_execution_completed(call_id: String, tool_name: String, execution:
 		_tool_groups_by_call_id[call_id].complete_tool(call_id, execution, duration_ms)
 		_tool_groups_by_call_id.erase(call_id)
 	elif _tool_cards.has(call_id) and is_instance_valid(_tool_cards[call_id]):
-		_tool_cards[call_id].complete(execution, duration_ms)
+		var card = _tool_cards[call_id]
+		card.complete(execution, duration_ms)
+		if tool_name == "propose_file_operation" and execution.get("outcome") == "blocked" and agent_controller is AgentController:
+			var cleanup_id := str(execution.get("data", {}).get("cleanup_id", ""))
+			if not cleanup_id.is_empty():
+				var previous = _cleanup_activity_cards.get(cleanup_id)
+				if is_instance_valid(previous): previous.set_file_cleanup({}, false)
+				_cleanup_activity_cards[cleanup_id] = card
+				card.cleanup_requested.connect(_on_file_cleanup_requested.bind(cleanup_id))
+				_sync_cleanup_activity(cleanup_id)
 	_update_tool_event(call_id, execution, duration_ms)
 	if not execution.get("more_reads", false):
 		_save_current_session()
@@ -2499,6 +2510,8 @@ func _proposal_summary(proposal: Dictionary) -> String:
 		var root: Dictionary = proposal.get("scene_summary", {})
 		var target := str(proposal.get("filepath", ""))
 		match str(root.get("operation", "create_scene")):
+			"add_sprite_2d":
+				return ("Add Sprite2D: %s at %s - %s" % [target, str(root.get("node_path", "")), str(root.get("texture_path", ""))]).left(512)
 			"assign_sprite_texture":
 				return ("Assign Sprite2D texture: %s at %s - %s" % [target, str(root.get("node_path", "")), str(root.get("texture_path", ""))]).left(512)
 			"attach_script", "detach_script":
@@ -2605,6 +2618,27 @@ func _on_texture_import_stale_changed(change_id: String, stale: bool) -> void:
 		_sync_change_card_actions(card)
 
 
+func _on_linked_removal_refreshed(change_id: String) -> void:
+	_sync_change_card_actions(_change_cards.get(change_id))
+	_sync_cleanup_activity(change_id)
+
+
+func _sync_cleanup_activity(change_id: String, check_revisions := false) -> void:
+	var card = _cleanup_activity_cards.get(change_id)
+	if not is_instance_valid(card): return
+	var target: Dictionary = agent_controller.removal_cleanup(change_id, true, check_revisions)
+	var idle_work: bool = _session_resumable and not _request_active and agent_controller.get_mode() == AgentController.AgentMode.BUILD
+	card.set_file_cleanup(target, idle_work)
+	if target.is_empty(): _cleanup_activity_cards.erase(change_id)
+
+
+func _on_file_cleanup_requested(recheck_only: bool, change_id: String) -> void:
+	if recheck_only:
+		_sync_cleanup_activity(change_id, true)
+	else:
+		_continue_cleanup(change_id)
+
+
 func _sync_change_card_actions(card) -> void:
 	if not is_instance_valid(card) or not card.has_method("set_revert_available"): return
 	var idle_work: bool = not _request_active and agent_controller != null and agent_controller.get_mode() == AgentController.AgentMode.BUILD
@@ -2613,11 +2647,18 @@ func _sync_change_card_actions(card) -> void:
 		card.set_texture_refresh_available(idle_work and _session_resumable)
 		if card._proposal.get("editor_validation") == "instance_removal" and agent_controller is AgentController:
 			card.set_cleanup_available(agent_controller.removal_cleanup(card._proposal.id), idle_work and _session_resumable)
+			card.set_startup_status(agent_controller.removal_startup_status(card._proposal.id))
 
 
 func _continue_cleanup(change_id: String) -> void:
 	if _request_active or not _session_resumable or not agent_controller is AgentController \
 			or agent_controller.get_mode() != AgentController.AgentMode.BUILD or agent_controller.is_busy():
+		return
+	var target: Dictionary = agent_controller.removal_cleanup(change_id, true, true)
+	if target.is_empty() or not target.blocker.is_empty():
+		_sync_cleanup_activity(change_id, true)
+		var card = _change_cards.get(change_id)
+		if is_instance_valid(card) and card is SceneChangeCard: card.set_cleanup_available(target, true)
 		return
 	if not prompt_input.text.is_empty() or _has_draft_attachments():
 		_add_message("Scene Change", Localization.message("Finish or clear the current draft before continuing cleanup."), Color(0.78, 0.64, 0.36), "status")
@@ -2895,6 +2936,7 @@ func _set_request_active(active: bool) -> void:
 	_refresh_connection_setup()
 	_sync_edit_permission_ui()
 	for card in _change_cards.values(): _sync_change_card_actions(card)
+	for change_id in _cleanup_activity_cards.keys(): _sync_cleanup_activity(change_id)
 
 
 func _setup_edit_permission_control() -> void:
@@ -3373,6 +3415,7 @@ func _sync_mode_ui(mode: int) -> void:
 	if settings_view != null and settings_view.extensions_view != null:
 		settings_view.extensions_view.refresh_blender_setup()
 	for card in _change_cards.values(): _sync_change_card_actions(card)
+	for change_id in _cleanup_activity_cards.keys(): _sync_cleanup_activity(change_id)
 
 
 func _on_settings_saved(_provider_id: String, _model: String) -> void:
@@ -3805,8 +3848,13 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 	event["duration_ms"] = duration_ms
 	var data: Dictionary = execution.get("data", {})
 	var detail := SessionStore.activity_detail(event["name"], outcome)
-	if not detail.is_empty() and data.get(detail) is bool and data[detail]:
-		event["activity_detail"] = detail
+	var has_detail: bool = not detail.is_empty() and data.get(detail) is bool and data[detail]
+	if has_detail: event["activity_detail"] = detail
+	if outcome == "failed" and AttachmentPaths.SceneProposal.PREPARATION_FAILURE_MESSAGES.has(data.get("scene_failure")):
+		event["scene_operation"] = str(data.get("scene_operation", ""))
+		event["scene_failure"] = data["scene_failure"]
+		event["summary"] = AttachmentPaths.SceneProposal.PREPARATION_FAILURE_MESSAGES[data["scene_failure"]]
+	elif has_detail:
 		event["summary"] = {
 			"confirmed_absent": "Historical inspection confirmed the removed node was absent from the editor. Recheck saved files separately.",
 			"successful_retry": "The dependency lookup succeeded on retry. Inspect again for current references.",
@@ -3852,6 +3900,8 @@ func _update_tool_event(call_id: String, execution: Dictionary, duration_ms: int
 		if data.get("status") in ["passed", "failed", "pending", "inconclusive", "unverified"]: event["verification_status"] = data["status"]
 	elif str(event.get("name", "")) in ["run_current_scene", "run_main_scene", "stop_game"] and outcome == "completed":
 		event["summary"] = "Game process: " + str(data.get("state", "updated")).replace("_", " ")
+	elif event.get("name") == "propose_file_operation" and outcome == "blocked":
+		event["summary"] = "File deletion was blocked before review. No project files were changed."
 	else:
 		if outcome in ["apply_recovery_required", "revert_recovery_required"]:
 			event["summary"] = "Recovery required. See the associated change record."
@@ -4015,6 +4065,8 @@ func _render_session_event(event: Dictionary) -> void:
 			var detail := SessionStore.activity_detail(tool_name, outcome)
 			if not detail.is_empty() and event.get("activity_detail") == detail:
 				data[detail] = true
+			for field in ["scene_operation", "scene_failure"]:
+				if event.has(field): data[field] = event[field]
 			if ToolActivityCard.is_safe_help_topic(str(event.get("help_topic", ""))):
 				data["help_topic"] = str(event.get("help_topic", ""))
 			var execution := {"content": summary, "outcome": outcome, "data": data}
@@ -4081,6 +4133,7 @@ func _clear_chat_feed() -> void:
 	_close_active_tool_group()
 	_tool_groups_by_call_id.clear()
 	_change_origin_turns.clear()
+	_cleanup_activity_cards.clear()
 	for child in chat_feed.get_children():
 		if child != empty_state:
 			child.queue_free()

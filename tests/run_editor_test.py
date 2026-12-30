@@ -23,7 +23,7 @@ import wave
 import zipfile
 import zlib
 
-from fixtures.pdf_fixture import sample_pdf
+from fixtures.pdf_fixture import dense_handover_pages, sample_pdf, text_pdf
 from fixtures.asset_attachment_fixture import build_fixtures as build_asset_fixtures
 from media_worker_test import CLIP, generate_fixtures as generate_media_fixtures
 
@@ -34,6 +34,7 @@ CASES = {
     "disk_helper_editor_test.gd": ["startup_verification_editor_test.gd"],
     "project_files_editor_test.gd": ["startup_verification_editor_test.gd", "fixtures/project_file_uid_probe.gd"],
     "asset_cleanup_editor_test.gd": ["startup_verification_editor_test.gd"],
+    "image_placement_editor_test.gd": ["startup_verification_editor_test.gd"],
     "local_asset_import_editor_test.gd": ["startup_verification_editor_test.gd"],
     "platformer_exit_editor_test.gd": ["platformer_exit_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
     "cloud_context_editor_test.gd": ["scene_instance_editor_test.gd", "scene_instance_runtime_test.gd", "startup_verification_editor_test.gd", "fixtures/startup_check_game.gd", "fixtures/startup_check_game.tscn", "fixtures/startup_check_menu.tscn"],
@@ -271,6 +272,7 @@ def prepare_pdf_attachment(project: Path, state: Path) -> Path:
     fixtures = state / "Private fixtures"
     fixtures.mkdir()
     (fixtures / "Inventory Design.PDF").write_bytes(sample_pdf())
+    (fixtures / "Long filename for the four-page platformer project handover.pdf").write_bytes(text_pdf(dense_handover_pages()))
     (fixtures / "Not a PDF.pdf").write_text("unsupported binary fixture", encoding="utf-8")
     (fixtures / "readme.md").write_text("Inventory begins here", encoding="utf-8")
     (project / "tests" / "Project layout.pdf").write_bytes(sample_pdf(9))
@@ -502,6 +504,7 @@ def main() -> int:
         required = {
             "platformer_exit_editor_test.gd": ("scenes/level2.tscn", "scenes/level1_paid_exit.tscn"),
             "asset_cleanup_editor_test.gd": ("scenes/blender_logo.tscn", "assets/sprites/blender_logo.png"),
+            "image_placement_editor_test.gd": ("scenes/blender_logo.tscn", "assets/sprites/blender_logo.png"),
         }
         if args.case not in required:
             parser.error("This case does not support --platformer-source")
@@ -620,6 +623,19 @@ def main() -> int:
             for directory in ("assets", "scripts", "scenes"):
                 shutil.copytree(args.platformer_source / directory, project / directory,
                                 ignore=shutil.ignore_patterns("*.glb", "*.gltf", "*.glb.import", "*.gltf.import"))
+            if args.case == "asset_cleanup_editor_test.gd":
+                game = project / "scenes" / "game.tscn"
+                scene = game.read_text(encoding="utf-8")
+                # The source may already have the saved removal. Seed only the
+                # disposable copy so the test can reproduce both turns.
+                if '"res://scenes/blender_logo.tscn"' not in scene and 'name="BlenderLogo"' not in scene:
+                    header, _, body = scene.partition("\n")
+                    end = re.search(r"(?m)^\[(?:connection|editable)\b", body)
+                    insert = end.start() if end else len(body)
+                    instance = '[node name="BlenderLogo" parent="." instance=ExtResource("orca_fixture_logo")]\n\n'
+                    resource = '[ext_resource type="PackedScene" path="res://scenes/blender_logo.tscn" id="orca_fixture_logo"]\n'
+                    game.write_text(header + "\n\n" + resource + body[:insert].rstrip() + "\n\n" + instance + body[insert:],
+                                    encoding="utf-8")
             if (args.platformer_source / "icon.svg").is_file():
                 shutil.copy2(args.platformer_source / "icon.svg", project / "icon.svg")
             # Some of the fixture's PCM WAV files omit the terminal padding byte
@@ -842,7 +858,7 @@ def main() -> int:
             os.mkfifo(fifo)
             env["ORCA_PICKER_REFERENCE_FIFO"] = str(fifo)
             command.append("--single-window")
-        if reference_stress or python_runtime or args.case in offline_cases | {"isolated_job_review_editor_test.gd"}:
+        if reference_stress or python_runtime or args.case in offline_cases | {"isolated_job_review_editor_test.gd", "pdf_attachment_editor_test.gd"}:
             env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=" + str(state / "no-portal")
             command.append("--single-window")
         if args.ui_only:
@@ -855,6 +871,7 @@ def main() -> int:
             "configured_command_editor_test.gd": "configured_command_editor_test: PASS",
             "project_files_editor_test.gd": "project_files_editor_test: PASS",
             "asset_cleanup_editor_test.gd": "asset_cleanup_editor_test: PASS",
+            "image_placement_editor_test.gd": "image_placement_editor_test: PASS",
             "local_asset_import_editor_test.gd": "local_asset_import_editor_test: PASS",
             "platformer_exit_editor_test.gd": "platformer_exit_editor_test: PASS",
             "cloud_context_editor_test.gd": "cloud_context_editor_test: 0 failures",

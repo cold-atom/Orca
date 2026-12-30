@@ -118,6 +118,8 @@ func _test_group_outcomes() -> void:
 		[["rejected"], "rejected", "Rejected"],
 		[["cancelled", "completed"], "partially_completed", "Partially completed"],
 		[["cancelled", "failed"], "failed", "Failed"],
+		[["limited", "limited"], "limited", "Limit reached"],
+		[["completed", "limited"], "partially_completed", "Partially completed"],
 	]
 	for scenario in cases:
 		var group := ToolActivityGroup.new()

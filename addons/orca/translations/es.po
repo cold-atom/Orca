@@ -1251,8 +1251,77 @@ msgstr "Continúa para comprobar si se pueden eliminar %s y %s. La eliminación 
 msgid "Finish or clear the current draft before continuing cleanup."
 msgstr "Termina o borra el borrador actual antes de continuar la limpieza."
 
-msgid "Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."
-msgstr "La limpieza requiere los mismos archivos guardados, el nivel cerrado y ningún cambio sin guardar. Vuelve a comprobar el proyecto antes de continuar."
+msgid "Cleanup could not start. Check the cleanup card and the current connection before trying again."
+msgstr "No se pudo iniciar la limpieza. Consulta la tarjeta de limpieza y la conexión actual antes de reintentar."
+
+msgid "Ready to check"
+msgstr "Listo para comprobar"
+
+msgid "Recheck"
+msgstr "Volver a comprobar"
+
+msgid "Deleted"
+msgstr "Eliminado"
+
+msgid "This cleanup action is no longer available."
+msgstr "Esta acción de limpieza ya no está disponible."
+
+msgid "%s references %s. Both files can be checked for one Delete review."
+msgstr "%s hace referencia a %s. Puedes comprobar ambos archivos para una sola revisión de eliminación."
+
+msgid "Save the removal in %s before reviewing file deletion."
+msgstr "Guarda la eliminación de la instancia en %s antes de revisar el borrado de archivos."
+
+msgid "Save unsaved scripts and scenes before organizing project files."
+msgstr "Guarda los scripts y escenas con cambios pendientes antes de organizar los archivos del proyecto."
+
+msgid "The Inspector is displaying %s. Inspect something else, then recheck. If it stays loaded, close the saved tab where you inspected it."
+msgstr "El Inspector muestra %s. Inspecciona otro elemento y vuelve a comprobarlo. Si sigue cargado, cierra la pestaña guardada en la que lo inspeccionaste."
+
+msgid "Resource is still loaded by the editor: %s. Close any saved tabs using it and recheck. If it stays loaded, reopen the project and request a fresh Delete review."
+msgstr "El editor aún tiene cargado este recurso: %s. Cierra las pestañas guardadas que lo estén usando y vuelve a comprobarlo. Si sigue cargado, vuelve a abrir el proyecto y solicita una nueva revisión de eliminación."
+
+msgid "%s is still referenced by %s."
+msgstr "%s todavía tiene una referencia en %s."
+
+msgid "The saved files changed. Recheck current references before reviewing deletion."
+msgstr "Los archivos guardados han cambiado. Vuelve a comprobar las referencias antes de revisar la eliminación."
+
+msgid "The linked instance was restored in the editor. Inspect the current scene before deleting files."
+msgstr "La instancia vinculada se restauró en el editor. Inspecciona la escena actual antes de eliminar archivos."
+
+msgid "Wait for the editor filesystem to settle."
+msgstr "Espera a que el editor termine de procesar los archivos."
+
+msgid "Close the open resource first: %s"
+msgstr "Cierra primero el recurso abierto: %s"
+
+msgid "Startup verification is separate."
+msgstr "La verificación del arranque se muestra por separado."
+
+msgid "Startup check pending."
+msgstr "Comprobación de arranque pendiente."
+
+msgid "Startup check running."
+msgstr "Comprobación de arranque en curso."
+
+msgid "Startup passed on this saved revision."
+msgstr "El arranque se verificó correctamente en esta revisión guardada."
+
+msgid "Startup failed on this saved revision."
+msgstr "Falló el arranque de esta revisión guardada."
+
+msgid "Startup check skipped."
+msgstr "Se omitió la comprobación de arranque."
+
+msgid "Startup check inconclusive."
+msgstr "La comprobación de arranque no fue concluyente."
+
+msgid "Startup check blocked."
+msgstr "Comprobación de arranque bloqueada."
+
+msgid "Startup check cancelled."
+msgstr "Comprobación de arranque cancelada."
 
 msgid "Continue cleanup after removing the instance from %s. Recheck references and propose deletion of %s and %s only if both are unused. Leave other files alone."
 msgstr "Continúa la limpieza tras quitar la instancia de %s. Vuelve a comprobar las referencias y propón eliminar %s y %s solo si ninguno de los dos está en uso. No modifiques otros archivos."
@@ -2085,6 +2154,9 @@ msgstr "No se pudo obtener el número de páginas del PDF o supera el límite de
 msgid "Select a valid one-based page range within the document."
 msgstr "Selecciona un intervalo válido dentro del documento, con numeración desde 1."
 
+msgid "Choose a valid page range. This PDF ends at page %d."
+msgstr "Elige un intervalo de páginas válido. Este PDF termina en la página %d."
+
 msgid "The requested offset is outside the extracted page text."
 msgstr "La posición solicitada está fuera del texto extraído de la página."
 
@@ -2094,8 +2166,17 @@ msgstr "No se pudo generar la imagen de la página PDF seleccionada."
 msgid "The PDF result exceeded its output limit."
 msgstr "El resultado del PDF superó el límite de salida."
 
-msgid "PDF inspection budget exhausted. Report partial coverage."
-msgstr "Se alcanzó el límite de inspección del PDF. La cobertura es parcial."
+msgid "PDF inspection limit reached for this message."
+msgstr "Se alcanzó el límite de inspección de PDF para este mensaje."
+
+msgid "Text returned from PDF pages %s. Some content may be missing."
+msgstr "Se obtuvo texto de las páginas %s del PDF. Puede faltar contenido."
+
+msgid "Partial PDF read"
+msgstr "Lectura parcial del PDF"
+
+msgid "Limit reached"
+msgstr "Límite alcanzado"
 
 msgid "Use info, read, search or render for a PDF."
 msgstr "Para un PDF, usa info, read, search o render."
@@ -4034,3 +4115,30 @@ msgstr "Para inspeccionar un vídeo MP4 o WebM, su duración debe ser conocida, 
 
 msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
 msgstr "Los vídeos de más de 120 segundos requieren un índice de búsqueda MP4 o WebM utilizable."
+
+msgid "Add Sprite2D from Image"
+msgstr "Añadir Sprite2D desde una imagen"
+
+msgid "Scene  %s\nParent  %s\nSprite  %s\nImage  %s\nLocal position  %s\nLocal scale  %s"
+msgstr "Escena  %s\nPadre  %s\nSprite  %s\nImagen  %s\nPosición local  %s\nEscala local  %s"
+
+msgid "Validated the destination and the imported Sprite2D texture."
+msgstr "Se verificaron el destino y la textura importada del Sprite2D."
+
+msgid "This operation cannot edit an open scene. Use a supported editor operation."
+msgstr "Esta operación no puede editar una escena abierta. Usa una operación compatible del editor."
+
+msgid "This operation does not support the existing scene dependencies."
+msgstr "Esta operación no admite las dependencias existentes de la escena."
+
+msgid "Check the arguments for this scene operation."
+msgstr "Revisa los argumentos de esta operación de escena."
+
+msgid "Read the current saved scene hash before preparing the change again."
+msgstr "Lee el hash de la escena guardada actual antes de volver a preparar el cambio."
+
+msgid "Choose a supported project image with a verified Godot import."
+msgstr "Elige una imagen compatible del proyecto cuya importación en Godot esté verificada."
+
+msgid "Use the exact saved path of the current scene tab."
+msgstr "Usa la ruta guardada exacta de la pestaña de escena activa."

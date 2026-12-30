@@ -84,7 +84,7 @@ func build(id: String, path: String, hash: String, op: Dictionary) -> Dictionary
 	var child_file := Contract._read_scene_file(asset)
 	if not child_file.get("success", false): return child_file
 	if not _after.nodes.any(func(record): return record.instance == asset):
-		_wrapper_image = _single_sprite_image(child_file.content)
+		_wrapper_image = Source.single_sprite_image(child_file.content)
 	var manager := EditorInterface.get_editor_undo_redo()
 	_history_id = manager.get_object_history_id(scene)
 	if _history_id <= 0 or manager.is_committing_action(): return Contract._failure("A stable native Undo history is required.")
@@ -110,24 +110,6 @@ func build(id: String, path: String, hash: String, op: Dictionary) -> Dictionary
 	var result := _proposal.duplicate(true)
 	result["_editor_transaction"] = self
 	return result
-
-
-static func _single_sprite_image(content: String) -> String:
-	# The cleanup shortcut is only for an image sprite, optionally under a
-	# plain Node2D. A general-purpose prefab has no obvious deletion scope.
-	var source := Source.parse_source(content)
-	if not source.get("success", false) or source.external.size() != 1 or source.nodes.size() > 2 \
-			or source.records.size() != source.nodes.size() + 2:
-		return ""
-	if source.nodes.size() == 2 and source.nodes["."].fields.get("type") != "Node2D": return ""
-	for path in source.nodes:
-		var record: Dictionary = source.nodes[path]
-		if path == "." and source.nodes.size() == 2: continue
-		if record.fields.get("type") != "Sprite2D": return ""
-		var texture := Source._external(record.properties.get("texture", ""), source)
-		if texture.get("reference", {}).get("type") == "Texture2D":
-			return texture.reference.path
-	return ""
 
 
 static func _projection(source: Dictionary, paths: Dictionary) -> Dictionary:
@@ -342,11 +324,15 @@ func unlinked_on_disk() -> bool:
 	return _unlinked_on_disk
 
 
-func cleanup_level_hash() -> String:
-	if not _unlinked_on_disk or not matches_closed_save() or _proposal.scene_summary.scene_path in retained_scene_paths() \
-			or not Placement.Instance.check_hashes(_proposal.reference_hashes).is_empty():
-		return ""
+func saved_removal_hash() -> String:
 	return _saved_hash
+
+
+func restored_to_level() -> bool:
+	for entry in _targets:
+		var node := entry.node.get_ref() as Node
+		if is_instance_valid(node) and node.get_parent() != null: return true
+	return false
 
 
 func _safe_saved_snapshot(content: String) -> Dictionary:

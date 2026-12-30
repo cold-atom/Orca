@@ -35,7 +35,7 @@ func build(proposal: Dictionary, image: Dictionary) -> Dictionary:
 	if not scene_guard.get("success", false): return scene_guard
 	_import = _import_identity(operation["texture_path"], image)
 	if _import.is_empty():
-		return Sprites._failure("This image needs a current Godot texture import with standard PNG/WebP cache data. Reimport it in Godot before assigning it.")
+		return Contract._failure("This image needs a current Godot texture import with standard PNG/WebP cache data. Reimport it in Godot before assigning it.", "unsupported_texture")
 	var previous: Texture2D = ClassDB.class_get_property(node, "texture")
 	if previous != null and (previous.get_script() != null or ClassDB.class_get_api_type(previous.get_class()) != ClassDB.API_CORE):
 		return Sprites._failure("The previous texture must be an ordinary Godot texture or empty.")
@@ -140,15 +140,21 @@ func _validate_reviewed_candidate(proposal: Dictionary) -> String:
 	# Invoke the native decoder directly. Do not dispatch a project-supplied
 	# ResourceFormatLoader or load/pack the scene. Set only the serialized source
 	# path, without taking over an existing resource in Godot's global cache.
-	var texture := CompressedTexture2D.new()
-	if texture.load(_import["path"]) != OK or _import_identity(source_path, image) != _import:
+	var texture := _load_reviewed_texture(source_path, image, _import)
+	if texture == null:
 		return "The approved Godot texture cache could not be verified."
-	texture.set_path_cache(source_path)
 	if not _retain_undo_textures(_before_value, texture, _import):
 		return "The retained editor texture limit was reached. Close scenes that no longer need their Undo history before assigning more textures."
 	_after_value = texture
 	_after = _texture_snapshot(texture)
 	return ""
+
+
+static func _load_reviewed_texture(path: String, image: Dictionary, revision: Dictionary) -> CompressedTexture2D:
+	var texture := CompressedTexture2D.new()
+	if texture.load(revision["path"]) != OK or _import_identity(path, image) != revision: return null
+	texture.set_path_cache(path)
+	return texture
 
 
 func _check_identity(require_baseline: bool) -> String:

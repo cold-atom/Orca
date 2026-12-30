@@ -8,7 +8,6 @@ const MAX_TOTAL := 2 * MAX_SOURCE
 const MAX_PAGES := 500
 const MAX_OFFSET := 16384
 const MAX_SCAN_PAGES := 16
-const READ_EXCERPT_CHARS := 384
 const SEARCH_EXCERPT_CHARS := 192
 const SEARCH_LEAD_CHARS := 40
 const TEXT_COVERAGE_FIELDS := ["no_text_pages", "text_limit_pages", "unreadable_pages"]
@@ -21,6 +20,7 @@ const LIMIT_ERROR := "PDF attachments allow up to 8 MiB per file and 16 MiB per 
 const FILE_ERROR := "Choose a readable PDF file. PDF attachments allow up to 8 MiB per file."
 const CANCELLED := "PDF inspection was stopped."
 const FAILED := "PDF processing failed or reached its time or memory limit. No page evidence was returned."
+const PAGE_RANGE_ERROR := "Choose a valid page range. This PDF ends at page %d."
 const ERRORS := {
 	"invalid_pdf": "The selected PDF is damaged or unsupported.",
 	"encrypted": "Encrypted or password-protected PDFs are unsupported.",
@@ -43,7 +43,7 @@ func run(source: PackedByteArray, args: Dictionary, executable: String, tree: Sc
 	return _validate_reply(reply, args)
 
 static func _validate_reply(reply: Dictionary, args: Dictionary) -> Dictionary:
-	if reply.is_empty() or not Utf8._valid_utf8(reply["json"]) or reply["json"].has(0):
+	if reply.is_empty() or reply["json"].size() > MAX_JSON or not Utf8._valid_utf8(reply["json"]) or reply["json"].has(0):
 		return {"error": FAILED}
 	var parser := JSON.new()
 	if parser.parse(reply["json"].get_string_from_utf8()) != OK or not parser.data is Dictionary:
@@ -51,7 +51,16 @@ static func _validate_reply(reply: Dictionary, args: Dictionary) -> Dictionary:
 	var report: Dictionary = parser.data
 	var png: PackedByteArray = reply["png"]
 	if report.has("error"):
-		return {"error": ERRORS.get(report["error"], FAILED)} if report.size() == 1 and report["error"] is String and png.is_empty() else {"error": FAILED}
+		if not report["error"] is String or not png.is_empty(): return {"error": FAILED}
+		if report.size() == 1: return {"error": ERRORS.get(report["error"], FAILED)}
+		if report.size() == 2 and report["error"] == "page_range" and args["action"] in ["read", "search", "render"] \
+				and integer(report.get("page_count"), MAX_PAGES):
+			var count := int(report["page_count"])
+			var first: int = args.get("start_page", 1)
+			var last: int = args.get("end_page", first)
+			if first > count or last > count or last < first:
+				return page_range_error(count)
+		return {"error": FAILED}
 	if not integer(report.get("page_count"), MAX_PAGES):
 		return {"error": FAILED}
 	match args["action"]:
@@ -73,6 +82,10 @@ static func _validate_reply(reply: Dictionary, args: Dictionary) -> Dictionary:
 			if not Images.valid_record(image): return {"error": FAILED}
 			return {"report": report, "image": image}
 	return {"report": report}
+
+
+static func page_range_error(page_count: int) -> Dictionary:
+	return {"error": PAGE_RANGE_ERROR % page_count, "pdf_page_count": page_count}
 
 
 static func _valid_text_report(report: Dictionary, args: Dictionary) -> bool:
@@ -129,7 +142,7 @@ static func _valid_text_report(report: Dictionary, args: Dictionary) -> bool:
 		if not row.get("text") is String:
 			return false
 		var text: String = row["text"]
-		if text.is_empty() or text.length() > (SEARCH_EXCERPT_CHARS if searching else READ_EXCERPT_CHARS) \
+		if text.is_empty() or (searching and text.length() > SEARCH_EXCERPT_CHARS) \
 				or not integer(row.get("offset"), MAX_OFFSET - text.length() + 1):
 			return false
 		var offset := int(row["offset"])
@@ -146,7 +159,7 @@ static func _valid_text_report(report: Dictionary, args: Dictionary) -> bool:
 				return false
 			if split_row:
 				var next_offset := offset + text.length()
-				if text.length() != READ_EXCERPT_CHARS or not integer(row.get("next_offset"), next_offset, next_offset) or report["next_offset"] != next_offset:
+				if not integer(row.get("next_offset"), next_offset, next_offset) or report["next_offset"] != next_offset:
 					return false
 		covered[page] = "row"
 		previous_page = page

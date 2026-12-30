@@ -187,7 +187,7 @@ func process(ctx context.Context, req request, source []byte) (result response) 
 			}
 		}
 		if first > count || last > count || last < first {
-			return failure("page_range")
+			return response{report: map[string]any{"error": "page_range", "page_count": count}}
 		}
 		if req.Action == "render" {
 			return pdf.render(doc, first, count)

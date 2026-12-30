@@ -9,7 +9,7 @@ const Localization = preload("res://addons/orca/scripts/localization.gd")
 const STATUS_NOTE := &"orca_status_note"
 const STATUS_CAPTION := &"orca_status_caption"
 const COMPACT_CAPTION := &"orca_status_compact_caption"
-const ACTIVITY_BADGES := ["confirmed_absent", "unsupported_operation", "successful_retry", "completed_with_issues", "partially_completed"]
+const ACTIVITY_BADGES := ["confirmed_absent", "unsupported_operation", "successful_retry", "completed_with_issues", "partially_completed", "partial_pdf_read"]
 var _height := 0.0
 var _note: Label
 
@@ -39,9 +39,12 @@ static func set_status(label: Label, outcome: String, message := "", qualificati
 		"running": ["Running", ""], "completed": ["Completed", ""],
 		"completed_with_issues": ["Completed with issues", ""],
 		"partially_completed": ["Partially completed", ""],
+		"partial_pdf_read": ["Partial PDF read", ""], "limited": ["Limit reached", ""],
 		"confirmed_absent": ["Node absent", ""], "successful_retry": ["Retry succeeded", ""],
 		"unsupported_operation": ["Not supported", ""],
 		"failed": ["Failed", ""], "applying": ["Applying", ""],
+		"blocked": ["Blocked", ""], "cleanup_ready": ["Ready to check", ""],
+		"files_deleted": ["Deleted", ""],
 		"applied": ["Applied", ""], "rejected": ["Rejected", ""],
 		"reverted": ["Reverted", ""], "interrupted": ["Interrupted", ""],
 		"cancelled": ["Cancelled", ""], "review": ["Review", ""],
@@ -58,7 +61,7 @@ static func set_status(label: Label, outcome: String, message := "", qualificati
 		"apply_recovery_required": ["Recovery", "Check recovery after applying."],
 		"revert_recovery_required": ["Recovery", "Check recovery after reverting."],
 		"applied_editor": ["Save pending", "Applied in editor; save the scene before running."],
-		"saved_editor": ["Saved", "Not verified."],
+		"saved_editor": ["Saved", "Startup verification is separate."],
 		"saved_closed": ["Saved", "Level closed; Undo is unavailable."],
 		"save_observed_editor": ["Save observed", "Save observed; not verified."],
 		"undone_editor": ["Undone", "Undone in editor."],
@@ -86,13 +89,13 @@ static func set_status(label: Label, outcome: String, message := "", qualificati
 	var color := Color(0.67, 0.7, 0.76)
 	if outcome in ["running", "applying", "review", "startup_running"]:
 		color = Color(0.55, 0.72, 0.95)
-	elif outcome in ["completed", "confirmed_absent", "successful_retry", "no_changes", "applied", "saved_editor", "saved_closed", "startup_passed", "asset_imported", "external_text_saved"]:
+	elif outcome in ["completed", "confirmed_absent", "successful_retry", "no_changes", "applied", "saved_editor", "saved_closed", "startup_passed", "asset_imported", "external_text_saved", "cleanup_ready", "files_deleted"]:
 		color = Color(0.45, 0.82, 0.55)
 	elif outcome in ["failed", "revert_failed", "recovery_conflict", "editor_changed", "startup_failed"]:
 		color = Color(0.95, 0.4, 0.4)
 	elif outcome in ["trust_review", "applied_recovery", "reverted_recovery", "apply_recovery_required", "revert_recovery_required", "external_text_cleanup", "external_text_unconfirmed", "applied_editor", "save_observed_editor", "reverted_editor", "interrupted", "startup_blocked", "startup_inconclusive", "startup_pending", "startup_skipped"]:
 		color = Color(0.87, 0.7, 0.4)
-	elif outcome in ["asset_copied", "asset_partial", "completed_with_issues", "partially_completed", "unsupported_operation"]:
+	elif outcome in ["asset_copied", "asset_partial", "completed_with_issues", "partially_completed", "partial_pdf_read", "limited", "unsupported_operation", "blocked"]:
 		color = Color(0.87, 0.7, 0.4)
 	_style_badge(label, color)
 	label.get_parent().queue_sort()

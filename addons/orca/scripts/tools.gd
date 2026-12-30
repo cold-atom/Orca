@@ -30,8 +30,10 @@ const DependencyInspector = preload("res://addons/orca/scripts/dependency_inspec
 const ProjectCodeNavigation = preload("res://addons/orca/scripts/project_code_navigation.gd")
 const AnimationInspector = preload("res://addons/orca/scripts/animation_inspector.gd")
 const ProjectFileSearch = preload("res://addons/orca/scripts/project_file_search.gd")
+const SavedScene = preload("res://addons/orca/scripts/saved_scene_transform.gd")
 const SpriteTextureProposal = preload("res://addons/orca/scripts/sprite_texture_proposal.gd")
 const EditorSpriteTexture = preload("res://addons/orca/scripts/editor_sprite_texture_transaction.gd")
+const EditorSpriteAddition = preload("res://addons/orca/scripts/editor_sprite_addition.gd")
 const NativeHelper = preload("res://addons/orca/scripts/native_helper_service.gd")
 
 const MAX_READ_FILE_BYTES := 2 * 1024 * 1024
@@ -264,7 +266,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "discover_dependencies",
-				"description": "Discovers bounded forward serialized dependencies or reverse dependents for one saved project resource without loading or instantiating it.",
+				"description": "Discovers saved resource dependencies without loading them. A reverse image lookup also identifies simple Sprite2D scenes that can be reused.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -429,7 +431,7 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			"type": "function",
 			"function": {
 				"name": "propose_scene_changes",
-				"description": "Review or auto-apply one native scene operation. Live Node2D transforms use saved local/instance-root provenance and Undo without saving earlier work. Position/scale: Vector2; rotation/skew: radians; scale 0.001–1000; other components within ±1000000. Control anchors (0–1)/offsets require a clean script/resource/connection-free non-Container scene. Script attachment requires clean state and exact script_hash; preparation needs Trust or project grant. Linked native 2D insertion binds base_hash/child_hash and optional local position; open levels use Undo, closed levels text insertion. Other structure needs closed tabs. Only eligible clean scenes can auto-save. No raw scene bypass.",
+				"description": "Review or auto-apply one native scene operation. Node2D transforms use native Undo and preserve earlier edits. Control anchors (0–1) and offsets require a clean script/resource/connection-free non-Container scene. Script attachment needs clean state, script_hash and Trust or a project grant. Place a reusable 2D scene with instantiate_child_scene and fresh base_hash/child_hash; open levels use Undo, closed levels text insertion. Other structure requires eligible closed scenes. No raw scene bypass.",
 				"parameters": {
 					"type": "object",
 					"properties": {
@@ -581,6 +583,21 @@ static func get_tool_definitions(include_edit_tools: bool = true, include_work_m
 			}
 		})
 	return definitions
+
+
+static func expose_live_sprite_addition(definition: Dictionary) -> void:
+	var fields: Dictionary = definition["parameters"]["properties"]["operations"]["items"]["properties"]
+	fields["operation"]["enum"].append("add_sprite_2d")
+	fields["texture_path"] = {"type": "string", "maxLength": 512, "description": "Imported project PNG/JPEG/WebP for add_sprite_2d."}
+	if not fields.has("position"):
+		fields["position"] = {"type": "object", "additionalProperties": false, "required": ["type", "x", "y"], "properties": {
+			"type": {"type": "string", "enum": ["Vector2"]}, "x": {"type": "number", "minimum": -1000000, "maximum": 1000000}, "y": {"type": "number", "minimum": -1000000, "maximum": 1000000}}}
+	fields["position"]["description"] = "Required local position for add_sprite_2d; optional for supported linked placement."
+	fields["scale"] = {"type": "object", "additionalProperties": false, "required": ["type", "x", "y"], "properties": {
+		"type": {"type": "string", "enum": ["Vector2"]}, "x": {"type": "number", "minimum": 0.001, "maximum": 1000}, "y": {"type": "number", "minimum": 0.001, "maximum": 1000}},
+		"description": "Optional local scale for add_sprite_2d; defaults to (1, 1)."}
+	definition["description"] += " For an imported image without a reusable scene, add_sprite_2d requires the current saved Node2D tab, parent_path, node_name, texture_path and local position. Explicit Apply adds one textured node with Undo; save separately."
+
 
 static func execute_tool(tool_name: String, arguments: Dictionary, game_process_service = null) -> Dictionary:
 	match tool_name:
@@ -783,11 +800,19 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 			var dependency_result := DependencyInspector.inspect(arguments)
 			if not dependency_result.get("success", false):
 				return _tool_error(str(dependency_result.get("error", "Could not discover dependencies.")))
-			var dependency_data: Dictionary = dependency_result.get("report", {}).duplicate(true)
+			var report: Dictionary = dependency_result["report"]
+			var content: String = dependency_result["content"]
+			if arguments["direction"] == "reverse" and str(report["filepath"]).get_extension().to_lower() in ["png", "jpg", "jpeg", "webp"]:
+				var options := _reusable_image_scenes(report["filepath"], report["nodes"])
+				report["reusable_image_scenes"] = options["paths"]
+				report["image_scene_search_limited"] = options["limited"] or report["truncation"]["truncated"]
+				report["note"] += " Reusable image scenes are saved candidates. Read the host and child hashes before proposing linked placement."
+				content = DependencyInspector._fit_and_serialize(report)
+			var dependency_data := report.duplicate(true)
 			dependency_data["open_path"] = str(dependency_data.get("filepath", ""))
 			dependency_data["open_line"] = 1
 			dependency_data["open_column"] = 1
-			return _tool_success(str(dependency_result.get("content", "{}")), dependency_data)
+			return _tool_success(content, dependency_data)
 		"find_project_symbols", "find_symbol_references":
 			var dirty_paths := Array(EditorInterface.get_script_editor().get_unsaved_files()) if Engine.is_editor_hint() else []
 			var navigation := ProjectCodeNavigation.inspect(arguments, tool_name == "find_symbol_references", _validate_path, dirty_paths)
@@ -818,6 +843,25 @@ static func execute_tool(tool_name: String, arguments: Dictionary, game_process_
 			return _tool_error("Scene changes must be reviewed before they are applied.")
 		_:
 			return _tool_error("Unknown tool function '" + tool_name + "'")
+
+
+static func _reusable_image_scenes(image: String, dependents: Array) -> Dictionary:
+	var paths := PackedStringArray()
+	var deadline := Time.get_ticks_msec() + 100
+	var checked := 0
+	for dependent in dependents:
+		var path: String = dependent["path"]
+		if dependent["depth"] != 1 or path.get_extension() != "tscn": continue
+		if checked >= 16 or paths.size() >= 4 or Time.get_ticks_msec() >= deadline:
+			return {"paths": paths, "limited": true}
+		checked += 1
+		if not _validate_path(path, false).is_empty() or EditorContext.has_unsaved_file(path): continue
+		var bytes = _read_disk_bytes(ProjectSettings.globalize_path(path), 32 * 1024)
+		if bytes == null: continue
+		var content: String = bytes.get_string_from_utf8()
+		if content.to_utf8_buffer() == bytes and SavedScene.single_sprite_image(content, deadline) == image:
+			paths.append(path)
+	return {"paths": paths, "limited": Time.get_ticks_msec() >= deadline}
 
 
 static func _inspect_scene(filepath: String, include_properties: bool, max_nodes: int, max_properties_per_node: int, focus: Dictionary = {}) -> Dictionary:
@@ -1247,9 +1291,9 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 		"propose_scene_changes":
 			for key in arguments:
 				if str(key) not in ["scene_path", "base_hash", "operations"]:
-					return {"success": false, "error": "Unknown propose_scene_changes argument: " + str(key)}
+					return SceneProposal._failure("Unknown propose_scene_changes argument: " + str(key), "invalid_operation")
 			if typeof(arguments.get("scene_path")) != TYPE_STRING or typeof(arguments.get("base_hash")) != TYPE_STRING or typeof(arguments.get("operations")) != TYPE_ARRAY:
-				return {"success": false, "error": "propose_scene_changes requires string scene_path/base_hash and an operations array."}
+				return SceneProposal._failure("propose_scene_changes requires string scene_path/base_hash and an operations array.", "invalid_operation")
 			var scene_error := _validate_path(arguments["scene_path"], true)
 			if not scene_error.is_empty():
 				return {"success": false, "error": scene_error}
@@ -1274,11 +1318,21 @@ static func prepare_reviewed_change(tool_name: String, change_id: String, argume
 					if not script_error.is_empty():
 						return {"success": false, "error": script_error}
 			var normalized := SceneProposal._normalize_operations(arguments["operations"])
-			if not normalized.get("success", false): return normalized
+			if not normalized.get("success", false):
+				normalized["scene_failure"] = "invalid_operation"
+				return normalized
 			var operation: Dictionary = normalized["operation"]
+			if operation["operation"] == "add_sprite_2d":
+				var target_error := SceneProposal.validate_target(arguments["scene_path"], true)
+				if not target_error.is_empty(): return SceneProposal._failure(target_error)
+				var texture_error := _validate_path(operation["texture_path"], false)
+				if not texture_error.is_empty(): return SceneProposal._failure(texture_error, "unsupported_texture")
+				return EditorSpriteAddition.new().build(change_id, arguments["scene_path"], arguments["base_hash"], operation)
 			if operation["operation"] in ["set_property", "attach_script", "detach_script"] and EditorContext.is_scene_open(arguments["scene_path"]):
 				var saved := SceneProposal._read_scene_file(arguments["scene_path"])
-				if not saved.get("success", false) or str(saved.get("content", "")).sha256_text() != arguments["base_hash"]: return {"success": false, "error": "The saved scene changed. Read it again before preparing an editor change."}
+				if not saved.get("success", false): return saved
+				if str(saved.get("content", "")).sha256_text() != arguments["base_hash"]:
+					return SceneProposal._failure("The saved scene changed. Read it again before preparing an editor change.", "stale_scene_hash")
 				var focused := EditorContext.focus_open_scene(arguments["scene_path"])
 				if not focused.is_empty(): return {"success": false, "error": focused}
 			var proposal := SceneProposal.prepare(change_id, arguments["base_hash"], arguments["scene_path"], arguments["operations"], allow_textured_child, allow_scene_instances)
@@ -1533,6 +1587,7 @@ static func _apply_scene_change(proposal: Dictionary) -> String:
 	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
 	if proposal.get("scene_validation") in ["sprite_texture", "textured_child"] and proposal.has("application_strategy"): return "Error: Textured scene edits require a fresh saved-scene review."
 	if proposal.get("scene_validation") == "live_sprite_texture" and (proposal.get("application_strategy") != "editor_current" or not proposal.get("_editor_transaction") is EditorSpriteTexture): return "Error: The live texture review is unavailable."
+	if proposal.get("scene_validation") == EditorSpriteAddition.VALIDATION and (proposal.get("application_strategy") != "editor_current" or not proposal.get("_editor_transaction") is EditorSpriteAddition): return "Error: The live Sprite2D placement review is unavailable."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Prepare a fresh proposal."
@@ -1606,6 +1661,7 @@ static func _revert_scene_change(proposal: Dictionary) -> String:
 	var validator = SpriteTextureProposal if proposal.get("scene_validation") == "sprite_texture" else SceneProposal
 	if proposal.get("scene_validation") in ["sprite_texture", "textured_child"] and proposal.has("application_strategy"): return "Error: Textured scene edits require a fresh saved-scene review."
 	if proposal.get("scene_validation") == "live_sprite_texture" and (proposal.get("application_strategy") != "editor_current" or not proposal.get("_editor_transaction") is EditorSpriteTexture): return "Error: Use Godot Undo for this live texture change."
+	if proposal.get("scene_validation") == EditorSpriteAddition.VALIDATION and (proposal.get("application_strategy") != "editor_current" or not proposal.get("_editor_transaction") is EditorSpriteAddition): return "Error: Use Godot Undo for this live Sprite2D placement."
 	if proposal.get("application_strategy") == "editor_current":
 		if not proposal.get("_editor_transaction") is EditorSceneTransaction:
 			return "Error: The editor scene transaction is unavailable. Use Godot's Undo history."

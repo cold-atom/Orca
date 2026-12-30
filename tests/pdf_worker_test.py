@@ -11,7 +11,7 @@ import time
 import unittest
 from pathlib import Path
 
-from fixtures.pdf_fixture import encrypted_pdf, sample_pdf, text_pdf
+from fixtures.pdf_fixture import dense_handover_pages, encrypted_pdf, sample_pdf, text_pdf
 
 HEADER = struct.Struct("<4sII")
 WATCHDOG_TEST_TIMEOUT = 15  # Native 13 s hard limit plus process startup/exit slack.
@@ -90,14 +90,18 @@ class PdfWorkerTest(unittest.TestCase):
         self.assertNotEqual(pixels, other)
 
     def test_literal_page_whitespace_and_fragment_offsets(self) -> None:
-        text = " wordhere " + "Résumé " * 65 + "final phrase "
+        # The encoded row must fit even when characters expand to JSON escapes.
+        text = " wordhere " + "é<&>\\\" " * 130 + "final phrase "
         source = text_pdf([text, "   "])
         first, _ = self.invoke({"action": "read", "start_page": 1}, source)
-        second, _ = self.invoke({"action": "read", "start_page": 1, "offset": 385}, source)
+        offset = first["next_offset"]
+        second, _ = self.invoke({"action": "read", "start_page": 1, "offset": offset}, source)
         with self.subTest("exact split fragments"):
-            self.assertEqual(first["rows"], [{"page": 1, "text": text[:384], "offset": 1, "next_offset": 385}])
-            self.assertEqual((first["through_page"], first["next_page"], first["next_offset"]), (0, 1, 385))
-            self.assertEqual(second["rows"], [{"page": 1, "text": text[384:], "offset": 385}])
+            self.assertGreater(offset, 385)
+            self.assertLessEqual(offset, len(text))
+            self.assertEqual(first["rows"], [{"page": 1, "text": text[:offset - 1], "offset": 1, "next_offset": offset}])
+            self.assertEqual((first["through_page"], first["next_page"]), (0, 1))
+            self.assertEqual(second["rows"], [{"page": 1, "text": text[offset - 1:], "offset": offset}])
             self.assertIs(second["incomplete"], False)
         for query in (" wordhere ", " final phrase "):
             with self.subTest(query=query):
@@ -111,13 +115,32 @@ class PdfWorkerTest(unittest.TestCase):
         self.assertEqual(blank["no_text_pages"], [2])
         self.assertIs(blank["incomplete"], True)
 
+    def test_dense_handover_fits_in_a_few_reads(self) -> None:
+        pages = dense_handover_pages()
+        source = text_pdf(pages)
+        report, _ = self.invoke({"action": "info"}, source)
+        self.assertEqual(report["page_count"], len(pages))
+        request = {"action": "read", "start_page": 1, "end_page": len(pages)}
+        received = [""] * len(pages)
+        for _ in range(4):
+            report, _ = self.invoke(request, source)
+            for row in report["rows"]:
+                index = row["page"] - 1
+                self.assertEqual(row["offset"], len(received[index]) + 1)
+                received[index] += row["text"]
+            if "next_page" not in report:
+                break
+            request.update(start_page=report["next_page"], offset=report.get("next_offset", 1))
+        self.assertEqual(report["through_page"], len(pages))
+        self.assertIs(report["incomplete"], False)
+        self.assertEqual(received, pages)
+
     def test_limits_and_failures(self) -> None:
         cases = [
             ({"action": "info"}, b"%PDF-1.7\nnot a PDF", "invalid_pdf"),
             ({"action": "info"}, encrypted_pdf(b"password"), "encrypted"),
             ({"action": "info"}, encrypted_pdf(b""), "encrypted"),
             ({"action": "info"}, sample_pdf(501), "page_limit"),
-            ({"action": "read", "start_page": 21}, sample_pdf(), "page_range"),
             ({"action": "read", "start_page": 9, "offset": 9000}, sample_pdf(), "offset"),
             ({"action": "info", "path": "not allowed"}, sample_pdf(), "request"),
             ({"action": "search", "query": "line\nbreak"}, sample_pdf(), "request"),
@@ -125,6 +148,11 @@ class PdfWorkerTest(unittest.TestCase):
         for args, source, expected in cases:
             with self.subTest(args=args, expected=expected):
                 self.assertEqual(self.invoke(args, source), ({"error": expected}, b""))
+        for args in [{"action": "read", "start_page": 21},
+                     {"action": "read", "start_page": 1, "end_page": 21},
+                     {"action": "render", "start_page": 21}]:
+            with self.subTest(args=args):
+                self.assertEqual(self.invoke(args), ({"error": "page_range", "page_count": 20}, b""))
         self.assertEqual(self.exchange(HEADER.pack(b"OPD1", 16, 1 + (8 << 20))), ({"error": "request"}, b""))
         self.assertEqual(self.exchange(HEADER.pack(b"OPD1", 4, 100) + b"{}"), ({"error": "request"}, b""))
 

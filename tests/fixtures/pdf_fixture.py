@@ -76,6 +76,13 @@ def text_pdf(pages: list[str]) -> bytes:
     return assemble(objects)
 
 
+def dense_handover_pages() -> list[str]:
+    return [
+        f"Handover page {page}. " + "Platformer design notes. " * lines + f"End of page {page}."
+        for page, lines in enumerate((55, 60, 75, 82), start=1)
+    ]
+
+
 def encrypted_pdf(password: bytes) -> bytes:
     # Standard PDF security handler, revision 2. Only the test password and
     # public fixed salt are used; the page is blank and has no encrypted stream.

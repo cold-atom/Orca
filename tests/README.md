@@ -329,8 +329,8 @@ absolute directory. The sandbox processes a synthetic 150-second,
 >100 MiB monochrome Y4M gameplay recording with the pinned BusyBox tools.
 The peer compares coarse and refined timestamps and PNG bytes to independently
 sampled source pixels. It also checks a two-layer composite and a PGM grid
-through different reviewed scripts, the existing PDF worker's dense pages
-8–12 and operation cap, a CSV row and a late log match. Only separately
+through different reviewed scripts, the PDF worker's dense-page read and search
+of pages 8–12, a CSV row and a late log match. Only separately
 approved previews reach the vision peer. Reported times and RSS concern the
 test host and a local scripted workflow; these tests establish neither
 arbitrary codec coverage nor live model inference.
@@ -569,8 +569,11 @@ user data and drives the normal paperclip,
 project drop, preview, Plan/Work tool loop and History. It uses synthetic
 provider replies and inspects real outgoing Chat, Anthropic and Responses
 bodies. Evidence checks include source deletion, inclusive page ranges, a
-rotated scanned page, text-only denial of rendering, bounded context and Stop
-during a live worker operation. The native matrix runs `pdf_worker_test.py`
+four-page dense handover, and both paired tool results and live status when
+the PDF operation limit is reached. The fixture also checks the compact
+draft close button alongside an image, a rotated scanned page, text-only
+denial of rendering, bounded context and Stop during a live worker operation.
+The native matrix runs `pdf_worker_test.py`
 against each built executable; the Linux Godot fixture does not prove native
 Windows/macOS picker or packaged execution. The fixtures generate their own
 PDFs; no real provider, documents, OCR or hosted service is needed.
@@ -647,14 +650,30 @@ It also checks exact grouped deletion/rollback and Revert across directories,
 including retained native Undo, conflicts, outside references and case aliases.
 
 `asset_cleanup_editor_test.gd` exercises the attached-image workflow through
-the dock with scripted provider replies. It checks integer dependency lookup,
-guarded save, narrow statuses, Save and Close, scoped continuation, exact
-Delete, startup and Revert. The optional Platformer case copies the relevant
-scenes/scripts/assets into the disposable runner project:
+the dock with scripted provider replies. It checks a typed image-only follow-up
+with the saved level still open, action refresh after closing, Inspector
+retention after switching away, an outside saved reference, the grouped
+review from chat and the card, pending-save and Undo states, stale Apply,
+Reject, startup, Revert, Plan and non-actionable History. The optional
+Platformer case copies the scenes/scripts/assets and seeds the logo if it
+has already been removed from the source level:
 
 ```bash
 python3 tests/run_editor_test.py asset_cleanup_editor_test.gd
 python3 tests/run_editor_test.py asset_cleanup_editor_test.gd --platformer-source "/path/to/Platformer"
+python3 tests/run_editor_test.py asset_cleanup_editor_test.gd --graphical --platformer-source "/path/to/Platformer"
+```
+
+`image_placement_editor_test.gd` drives the real dock with scripted provider
+replies. It checks external-to-project image matching, reusable scene lookup and
+open-level placement, repeated blockers and History, and the direct Sprite2D
+review, including prior dirty edits, rejection, Stop, stale inputs, Undo/Redo,
+Revert and save/reopen. The optional Platformer check edits only a disposable
+copy of its existing game scene and logo.
+
+```bash
+python3 tests/run_editor_test.py image_placement_editor_test.gd
+python3 tests/run_editor_test.py image_placement_editor_test.gd --platformer-source "/path/to/Platformer"
 ```
 
 `tools_test.gd` injects competing saves at

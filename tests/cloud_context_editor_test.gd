@@ -267,8 +267,15 @@ func _remove_group(game: String, scene: Node2D) -> void:
 	_expect(schema.properties.operations.items.properties.has("node_paths"), "the provider receives grouped live removal")
 	if controller.profile.provider == "azure":
 		reference_scene_parameters = schema.duplicate(true)
+		var fields: Dictionary = reference_scene_parameters.properties.operations.items.properties
+		_expect("add_sprite_2d" in fields.operation.enum and fields.has("texture_path") and fields.has("scale"),
+			"Foundry advertises the native open-scene Sprite2D operation")
+		fields.operation.enum.erase("add_sprite_2d")
+		fields.erase("texture_path")
+		fields.erase("scale")
+		fields.position.description = "Optional instantiate_child_scene local placement. Place in the same review; no save is required between insertion and positioning."
 	else:
-		_expect(schema == reference_scene_parameters, "Cloud offers the same scene operation parameters as Foundry")
+		_expect(schema == reference_scene_parameters, "Cloud without the new advertisement retains the shared scene-operation parameters")
 		if OS.has_environment("ORCA_TEST_SOL_TOOLS"):
 			_write(OS.get_environment("ORCA_TEST_SOL_TOOLS"), JSON.stringify(api.requests[-1].tools))
 	await _call("propose_scene_changes", args)

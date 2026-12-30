@@ -12,6 +12,7 @@ const ScriptChangeJournal = preload("res://addons/orca/scripts/script_change_jou
 const ProjectChangeJournal = preload("res://addons/orca/scripts/project_change_journal.gd")
 const ToolNumbers = preload("res://addons/orca/scripts/tool_numbers.gd")
 const CardHeader = preload("res://addons/orca/scripts/card_header.gd")
+const SceneProposal = preload("res://addons/orca/scripts/scene_proposal.gd")
 
 const SCHEMA_VERSION := 1
 const MAX_MESSAGE_TIMESTAMP := 253402300800.0 # 10000-01-01T00:00:00Z
@@ -442,6 +443,14 @@ func _sanitize_event(raw, context_validated: bool = false) -> Dictionary:
 			var detail := activity_detail(name, event["outcome"])
 			if not detail.is_empty() and raw.get("activity_detail") == detail:
 				event["activity_detail"] = detail
+			if outcome == "failed" and name in ["propose_scene_changes", "propose_sprite_texture_change"]:
+				var failure = raw.get("scene_failure")
+				if failure is String and SceneProposal.PREPARATION_FAILURE_MESSAGES.has(failure):
+					event["scene_failure"] = failure
+					event["summary"] = SceneProposal.PREPARATION_FAILURE_MESSAGES[failure]
+				var operation = raw.get("scene_operation")
+				if operation is String and SceneProposal.OPERATION_TITLES.has(operation):
+					event["scene_operation"] = operation
 			if event["name"] in ["inspect_mcp", "blender_workspace", "blender_session"]:
 				event["summary"] = ("Live Blender operation completed." if event["outcome"] == "completed" else "Live Blender operation did not complete.") if event["name"] == "blender_session" else "MCP inspection completed." if event["outcome"] == "completed" else "MCP inspection did not complete."
 				return event

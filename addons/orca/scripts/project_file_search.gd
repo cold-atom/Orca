@@ -11,7 +11,7 @@ const MAX_PATTERN_CHARS := 128
 const TIMEOUT_MS := 250
 
 
-static func inspect(arguments: Dictionary, validate_path: Callable) -> Dictionary:
+static func inspect(arguments: Dictionary, validate_path: Callable, deadline: int = 0) -> Dictionary:
 	for field in arguments:
 		if field not in ["pattern", "path", "max_results"]: return _failure("Unknown filename-search argument: " + str(field))
 	var pattern = arguments.get("pattern")
@@ -33,7 +33,8 @@ static func inspect(arguments: Dictionary, validate_path: Callable) -> Dictionar
 	if not DirAccess.dir_exists_absolute(path): return _failure("The filename-search directory does not exist.")
 	var state := {"matches": [], "files_scanned": 0, "directories_scanned": 0, "entries_scanned": 0, "reasons": []}
 	var queue := [{"path": str(path).trim_suffix("/") + "/", "depth": 0}]
-	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	var local_deadline := Time.get_ticks_msec() + TIMEOUT_MS
+	deadline = mini(deadline, local_deadline) if deadline > 0 else local_deadline
 	var cursor := 0
 	var stopped := false
 	while cursor < queue.size() and not stopped:

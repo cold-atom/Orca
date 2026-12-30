@@ -15,6 +15,30 @@ const MAX_MUTATION_CONNECTIONS := 100
 const MAX_VARIANT_WORK_ITEMS := 8192
 const ALLOWED_ROOT_TYPES := ["Node", "Node2D", "Node3D", "Control"]
 const ALLOWED_CHILD_TYPES := ALLOWED_ROOT_TYPES + ["Sprite2D", "CharacterBody2D", "StaticBody2D", "Area2D", "CollisionShape2D", "Camera2D", "CharacterBody3D", "StaticBody3D", "Area3D", "CollisionShape3D", "Camera3D", "Label", "Button", "Panel", "TextureRect"]
+const OPERATION_TITLES := {
+	"create_scene": "Create Scene",
+	"add_node": "Add Scene Node",
+	"add_sprite_2d": "Add Sprite2D from Image",
+	"assign_sprite_texture": "Assign Sprite2D Texture",
+	"set_property": "Set Scene Property",
+	"rename_node": "Rename Scene Node",
+	"remove_node": "Remove Scene Node",
+	"reparent_node": "Reparent Scene Node",
+	"attach_script": "Attach Scene Script",
+	"detach_script": "Detach Scene Script",
+	"instantiate_child_scene": "Add Scene Instance",
+	"connect_signal": "Connect Scene Signal",
+	"disconnect_signal": "Disconnect Scene Signal",
+}
+const PREPARATION_FAILURE_MESSAGES := {
+	"open_scene_unsupported": "This operation cannot edit an open scene. Use a supported editor operation.",
+	"unsupported_scene_dependencies": "This operation does not support the existing scene dependencies.",
+	"invalid_operation": "Check the arguments for this scene operation.",
+	"stale_scene_hash": "Read the current saved scene hash before preparing the change again.",
+	"unsupported_texture": "Choose a supported project image with a verified Godot import.",
+	"current_scene_required": "Use the exact saved path of the current scene tab.",
+	"preparation_failed": "Change preparation failed before a proposal was applied.",
+}
 const SCRATCH_DIRECTORY := "user://orca/tmp"
 const SCRATCH_MAX_AGE_SECONDS := 3600
 
@@ -24,6 +48,8 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 	if not operation_result.get("success", false):
 		return operation_result
 	var operation: Dictionary = operation_result["operation"]
+	if operation["operation"] == "add_sprite_2d":
+		return _failure("Use the current editor scene transaction for add_sprite_2d.", "current_scene_required")
 	var canonical_path := _canonical_res_path(scene_path)
 	var creating := str(operation.get("operation", "")) == "create_scene"
 	var target_error := validate_target(canonical_path, not creating)
@@ -32,7 +58,7 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 	if operation["operation"] == "instantiate_child_scene" and allow_scene_instances:
 		var saved := _read_scene_file(canonical_path)
 		if not saved.get("success", false): return saved
-		if str(saved["content"]).sha256_text() != base_hash: return _failure("base_hash does not match the saved scene. Read it again before proposing changes.")
+		if str(saved["content"]).sha256_text() != base_hash: return _failure("base_hash does not match the saved scene. Read it again before proposing changes.", "stale_scene_hash")
 		var instance := SceneInstance.prepare(change_id, canonical_path, saved["content"], operation)
 		# Keep the original dependency-free non-2D contract available. Expanded
 		# placement deliberately has its own text-only/live-native validation.
@@ -46,10 +72,10 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 		if current == null or str(ClassDB.class_get_property(current, "scene_file_path")) != canonical_path:
 			return _failure("Orca's Undo-preserving scene changes require the target scene to be the active tab. Switch to it and retry; keep it open.")
 		native_transform = operation["operation"] == "set_property" and operation["property_name"] in ["position", "rotation", "scale", "skew"] and current.get_node_or_null(NodePath(operation["node_path"])) is Node2D
+	if not editor_current and not creating and EditorContext.is_scene_open(canonical_path):
+		return _open_scene_blocker(operation["operation"])
 	if not native_transform and EditorContext.has_unsaved_file(canonical_path):
 		return _failure("The target scene has unsaved editor state. Save the changes you want to keep before proposing changes.")
-	if not editor_current and not creating and EditorContext.is_scene_open(canonical_path):
-		return _failure("Orca's saved-scene replacement workflow requires the target scene tab to be closed, even if saved, so its in-memory copy cannot overwrite the reviewed result. This is an Orca restriction, not a Godot limitation.")
 
 	var old_content := ""
 	var requested_value: Dictionary = {}
@@ -64,7 +90,7 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 			return read_result
 		old_content = read_result["content"]
 		if base_hash != old_content.sha256_text():
-			return _failure("base_hash does not match the saved scene. Read it again before proposing changes.")
+			return _failure("base_hash does not match the saved scene. Read it again before proposing changes.", "stale_scene_hash")
 		if editor_current and operation["operation"] == "set_property":
 			var property_error := validate_editor_property_operation(operation)
 			if not property_error.is_empty(): return _failure(property_error)
@@ -88,12 +114,14 @@ static func prepare(change_id: String, base_hash: String, scene_path: String, op
 		if operation["operation"] == "remove_node" and TexturedChild.has_image_declaration(old_content):
 			# The closed-scene leaf editor does not own external textures. Avoid
 			# loading a prefab just to discover that this route cannot edit it.
-			return _failure("Saved leaf removal does not support external texture dependencies. To remove a placement, inspect the open level and remove its linked instance there. The source scene and image are separate project files.").merged({"unsupported_operation": true})
+			return _failure("Saved leaf removal does not support external texture dependencies. To remove a placement, inspect the open level and remove its linked instance there. The source scene and image are separate project files.", "unsupported_scene_dependencies").merged({"blocker_revision": base_hash})
 		if allow_textured_child and operation["operation"] == "add_node" and TexturedChild.has_image_declaration(old_content):
 			candidate_result = _build_textured_child(old_content, operation)
 		else:
 			candidate_result = _build_existing_candidate(old_content, operation, editor_current and operation["operation"] == "set_property")
 	if not candidate_result.get("success", false):
+		if candidate_result.get("scene_failure") == "unsupported_scene_dependencies":
+			candidate_result["blocker_revision"] = base_hash # Already matched to the saved bytes above.
 		return candidate_result
 	var new_content: String = candidate_result["content"]
 	var proposal := {
@@ -355,6 +383,7 @@ static func validate_candidate(proposal: Dictionary) -> String:
 		return "The retained proposal is not a structured scene proposal."
 	var normalized := _normalize_operations(proposal.get("operations"))
 	if not normalized.get("success", false): return str(normalized.get("error", "The retained scene operation is invalid."))
+	if normalized["operation"]["operation"] == "add_sprite_2d": return "Sprite2D placement requires its original editor transaction."
 	var old_content := str(proposal.get("old_content", ""))
 	var new_content := str(proposal.get("new_content", ""))
 	if old_content.sha256_text() != str(proposal.get("old_hash", "")):
@@ -509,6 +538,22 @@ static func _validate_proposal_contents(proposal: Dictionary, rebuild: bool) -> 
 	return ""
 
 
+static func operation_name(tool_name: String, arguments: Dictionary) -> String:
+	if tool_name == "propose_sprite_texture_change": return "assign_sprite_texture"
+	if tool_name != "propose_scene_changes": return ""
+	var operations = arguments.get("operations")
+	if operations is Array and operations.size() == 1 and operations[0] is Dictionary:
+		var name = operations[0].get("operation")
+		if name is String and OPERATION_TITLES.has(name): return name
+	return ""
+
+
+static func _open_scene_blocker(operation: String) -> Dictionary:
+	if operation == "add_node":
+		return _failure("Direct add_node requires an eligible closed scene and cannot edit this open tab. Use a supported editor operation instead.", "open_scene_unsupported")
+	return _failure("This operation uses Orca's saved-scene replacement workflow. Save any pending work and close the target tab only if the scene is eligible for this operation.", "open_scene_unsupported")
+
+
 static func _normalize_operations(operations) -> Dictionary:
 	if typeof(operations) != TYPE_ARRAY or operations.size() != 1:
 		return _failure("operations must contain exactly one scene operation.")
@@ -544,6 +589,23 @@ static func _normalize_operations(operations) -> Dictionary:
 		if not path_error.is_empty():
 			return _failure(path_error)
 		return {"success": true, "operation": {"operation": operation_name, "parent_path": parent_path, "node_type": node_type, "node_name": node_name}}
+	if operation_name == "add_sprite_2d":
+		for key in raw:
+			if key not in ["operation", "parent_path", "node_name", "texture_path", "position", "scale"]:
+				return _failure("add_sprite_2d accepts only a parent, node name, image path, local position and optional scale.")
+		for field in ["parent_path", "node_name", "texture_path"]:
+			if not raw.get(field) is String or raw[field].length() > 512:
+				return _failure("add_sprite_2d requires bounded strings for parent_path, node_name and texture_path.")
+		var error := _validate_parent_path(raw["parent_path"])
+		if error.is_empty(): error = _validate_node_identity("Sprite2D", raw["node_name"], true)
+		if not error.is_empty(): return _failure(error)
+		var normalized: Dictionary = raw.duplicate(true)
+		normalized["scale"] = raw.get("scale", _encode_typed_value(Vector2.ONE))
+		for property in ["position", "scale"]:
+			error = validate_editor_property_operation({"property_name": property, "value": normalized.get(property)})
+			if not error.is_empty(): return _failure(property + ": " + error)
+			normalized[property] = native_editor_property_value(normalized[property])
+		return {"success": true, "operation": normalized}
 	if operation_name == "set_property":
 		for key in raw:
 			if str(key) not in ["operation", "node_path", "property_name", "value"]:
@@ -1065,7 +1127,7 @@ static func _load_content(content: String, allowed_dependencies: Array = [], aut
 	var dependency_error := _serialized_dependency_error(content, scratch_path, allowed_dependencies)
 	if not dependency_error.is_empty():
 		_remove_scratch(scratch_path)
-		return _failure(dependency_error)
+		return _failure(dependency_error, "unsupported_scene_dependencies")
 	if authorization.is_valid() and not authorization.call():
 		_remove_scratch(scratch_path)
 		return _failure("Scene loading authorization ended before loading.")
@@ -1840,5 +1902,7 @@ static func _new_scratch_path(prefix: String) -> String:
 	return SCRATCH_DIRECTORY.path_join("%s_%d_%d_%s.tscn" % [prefix, OS.get_process_id(), Time.get_ticks_usec(), random_suffix])
 
 
-static func _failure(error: String) -> Dictionary:
-	return {"success": false, "error": error}
+static func _failure(error: String, reason: String = "") -> Dictionary:
+	var result := {"success": false, "error": error}
+	if not reason.is_empty(): result["scene_failure"] = reason
+	return result

@@ -159,25 +159,7 @@ func _live_snapshot() -> Dictionary:
 
 
 func _commit(inverse: bool) -> void:
-	var manager := EditorInterface.get_editor_undo_redo()
-	var parent := _node.get_ref() as Node
-	_action_name = ("Orca revert instance " if inverse else "Orca add instance ") + Crypto.new().generate_random_bytes(8).hex_encode()
-	manager.create_action(_action_name, UndoRedo.MERGE_DISABLE, _root.get_ref(), false, true)
-	if inverse:
-		manager.add_do_method(parent, &"remove_child", _candidate)
-		manager.add_undo_method(parent, &"add_child", _candidate)
-		manager.add_undo_method(_candidate, &"set_owner", _root.get_ref())
-		manager.add_undo_reference(_candidate)
-	else:
-		manager.add_do_method(parent, &"add_child", _candidate)
-		manager.add_do_method(_candidate, &"set_owner", _root.get_ref())
-		manager.add_do_reference(_candidate)
-		manager.add_undo_method(parent, &"remove_child", _candidate)
-	manager.commit_action()
-	var history := manager.get_history_undo_redo(_history_id)
-	_version = history.get_version()
-	_action_index = history.get_current_action()
-	_history_count = history.get_history_count()
+	_commit_child(_candidate, "Orca revert instance " if inverse else "Orca add instance ", inverse)
 
 
 func _safe_saved_snapshot(content: String) -> Dictionary:

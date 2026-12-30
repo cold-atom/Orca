@@ -383,17 +383,21 @@ class ResultsPeer:
                     and not found.get("incomplete", False), "Wrong PDF search coverage")
             self.coverage[case] = found
         elif case == "dense-read":
-            if step == 18:
-                require("budget exhausted" in status_reply(rows, "page-17"), "The native operation cap was not reported")
-                return "The read is incomplete; unvisited pages are unknown."
             if step == 1:
                 self.ids[case] = identifier
                 page, offset = 8, 1
             else:
                 result = json.loads(status_reply(rows, f"page-{step - 1}"))
-                require(result["end_page"] == 12 and 7 <= result["through_page"] < 12 and result["incomplete"]
-                        and all(8 <= row["page"] < 12 for row in result["rows"]), "Dense read coverage was overstated")
-                self.coverage.setdefault(case, []).append(result)
+                require(result["end_page"] == 12 and 7 <= result["through_page"] <= 12
+                        and all(8 <= row["page"] <= 12 for row in result["rows"]), "Wrong dense PDF range")
+                coverage = self.coverage.setdefault(case, [])
+                coverage.append(result)
+                if not result["incomplete"]:
+                    covered = {row["page"] for part in coverage for row in part["rows"]}
+                    require(result["through_page"] == 12 and covered == set(range(8, 13)) and "next_page" not in result,
+                            "Dense read did not cover every requested page")
+                    return "Read pages 8–12 of the attached PDF."
+                require(result["operations_remaining"] > 0, "Dense read used the entire operation budget")
                 page, offset = result["next_page"], result.get("next_offset", 1)
             return [call(f"page-{step}", INSPECTION, {"action": "read", "id": identifier, "start_page": page, "end_page": 12, "offset": offset})]
         elif case == "csv":
@@ -448,7 +452,8 @@ def exercise_project_results(scope, binaries, pdf_worker, evidence_dir):
                                     env=env, timeout=110)
         require(result.returncode == 0, "Disposable project results fixture failed")
         expected = {"gameplay": 11, "layered": 4, "grid": 4, "layered-again": 6, "restored": 2, "deleted": 2, "no-run": 2,
-                    "dense-read": 19, "dense-search": 3, "csv": 4, "late-log": 2 + len(peer.coverage["late-log"]),
+                     "dense-read": 2 + len(peer.coverage["dense-read"]), "dense-search": 3,
+                     "csv": 4, "late-log": 2 + len(peer.coverage["late-log"]),
                     "invalid-preview": 3, "text-only": 4, "decline-preview": 4, "revoke-preview": 3,
                     **{case: 4 if outcome else 3 for case, outcome in IMPORT_CONTROLS.items()}}
         require(peer.counts == expected and len(peer.approved_images) == 5, f"Unexpected requests, retries or disclosures: {peer.counts}")
@@ -464,8 +469,7 @@ def exercise_project_results(scope, binaries, pdf_worker, evidence_dir):
                         "coverage": peer.coverage, "counts": peer.counts}
         print(f"PASS {binary.name}: {len(peer.requests)} exact requests; gameplay wire bytes {lengths}; "
               f"preview images {measurements['preview_png_bytes']}; editor {json.dumps(metrics)}", flush=True)
-        print("Dense read last cursor:", peer.coverage["dense-read"][-1].get("next_page"),
-              peer.coverage["dense-read"][-1].get("next_offset"), flush=True)
+        print(f"Dense read completed pages 8–12 in {len(peer.coverage['dense-read'])} operations", flush=True)
         if evidence_dir is not None:
             (evidence_dir / f"{binary.name}-requests.json").write_text(json.dumps(peer.requests, ensure_ascii=False, indent=2) + "\n")
             (evidence_dir / f"{binary.name}-measurements.json").write_text(json.dumps(measurements, ensure_ascii=False, indent=2) + "\n")

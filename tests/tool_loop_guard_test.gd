@@ -8,6 +8,7 @@ var _failures := PackedStringArray()
 func _init() -> void:
 	_test_identical_calls()
 	_test_identical_failures()
+	_test_repeated_blocker()
 	_test_alternating_cycle()
 	_test_identical_rounds()
 	_test_changed_output()
@@ -31,6 +32,22 @@ func _test_identical_failures() -> void:
 	guard.record_round([failure], 0)
 	guard.record_round([failure], 0)
 	_expect_reason(guard.record_round([failure], 0), ToolLoopGuard.REASON_IDENTICAL_CALL_RESULT, "three identical failed calls")
+
+
+func _test_repeated_blocker() -> void:
+	var guard := ToolLoopGuard.new()
+	var failure := _call("propose_scene_changes", {"node_name": "First"}, "failed", "Can't edit these dependencies.")
+	failure["blocker"] = {"scene": "res://game.tscn", "operation": "add_node", "reason": "unsupported_scene_dependencies", "revision": "first"}
+	_expect(not guard.record_round([failure], 1).triggered, "a first blocker leaves an opportunity to recover")
+	var changed := failure.duplicate(true)
+	changed["blocker"]["revision"] = "new revision"
+	_expect(not guard.record_round([changed], 2).triggered, "different saved bytes allow a fresh attempt")
+	_expect(not guard.record_round([_call("read_file", {"filepath": "res://other.tscn"}, "success", "new read")], 3).triggered,
+		"other tools or reads can proceed after a blocker")
+	changed["arguments"]["node_name"] = "Different"
+	_expect_reason(guard.record_round([changed], 3), ToolLoopGuard.REASON_REPEATED_BLOCKER, "a renamed node cannot bypass a repeated scene blocker")
+	guard.reset()
+	_expect(not guard.record_round([changed], 0).triggered, "a new turn does not carry blocker counters")
 
 
 func _test_alternating_cycle() -> void:

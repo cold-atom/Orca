@@ -1251,8 +1251,77 @@ msgstr "继续检查是否可以删除 %s 和 %s。删除前需要审核。"
 msgid "Finish or clear the current draft before continuing cleanup."
 msgstr "请先完成或清空当前草稿，再继续清理。"
 
-msgid "Cleanup needs the same saved files, a closed level and no unsaved edits. Recheck the project before continuing."
-msgstr "清理要求已保存的文件未变，关卡已关闭，且没有未保存的修改。请重新检查项目后再继续。"
+msgid "Cleanup could not start. Check the cleanup card and the current connection before trying again."
+msgstr "无法开始清理。请检查清理卡片和当前连接后重试。"
+
+msgid "Ready to check"
+msgstr "可以检查"
+
+msgid "Recheck"
+msgstr "重新检查"
+
+msgid "Deleted"
+msgstr "已删除"
+
+msgid "This cleanup action is no longer available."
+msgstr "此清理操作已不可用。"
+
+msgid "%s references %s. Both files can be checked for one Delete review."
+msgstr "%s 引用了 %s。可以检查这两个文件，然后一并审核是否删除。"
+
+msgid "Save the removal in %s before reviewing file deletion."
+msgstr "请先在 %s 中保存移除实例的修改，再审核文件删除。"
+
+msgid "Save unsaved scripts and scenes before organizing project files."
+msgstr "整理项目文件前，请保存尚未保存的脚本和场景。"
+
+msgid "The Inspector is displaying %s. Inspect something else, then recheck. If it stays loaded, close the saved tab where you inspected it."
+msgstr "检查器正在显示 %s。请选择其他对象后重新检查。如果该资源仍然加载，请关闭查看该资源时所在的已保存标签页。"
+
+msgid "Resource is still loaded by the editor: %s. Close any saved tabs using it and recheck. If it stays loaded, reopen the project and request a fresh Delete review."
+msgstr "编辑器仍加载着资源 %s。请关闭使用该资源的已保存标签页，然后重新检查。如果仍未释放，请重新打开项目并请求重新审核删除。"
+
+msgid "%s is still referenced by %s."
+msgstr "%s 仍被 %s 引用。"
+
+msgid "The saved files changed. Recheck current references before reviewing deletion."
+msgstr "已保存的文件发生了变化。请重新检查当前引用，再审核删除。"
+
+msgid "The linked instance was restored in the editor. Inspect the current scene before deleting files."
+msgstr "链接实例已在编辑器中恢复。删除文件前，请检查当前场景。"
+
+msgid "Wait for the editor filesystem to settle."
+msgstr "请等待编辑器完成文件扫描或导入。"
+
+msgid "Close the open resource first: %s"
+msgstr "请先关闭已打开的资源：%s"
+
+msgid "Startup verification is separate."
+msgstr "启动验证单独显示。"
+
+msgid "Startup check pending."
+msgstr "等待检查启动。"
+
+msgid "Startup check running."
+msgstr "正在检查启动。"
+
+msgid "Startup passed on this saved revision."
+msgstr "此已保存版本已通过启动检查。"
+
+msgid "Startup failed on this saved revision."
+msgstr "此已保存版本未通过启动检查。"
+
+msgid "Startup check skipped."
+msgstr "已跳过启动检查。"
+
+msgid "Startup check inconclusive."
+msgstr "启动检查未得出结论。"
+
+msgid "Startup check blocked."
+msgstr "启动检查受阻。"
+
+msgid "Startup check cancelled."
+msgstr "已取消启动检查。"
 
 msgid "Continue cleanup after removing the instance from %s. Recheck references and propose deletion of %s and %s only if both are unused. Leave other files alone."
 msgstr "从 %s 移除实例后继续清理。重新检查引用，仅在 %s 和 %s 均未使用时提议删除这两个文件。不要修改其他文件。"
@@ -2004,6 +2073,9 @@ msgstr "无法读取 PDF 页数，或已超出 500 页上限。"
 msgid "Select a valid one-based page range within the document."
 msgstr "请选择文档内有效的页码范围，页码从 1 开始。"
 
+msgid "Choose a valid page range. This PDF ends at page %d."
+msgstr "请选择有效的页码范围。此 PDF 的最后一页是第 %d 页。"
+
 msgid "The requested offset is outside the extracted page text."
 msgstr "请求的偏移量超出了该页提取文本的范围。"
 
@@ -2013,8 +2085,17 @@ msgstr "无法渲染选定的 PDF 页面。"
 msgid "The PDF result exceeded its output limit."
 msgstr "PDF 处理结果超出了输出上限。"
 
-msgid "PDF inspection budget exhausted. Report partial coverage."
-msgstr "已达到 PDF 检查上限。检查仅覆盖部分内容。"
+msgid "PDF inspection limit reached for this message."
+msgstr "本条消息的 PDF 检查已达到上限。"
+
+msgid "Text returned from PDF pages %s. Some content may be missing."
+msgstr "已从 PDF 的第 %s 页提取文本，部分内容可能尚未读取。"
+
+msgid "Partial PDF read"
+msgstr "PDF 仅部分读取"
+
+msgid "Limit reached"
+msgstr "已达到上限"
 
 msgid "Use info, read, search or render for a PDF."
 msgstr "请对 PDF 使用 info、read、search 或 render。"
@@ -4034,3 +4115,30 @@ msgstr "检查 MP4 或 WebM 视频时，视频时长必须已知、大于零且�
 
 msgid "Videos longer than 120 seconds need a usable MP4 or WebM seek index."
 msgstr "超过 120 秒的视频需要可用的 MP4 或 WebM 跳转索引。"
+
+msgid "Add Sprite2D from Image"
+msgstr "从图像添加 Sprite2D"
+
+msgid "Scene  %s\nParent  %s\nSprite  %s\nImage  %s\nLocal position  %s\nLocal scale  %s"
+msgstr "场景  %s\n父节点  %s\n精灵  %s\n图像  %s\n局部位置  %s\n局部缩放  %s"
+
+msgid "Validated the destination and the imported Sprite2D texture."
+msgstr "已验证目标位置和导入的 Sprite2D 纹理。"
+
+msgid "This operation cannot edit an open scene. Use a supported editor operation."
+msgstr "此操作无法编辑已打开的场景。请使用编辑器支持的操作。"
+
+msgid "This operation does not support the existing scene dependencies."
+msgstr "此操作不支持场景中已有的依赖项。"
+
+msgid "Check the arguments for this scene operation."
+msgstr "请检查此场景操作的参数。"
+
+msgid "Read the current saved scene hash before preparing the change again."
+msgstr "重新准备更改前，请读取当前已保存场景的哈希值。"
+
+msgid "Choose a supported project image with a verified Godot import."
+msgstr "请选择受支持且已验证 Godot 导入状态的项目图像。"
+
+msgid "Use the exact saved path of the current scene tab."
+msgstr "请使用当前场景标签页对应的准确保存路径。"

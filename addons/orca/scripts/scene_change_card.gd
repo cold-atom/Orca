@@ -5,6 +5,7 @@ const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const CardHeader = preload("res://addons/orca/scripts/card_header.gd")
 const CardFooter = preload("res://addons/orca/scripts/card_footer.gd")
+const ToolActivityCard = preload("res://addons/orca/scripts/tool_activity_card.gd")
 
 signal action_requested(change_id: String, action: String)
 signal open_requested(filepath: String, line: int, column: int)
@@ -23,6 +24,8 @@ var _texture_stale_note: Label
 var _texture_refresh_button: Button
 var _cleanup_note: Label
 var _cleanup_button: Button
+var _startup_status := ""
+var _status_message := ""
 var _automatic := false
 var _expanded := false
 
@@ -140,6 +143,12 @@ func configure(proposal: Dictionary) -> void:
 	if details != null:
 		var target := str(proposal.get("filepath", ""))
 		match str(summary.get("operation", "create_scene")):
+			"add_sprite_2d":
+				_title_label.text = "Add Sprite2D from Image"
+				Localization.bind(details, &"text", "Scene  %s\nParent  %s\nSprite  %s\nImage  %s\nLocal position  %s\nLocal scale  %s", [
+					target, summary["parent_path"], summary["node_path"], summary["texture_path"],
+					"(%s, %s)" % [summary["position"]["x"], summary["position"]["y"]],
+					"(%s, %s)" % [summary["scale"]["x"], summary["scale"]["y"]]])
 			"assign_sprite_texture":
 				_title_label.text = "Refresh Sprite2D Texture" if proposal.get("texture_refresh", false) else "Assign Sprite2D Texture"
 				var texture_values := [target, str(summary.get("node_path", "")), str(summary.get("before_texture", "")), str(summary.get("texture_path", "")), str(summary.get("width", "")), str(summary.get("height", ""))]
@@ -220,7 +229,7 @@ func configure(proposal: Dictionary) -> void:
 				parts.append(["\n\nProject Auto apply uses native Undo and can save this scene when its pre-edit state and native serialization are eligible. Earlier unsaved work is preserved.", []])
 			elif str(summary.get("operation")) == "set_property":
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies the reviewed native property in the editor only; save the scene before running it.", []])
-			elif summary.get("operation") in ["instantiate_child_scene", "remove_scene_instances"]:
+			elif summary.get("operation") in ["instantiate_child_scene", "remove_scene_instances", "add_sprite_2d"]:
 				parts.append(["\n\nKeeps the level open, preserves earlier unsaved edits and normal Godot Undo. Applies in the editor only; saving remains under your control.", []])
 			else:
 				parts.append(["\n\nKeeps the scene open and preserves normal Godot Undo. Applies in the editor only; save the scene before running it. Script trust also covers live attachment, property restoration and revalidation.", []])
@@ -238,7 +247,8 @@ func _sync_details() -> void:
 
 func set_status(status: String, message: String) -> void:
 	_proposal["status"] = status
-	CardHeader.set_status(_status_label, status, message)
+	_status_message = message
+	_sync_badge()
 	var editor_statuses := ["applied_editor", "saved_editor", "saved_closed", "save_observed_editor", "undone_editor", "reverted_editor", "editor_changed"]
 	_apply_button.visible = false
 	_reject_button.visible = false
@@ -262,6 +272,29 @@ func set_status(status: String, message: String) -> void:
 	_sync_details()
 
 
+func set_startup_status(status: String) -> void:
+	if _startup_status == status: return
+	_startup_status = status
+	_sync_badge()
+
+
+func _sync_badge() -> void:
+	var status: String = _proposal.get("status", "pending")
+	var note := ""
+	if status in ["saved_editor", "saved_closed"]:
+		note = {
+			"pending": "Startup check pending.",
+			"running": "Startup check running.",
+			"passed": "Startup passed on this saved revision.",
+			"failed": "Startup failed on this saved revision.",
+			"skipped": "Startup check skipped.",
+			"inconclusive": "Startup check inconclusive.",
+			"blocked": "Startup check blocked.",
+			"cancelled": "Startup check cancelled.",
+		}.get(_startup_status, "")
+	CardHeader.set_status(_status_label, status, _status_message, note)
+
+
 func set_revert_available(available: bool) -> void:
 	_revert_button.disabled = not available
 	_revert_button.tooltip_text = ("Revert rechecks the reviewed editor state and Undo history." if _proposal.get("application_strategy") == "editor_current" else "Revert rechecks current file state.") if available else "Revert is available in idle Work mode."
@@ -280,12 +313,12 @@ func set_cleanup_available(target: Dictionary, idle_work: bool) -> void:
 	_cleanup_button.visible = not target.is_empty()
 	_cleanup_note.visible = not target.is_empty()
 	if target.is_empty(): return
-	var closed: bool = _proposal.get("status") == "saved_closed"
-	_cleanup_button.disabled = not idle_work or not closed
-	if closed:
+	var blocker: Dictionary = target.blocker
+	_cleanup_button.disabled = not idle_work or not blocker.is_empty()
+	if blocker.is_empty():
 		Localization.bind(_cleanup_note, &"text", "Continue to check whether %s and %s can be deleted. Deletion requires review.", [target.scene, target.image])
 	else:
-		Localization.bind(_cleanup_note, &"text", "To delete the project files, close the saved %s tab first. Closing ends its Undo history.", [target.level.get_file()])
+		Localization.bind_parts(_cleanup_note, &"text", ToolActivityCard.file_blocker_note(blocker))
 
 
 func _request_decision(action: String) -> void:

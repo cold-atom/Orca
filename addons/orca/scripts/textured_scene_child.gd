@@ -20,7 +20,7 @@ static func build(content: String, operation: Dictionary, native_types: Array, m
 	var parsed := Source.parse_source(content)
 	if not parsed.get("success", false): return parsed
 	if parsed["nodes"].size() >= max_nodes or parsed["external"].is_empty() or parsed["external"].size() > MAX_IMAGES:
-		return _error("Adding a child to a textured scene requires room for one native node and at most four image references.")
+		return _error("Adding a child to a textured scene requires room for one native node and at most four image references.").merged({"scene_failure": "unsupported_scene_dependencies"})
 	var projection := PackedStringArray(["[gd_scene format=3]"])
 	var images := {}
 	var declared_nodes := {}
@@ -33,7 +33,8 @@ static func build(content: String, operation: Dictionary, native_types: Array, m
 				if record != parsed["records"][0] or fields.get("format") != "3" or not record["properties"].is_empty() or fields.keys().any(func(k): return k not in ["format", "load_steps", "uid"]): return _error("Expected a format-3 native scene header.")
 			"ext_resource":
 				if not declared_nodes.is_empty(): return _error("Image declarations must precede the native nodes.")
-				if fields["type"] != "Texture2D" or fields.keys().any(func(k): return k not in ["type", "id", "path", "uid"]) or not record["properties"].is_empty(): return _error("Adding a child supports only native Sprite2D image dependencies, not scripts, instances or other resources.")
+				if fields["type"] != "Texture2D" or fields.keys().any(func(k): return k not in ["type", "id", "path", "uid"]) or not record["properties"].is_empty():
+					return _error("Adding a child supports only native Sprite2D image dependencies, not scripts, instances or other resources.").merged({"scene_failure": "unsupported_scene_dependencies"})
 				images[fields["path"]] = ""
 			"node":
 				if fields.keys().any(func(k): return k not in ["name", "type", "parent", "unique_id"]) or fields.get("type") not in native_types: return _error("Textured child additions require local allowlisted native nodes without instances or inherited structure.")
@@ -59,7 +60,7 @@ static func build(content: String, operation: Dictionary, native_types: Array, m
 					var literal := _native_literal(value)
 					if literal.is_empty(): return _error("Unsupported native property value in textured scene: " + key)
 					projection.append(key + " = " + literal)
-			_: return _error("Subresources, connections and instance overrides require a separate child-edit workflow.")
+			_: return _error("Subresources, connections and instance overrides require a separate child-edit workflow.").merged({"scene_failure": "unsupported_scene_dependencies"})
 	if not used_texture: return _error("No local Sprite2D uses a native image in this scene.")
 	for path in images:
 		var image := SpriteTexture._read_texture(path, SpriteTexture.MAX_DEPENDENCY_TEXTURE_BYTES)

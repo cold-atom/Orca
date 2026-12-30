@@ -388,6 +388,29 @@ func _commit(inverse: bool) -> void:
 	_history_count = history.get_history_count()
 
 
+func _commit_child(child: Node2D, action: String, inverse: bool) -> void:
+	var manager := EditorInterface.get_editor_undo_redo()
+	var parent := _node.get_ref() as Node
+	_action_name = action + Crypto.new().generate_random_bytes(8).hex_encode()
+	manager.create_action(_action_name, UndoRedo.MERGE_DISABLE, _root.get_ref(), false, true)
+	if inverse:
+		manager.add_do_method(parent, &"remove_child", child)
+		manager.add_undo_method(parent, &"add_child", child)
+		manager.add_undo_method(child, &"set_owner", _root.get_ref())
+		manager.add_undo_reference(child)
+	else:
+		manager.add_do_method(parent, &"add_child", child)
+		manager.add_do_method(child, &"set_owner", _root.get_ref())
+		manager.add_do_reference(child)
+		manager.add_undo_method(parent, &"remove_child", child)
+	manager.commit_action()
+	var history := manager.get_history_undo_redo(_history_id)
+	if history == null: return
+	_version = history.get_version()
+	_action_index = history.get_current_action()
+	_history_count = history.get_history_count()
+
+
 func _check_identity(require_clean: bool) -> String:
 	if not Engine.is_editor_hint() or _root == null or not is_instance_valid(_root.get_ref()) or _root.get_ref() != EditorInterface.get_edited_scene_root():
 		return "The reviewed scene must remain the current open tab. Prepare a fresh proposal if it was reopened."

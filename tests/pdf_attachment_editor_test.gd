@@ -13,7 +13,9 @@ const Budget = preload("res://addons/orca/scripts/context_budget.gd")
 const Localization = preload("res://addons/orca/scripts/localization.gd")
 const ChatContinuation = preload("res://addons/orca/scripts/chat_continuation.gd")
 const Zhipu = preload("res://addons/orca/scripts/providers/zhipu_provider.gd")
+const UiMetrics = preload("res://addons/orca/scripts/ui_metrics.gd")
 const PROJECT_PDF := "res://tests/Project layout.pdf"
+const DENSE_PDF := "Long filename for the four-page platformer project handover.pdf"
 
 class FixtureChat extends "res://addons/orca/scripts/chat_window.gd":
 	var intake_error := ""
@@ -66,6 +68,10 @@ func _run() -> void:
 	var before := FileAccess.get_sha256(PROJECT_PDF)
 	_external = _fixtures.path_join("Inventory Design.PDF")
 	if await _test_picker_and_plan():
+		var dense := _fixtures.path_join(DENSE_PDF)
+		await _test_pdf_draft_close(dense)
+		await _test_dense_handover(dense)
+		await _test_pdf_inspection_limit()
 		await _test_text_and_stop(settings)
 	_check(not before.is_empty() and FileAccess.get_sha256(PROJECT_PDF) == before, "no project PDF changes")
 	_check(not FileAccess.file_exists("res://" + _external.get_file()), "no project copy of the external PDF")
@@ -197,12 +203,15 @@ func _test_picker_and_plan() -> bool:
 	body = await _invoke([_call("split", {"action": "read", "id": attachment, "start_page": 4, "end_page": 5})])
 	if body.is_empty(): return false
 	var split := _report(body.messages[-1])
-	_check(split.get("through_page") == 3 and split.get("next_page") == 4 and split.get("next_offset") == 385 and split.get("text_limit_pages") == [4.0], "a real worker can report a split page before any complete page in the requested range")
-	body = await _invoke([_call("next_fragment", {"action": "read", "id": attachment, "start_page": 4, "end_page": 5, "offset": 385})])
+	var offset := int(split.get("next_offset", 1))
+	_check(split.get("through_page") == 3 and split.get("next_page") == 4 and offset > 385 \
+		and split.get("text_limit_pages") == [4.0], "a dense real page returns a larger fragment and its exact cursor")
+	body = await _invoke([_call("next_fragment", {"action": "read", "id": attachment, "start_page": 4, "end_page": 5, "offset": offset})])
 	if body.is_empty(): return false
 	var fragment := _report(body.messages[-1])
 	var rows: Array = fragment.get("rows", [])
-	_check(not rows.is_empty() and rows[0].get("offset") == 385 and fragment.get("next_offset") == 769, "resume the same page at the exact next Unicode offset")
+	_check(not rows.is_empty() and rows[0].get("offset") == offset \
+		and fragment.get("next_offset") == offset + str(rows[0].get("text", "")).length(), "resume the same page at the exact next Unicode offset")
 	var response := await _invoke([
 		_call("render", {"action": "render", "id": attachment, "start_page": 2}),
 		_call("forged", {"action": "info", "id": "f".repeat(24), "path": _external}),
@@ -271,6 +280,154 @@ func _test_other_transports(canonical: Array, tools: Array) -> void:
 	probe.send_chat_completion(canonical, tools, anthropic, {"_orca_include_history_images": false})
 	_check(probe.bodies.size() == 3 and errors.size() == 2, "missing result or text-only policy blocks rendered evidence before dispatch")
 	probe.queue_free()
+
+
+func _click(point: Vector2) -> void:
+	_check(root.get_visible_rect().has_point(point), "PDF click target inside the editor viewport")
+	root.warp_mouse(point)
+	await process_frame
+	var motion := InputEventMouseMotion.new()
+	motion.position = point
+	motion.global_position = point
+	root.push_input(motion, true)
+	for pressed in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.position = point
+		click.global_position = point
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.button_mask = MOUSE_BUTTON_MASK_LEFT if pressed else 0
+		click.pressed = pressed
+		root.push_input(click, true)
+
+
+func _test_pdf_draft_close(path: String) -> void:
+	_select([path])
+	_check(_view._draft_files.size() == 1, "selected a PDF with a long filename")
+	if _view._draft_files.size() != 1: return
+	var image := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+	image.fill(Color.CORNFLOWER_BLUE)
+	_view._draft_images = [Images.prepare_image(image)["image"]]
+	_view._refresh_attachment_tray()
+	var old_size := _view.size
+	var old_position := _view.position
+	_view.size = Vector2(UiMetrics.scaled(235), old_size.y)
+	_view.position = UiMetrics.scaled_vector(Vector2(24, 0))
+	for frame in 5: await process_frame
+	var chip := _view._script_reference_tray._grid.get_child(0).get_child(0) as Button
+	var close := chip.get_node_or_null("RemoveAttachment") as Button
+	_check(close != null, "the PDF chip has its own corner close button")
+	if close != null:
+		var image_close := _view._attachment_tray._row.get_child(0).get_child(1) as Button
+		var route := chip.get_node("AttachmentRoute") as Label
+		var close_rect := close.get_global_rect()
+		_check(chip.get_global_rect().encloses(close_rect) and not close_rect.intersects(route.get_global_rect()) \
+			and close_rect.size.is_equal_approx(UiMetrics.scaled_vector(Vector2(24, 24))) \
+			and chip.text == DENSE_PDF and chip.clip_text, "a compact corner close fits the narrow chip without covering its captions")
+		_check(close.text.is_empty() and close.icon != null and close.accessibility_name == Localization.message("Remove file") \
+			and close.get_theme_stylebox("hover").bg_color == image_close.get_theme_stylebox("hover").bg_color,
+			"the icon-only PDF close matches the image control and has an accessible name")
+		var preview_point := chip.get_global_rect().get_center()
+		await _click(preview_point)
+		for frame in 3: await process_frame
+		_check(_view._image_preview.visible and _view._image_preview.title == DENSE_PDF,
+			"clicking the PDF chip still opens the preview: point %s, hovered %s, title %s, visible %s" % [
+				preview_point, root.gui_get_hovered_control(), _view._image_preview.title, _view._image_preview.visible])
+		_view._image_preview.hide()
+		await process_frame
+		await _click(close.get_global_rect().get_center())
+		await process_frame
+		_check(_view._draft_files.is_empty() and _view._draft_images.size() == 1 and not _view._image_preview.visible,
+			"clicking the PDF close removes only the PDF without opening the preview")
+	if not _view._draft_files.is_empty(): _view._remove_script_reference(0)
+	_view._remove_draft_image(0)
+	_view.size = old_size
+	_view.position = old_position
+
+
+func _test_dense_handover(path: String) -> void:
+	_select([path])
+	_view.prompt_input.text = "What is this PDF about?"
+	_view._on_send_button_pressed()
+	var body := await _invoke([_call("handover_list", {"action": "list"})])
+	if body.is_empty(): return
+	var listed: Array = _report(body.messages.back()).get("files", [])
+	_check(listed.size() == 1 and listed[0].get("name") == DENSE_PDF, "the overview uses the selected PDF")
+	if listed.is_empty(): return
+	var attachment: String = listed[0]["id"]
+	body = await _invoke([
+		_call("guessed_range", {"action": "read", "id": attachment, "end_page": 5}),
+		_call("cached_range", {"action": "render", "id": attachment, "start_page": 6}),
+	])
+	if body.is_empty(): return
+	_check(body.messages[-2].tool_call_id == "guessed_range" and body.messages[-1].tool_call_id == "cached_range" \
+		and str(body.messages[-2].content).contains(PdfWorker.PAGE_RANGE_ERROR % 4) \
+		and str(body.messages[-1].content).contains(PdfWorker.PAGE_RANGE_ERROR % 4) \
+		and _controller.attachments._pdf_attempts == 1,
+		"first range error reports the true page count; another invalid request returns a paired result without launching the worker")
+	var info_args := {"action": "info", "id": attachment}
+	body = await _invoke([_call("handover_info", info_args)])
+	if body.is_empty(): return
+	var info := _report(body.messages.back())
+	_check(info.get("page_count") == 4 and info.get("operations_remaining") == Manager.MAX_PDF_OPERATIONS - 2,
+		"the overview gets the real page count and remaining native attempts")
+	var repeated := {"name": Manager.NAME, "arguments": info_args, "outcome": "completed", "result": JSON.stringify(info)}
+	var fingerprint := _controller._tool_loop_view(repeated)
+	info["operations_remaining"] = 1
+	repeated["result"] = JSON.stringify(info)
+	_check(_controller._tool_loop_view(repeated) == fingerprint, "a changing operation count does not count as new evidence for the tool-loop guard")
+	var pages: Array[String] = ["", "", "", ""]
+	var args := {"action": "read", "id": attachment, "start_page": 1, "end_page": 4}
+	var report := {}
+	for index in 4:
+		body = await _invoke([_call("handover_read_%d" % index, args)])
+		if body.is_empty(): return
+		report = _report(body.messages.back())
+		for row in report.get("rows", []):
+			var page := int(row["page"]) - 1
+			_check(row["offset"] == 1 + pages[page].length(), "overview continuation stays at the next character")
+			pages[page] += row["text"]
+		if not report.has("next_page"): break
+		args["start_page"] = int(report["next_page"])
+		args["offset"] = int(report.get("next_offset", 1))
+	_check(report.get("through_page") == 4 and report.get("incomplete") == false and not report.has("next_page"),
+		"the original question can read through page four in at most four read calls")
+	for page in pages.size():
+		_check(pages[page].begins_with("Handover page %d." % (page + 1)) and pages[page].ends_with("End of page %d." % (page + 1)),
+			"the overview receives both ends of page %d" % (page + 1))
+	_client.answer({"content": "The attached handover covers platformer design (pages 1–4)."})
+
+
+func _test_pdf_inspection_limit() -> void:
+	if not _view._attach_files([PROJECT_PDF]):
+		_check(false, "attach a dense project PDF to exercise the final operation")
+		return
+	_view.prompt_input.text = "Read the dense page of this PDF."
+	_view._on_send_button_pressed()
+	var body := await _invoke([_call("limit_list", {"action": "list"})])
+	if body.is_empty(): return
+	var id: String = _report(body.messages.back()).get("files", [{}])[0].get("id", "")
+	_controller.attachments._pdf_attempts = Manager.MAX_PDF_OPERATIONS - 1
+	body = await _invoke([
+		_call("last_pdf_read", {"action": "read", "id": id, "start_page": 4, "end_page": 5}),
+		_call("past_pdf_limit", {"action": "read", "id": id, "start_page": 5}),
+	])
+	if body.is_empty(): return
+	var report := _report(body.messages[-2])
+	_check(body.messages[-2].tool_call_id == "last_pdf_read" and report.get("next_page") == 4 \
+		and report.get("operations_remaining") == 0 and body.messages[-1].tool_call_id == "past_pdf_limit" \
+		and str(body.messages[-1].content).contains(Manager.PDF_LIMIT_ERROR),
+		"the batch preserves partial evidence and pairs a distinct limit result with the queued read")
+	_check(_controller.attachments._pdf_attempts == Manager.MAX_PDF_OPERATIONS \
+		and not body.get("tools", []).any(func(tool): return tool.function.name == Manager.NAME),
+		"exhausted PDF operations are rejected at runtime and removed from the next PDF-only schema")
+	var events: Array = _view._session["events"]
+	var partial = _view._tool_cards.get(events[-2]["id"])
+	var limited = _view._tool_cards.get(events[-1]["id"])
+	_check(is_instance_valid(partial) and partial._status_label.text == "Partial PDF read" \
+		and partial._validation_note.text.contains("PDF pages 4."), "partial coverage appears on the PDF activity card")
+	_check(is_instance_valid(limited) and events[-1]["outcome"] == "limited" \
+		and limited._status_label.text == "Limit reached", "the queued read uses a limit badge instead of a failure")
+	_client.answer({"content": "I received some text from page 4 of the PDF; the rest of pages 4–5 remains unread."})
 
 
 func _test_text_and_stop(settings: EditorSettings) -> void:

@@ -51,14 +51,14 @@ var revert_conflict := false
 static func definition() -> Dictionary:
 	return {"type": "function", "function": {
 		"name": NAME,
-		"description": "Send alone. Review saved res:// paths. create_folder includes parents. Move, rename and duplicate take a full destination; duplicate files only. Delete needs approval.",
+		"description": "Send alone. Review saved res:// paths. create_folder includes parents. Move, rename and duplicate take a full destination; duplicate files only. Delete needs approval. Resolve any reported blocker before retrying.",
 		"parameters": {"type": "object", "properties": {
 			"operation": {"type": "string", "enum": OPERATIONS},
 			"path": {"type": "string", "maxLength": 512},
 			"destination": {"type": "string", "maxLength": 512},
 			"related_paths": {"type": "array", "minItems": 1, "maxItems": MAX_RELATED_PATHS,
 				"items": {"type": "string", "maxLength": 512},
-				"description": "Delete only. Distinct files, no folders or sidecars."},
+				"description": "Delete only. Distinct requested files, no folders or sidecars. No dependents are added automatically."},
 		}, "required": ["operation", "path"], "additionalProperties": false},
 	}}
 
@@ -87,15 +87,19 @@ func prepare(id: String, arguments: Dictionary, expected_source_hash: String = "
 		if _source.to_lower() == _destination.to_lower() or _destination.to_lower().begins_with(_source.to_lower() + "/") or not DirAccess.dir_exists_absolute(_destination.get_base_dir()):
 			return {"error": "Choose a new path in an existing folder, outside the source."}
 		if _operation == "rename" and _source.get_base_dir() != _destination.get_base_dir(): return {"error": "Use move to change folders."}
-	var error := _plan()
+	var blocker := {}
+	var error := _plan(blocker)
 	if error.is_empty() and not expected_source_hash.is_empty() and _digest(_before.get(_source)) != expected_source_hash:
 		return {"error": LocalAssetImport.ATTACHED_IMAGE_CHANGED}
 	if error.is_empty():
 		for path in expected_related_hashes:
 			if not path is String or path not in _related_paths or _digest(_before.get(path)) != expected_related_hashes[path]:
 				return {"error": LocalAssetImport.ATTACHED_IMAGE_CHANGED}
-	if error.is_empty(): error = _check(_before, _after)
-	if not error.is_empty(): return {"error": error}
+	if error.is_empty(): error = _check(_before, _after, blocker)
+	if not error.is_empty():
+		var failure := {"error": error}
+		if _operation == "delete" and not blocker.is_empty(): failure["file_blocker"] = blocker
+		return failure
 	_prepared = true
 	var summary := _operation + ": " + _source + (" → " + _destination if needs_target else "")
 	var proposal := {"success": true, "kind": "project_files", "tool_name": NAME, "id": id, "filepath": _source,
@@ -162,7 +166,7 @@ static func _safe(path: String) -> bool:
 	return Paths._validate_path(path, true).is_empty()
 
 
-func _plan() -> String:
+func _plan(blocker: Dictionary) -> String:
 	if _operation == "create_folder":
 		var path := "res://"
 		for part in _source.trim_prefix("res://").split("/"):
@@ -179,7 +183,11 @@ func _plan() -> String:
 		if not error.is_empty(): return error
 	var references := References.new()
 	error = _scan_references(references)
-	if not error.is_empty(): return error
+	if not error.is_empty():
+		var reference := references.delete_reference
+		if not reference.is_empty():
+			blocker.assign(file_blocker("referenced", error, reference.path, reference.owner))
+		return error
 	if not _related_paths.is_empty():
 		_restore_order = _group_restore_order(references.group_dependencies)
 		if _restore_order.is_empty(): return "Grouped Delete cannot safely restore files with cyclic references."
@@ -386,14 +394,61 @@ static func _matches(path: String, expected: String) -> bool:
 	return bytes != null and _digest(bytes) == expected
 
 
-func _check(current: Dictionary, desired: Dictionary) -> String:
-	if not Engine.is_editor_hint() or _project != ProjectSettings.globalize_path("res://"): return "A matching editor project is required."
+static func file_blocker(code: String, message: String, path := "", owner := "") -> Dictionary:
+	return {"code": code, "message": message, "path": path, "owner": owner}
+
+
+static func editor_state_blocker() -> Dictionary:
 	var fs := EditorInterface.get_resource_filesystem()
-	if fs.is_scanning() or fs.is_importing(): return "Wait for the editor filesystem to settle."
-	var editor := EditorInterface.get_script_editor()
-	if not editor.get_unsaved_files().is_empty() or not EditorInterface.get_unsaved_scenes().is_empty(): return "Save unsaved scripts and scenes before organizing project files."
+	if fs.is_scanning() or fs.is_importing():
+		return file_blocker("filesystem_busy", "Wait for the editor filesystem to settle.")
+	if not EditorInterface.get_script_editor().get_unsaved_files().is_empty() or not EditorInterface.get_unsaved_scenes().is_empty():
+		return file_blocker("save_required", "Save unsaved scripts and scenes before organizing project files.")
+	return {}
+
+
+static func _open_resources() -> PackedStringArray:
 	var open := EditorInterface.get_open_scenes()
-	for script in editor.get_open_scripts(): open.append(script.resource_path)
+	for script in EditorInterface.get_script_editor().get_open_scripts(): open.append(script.resource_path)
+	return open
+
+
+static func _resource_blocker(path: String, open: PackedStringArray, undo_textures: PackedStringArray,
+		undo_scenes: PackedStringArray, changed: bool, bytes: Variant) -> Dictionary:
+	if EditorContext.contains_editor_file(path, open):
+		return file_blocker("open_resource", "Close the open resource first: " + path, path)
+	if changed and EditorContext.contains_editor_file(path, undo_textures):
+		return file_blocker("retained_texture", "Texture is still retained by an editor scene or Undo history: " + path, path)
+	if changed and path.get_extension().to_lower() == "tscn" and EditorContext.contains_editor_file(path, undo_scenes):
+		return file_blocker("retained_instance",
+			"A linked instance of %s is still retained by editor Undo. Save and close the level that used it before preparing a fresh review." % path, path)
+	if ResourceLoader.has_cached(path):
+		var cached := ResourceLoader.get_cached_ref(path)
+		# The graphical editor caches scripts for documentation even when
+		# no tab is open. Only a byte-identical, closed GDScript may follow.
+		if cached is GDScript and bytes is PackedByteArray and cached.source_code.to_utf8_buffer() == bytes:
+			return {}
+		if cached != null and EditorInterface.get_inspector().get_edited_object() == cached:
+			return file_blocker("inspected_resource", "The Inspector is displaying %s. Inspect something else, then recheck. If it stays loaded, close the saved tab where you inspected it." % path, path)
+		return file_blocker("cached_resource", "Resource is still loaded by the editor: %s. Close any saved tabs using it and recheck. If it stays loaded, reopen the project and request a fresh Delete review." % path, path)
+	return {}
+
+
+static func delete_resource_blocker(paths: Array) -> Dictionary:
+	var open := _open_resources()
+	var undo_textures := SpriteTransaction.retained_texture_paths()
+	var undo_scenes := InstanceRemoval.retained_scene_paths()
+	for path: String in paths:
+		var blocker := _resource_blocker(path, open, undo_textures, undo_scenes, true, null)
+		if not blocker.is_empty(): return blocker
+	return {}
+
+
+func _check(current: Dictionary, desired: Dictionary, blocker: Dictionary = {}) -> String:
+	if not Engine.is_editor_hint() or _project != ProjectSettings.globalize_path("res://"): return "A matching editor project is required."
+	blocker.assign(editor_state_blocker())
+	if not blocker.is_empty(): return blocker.message
+	var open := _open_resources()
 	var undo_textures := SpriteTransaction.retained_texture_paths()
 	var undo_scenes := InstanceRemoval.retained_scene_paths()
 	var total := 0
@@ -402,21 +457,14 @@ func _check(current: Dictionary, desired: Dictionary) -> String:
 		if current[path] is PackedByteArray: total += current[path].size()
 		if desired[path] is PackedByteArray: output += desired[path].size()
 		if maxi(total, output) > MAX_BYTES or current.size() > MAX_ITEMS or Time.get_ticks_msec() >= _deadline: return "Project file operation exceeded its byte, item or time bound."
-		if EditorContext.contains_editor_file(path, open): return "Close the open resource first: " + path
-		if current[path] != desired[path] and EditorContext.contains_editor_file(path, undo_textures):
-			return "Texture is still retained by an editor scene or Undo history: " + path
-		if current[path] != desired[path] and path.get_extension().to_lower() == "tscn" and EditorContext.contains_editor_file(path, undo_scenes):
-			return "A linked instance of %s is still retained by editor Undo. Save and close the level that used it before preparing a fresh review." % path
-		if ResourceLoader.has_cached(path):
-			# The graphical editor caches scripts for documentation even when
-			# no tab is open. Only a byte-identical, closed GDScript may follow.
-			var cached := ResourceLoader.get_cached_ref(path)
-			if not cached is GDScript or not current[path] is PackedByteArray or cached.source_code.to_utf8_buffer() != current[path]:
-				return "Resource is still loaded by the editor: %s. Close the scene or Inspector using it before preparing a fresh review." % path
+		blocker.assign(_resource_blocker(path, open, undo_textures, undo_scenes, current[path] != desired[path], current[path]))
+		if not blocker.is_empty(): return blocker.message
 		if path.get_extension() not in ["uid", "import"]:
 			for suffix in [".uid", ".import"]:
 				if not current.has(path + suffix) and not _matches(path + suffix, ""): return "Unexpected sidecar: " + path + suffix
-		if not _matches(path, _digest(current[path])): return "Path changed, is unsafe or already exists: " + path
+		if not _matches(path, _digest(current[path])):
+			blocker.assign(file_blocker("stale_files", "Path changed, is unsafe or already exists: " + path, path))
+			return blocker.message
 		var dependency_error := _check_group_external_dependencies(path)
 		if not dependency_error.is_empty(): return dependency_error
 		var parent := path.get_base_dir()

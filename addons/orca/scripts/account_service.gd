@@ -92,6 +92,7 @@ func profile_config(model_id: String, effort: String = "default") -> Dictionary:
 		"hosted_project_exploration": typeof(record.get("project_exploration")) == TYPE_BOOL and record.get("project_exploration") == true,
 		"hosted_scene_authoring": typeof(record.get("scene_authoring")) == TYPE_BOOL and record.get("scene_authoring") == true,
 		"hosted_live_sprite_texture": typeof(record.get("live_sprite_texture")) == TYPE_BOOL and record.get("live_sprite_texture") == true,
+		"hosted_live_sprite_addition": not principal.is_empty() and record.get("live_sprite_addition") is bool and record["live_sprite_addition"],
 		"hosted_external_text_save": typeof(record.get("external_text_save")) == TYPE_BOOL and record.get("external_text_save") == true,
 		"hosted_scene_instances": typeof(record.get("scene_instances")) == TYPE_BOOL and record.get("scene_instances") == true,
 		"hosted_instance_removal": typeof(record.get("instance_removal")) == TYPE_BOOL and record.get("instance_removal") == true,

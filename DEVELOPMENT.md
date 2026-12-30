@@ -1,6 +1,6 @@
 # Orca Development Guide
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 ## Purpose
 
@@ -67,6 +67,56 @@ Read `AGENTS.md` first for mandatory repository rules, `HANDOVER.md` for the cur
   stale tags, wrong runs and missing/failed jobs; there was no workflow dispatch.
 
 ## Orca 1.13.0: open-scene Sprite2D textures and external text saves
+
+### Placing images in an open 2D scene
+
+- On an image turn, Orca can suggest an imported same-name project copy of a file-backed
+  external attachment when the original SHA-256 matches. This is a bounded
+  filename search (200 ms shared across the attachments, up to four matches
+  per name; each read uses the 10 MiB image limit). It sends only the project
+  path and the existing turn-scoped attachment identity. When a reviewed
+  placement references that image, its source hash must still match.
+  Pasted or differently named images still require a project search or reviewed import.
+- A reverse `discover_dependencies` lookup on a project PNG, JPEG or WebP
+  reports simple saved Sprite2D wrappers separately from other dependents.
+  Only direct saved matches are candidates: up to 16 scenes, 32 KiB each,
+  four suggestions and 100 ms beyond the normal dependency scan. No scene
+  or script is loaded. Follow with fresh host and child hashes and use
+  `instantiate_child_scene` for an eligible reusable scene; an open level
+  supports this with native Undo. Incomplete lookup is not proof that no
+  reusable scene exists.
+- `propose_scene_changes/add_sprite_2d` is the fallback for an imported image
+  without a suitable reusable scene. It accepts one exact saved current
+  non-inherited Node2D `.tscn`, a saved local Node2D parent, a new name, an
+  imported project PNG/JPEG/WebP, a typed local position, and optional positive
+  scale (default `(1, 1)`). Prefab internals and inherited hosts are outside
+  the contract. The source, standard native import cache, saved and live
+  topology, exact parent and Undo revision are rechecked before Apply.
+  `editor_sprite_addition.gd` uses the native texture decoder and the shared
+  one-action child insertion. The user explicitly applies it even with project
+  Auto apply enabled. The level is not packed, loaded, saved or closed; earlier
+  dirty work is preserved. Normal scene saving and text-only serialized sprite
+  checks provide independent save evidence. Startup remains gated by the
+  exact saved placement and import revision, as for live texture assignments.
+  BYOK/local compatible profiles advertise the operation in the editor. Cloud
+  needs authenticated turn-fixed `live_sprite_addition` plus `scene_authoring`.
+  Older Cloud request schemas and outgoing history do not forward the new
+  operation; backend support and catalog rollout are separate.
+- Scene preparation returns classified blockers. The same unsupported
+  operation/scene/revision or identical scene argument error twice in one
+  turn triggers one no-tools finalization, even if a node name or another
+  irrelevant argument changes.
+  An alternative operation or newer saved dependency revision can proceed.
+  The card shows the operation and reason; History keeps allowlisted display
+  metadata, with no new approval, source hash or retry authority.
+
+The `image_placement_editor_test.gd` regression covers the fallback and linked
+routes through the chat view with scripted model replies and a real resource-
+bearing editor scene. Its optional `--platformer-source` mode tests a disposable
+copy of the original project. Live-model choice and visual positioning remain
+separate from native edit and serialization verification.
+
+### Existing Sprite2D texture assignments
 
 `propose_sprite_texture_change(scene_path, base_hash, node_path, texture_path)`
 retains the closed-scene file proposal. For the current saved `.tscn` tab it
@@ -180,9 +230,13 @@ keep single-path reviews and receive receipts for historical grouped calls.
 folder assertions, companion `.uid`/`.import` data and approved reference
 changes. `project_file_card.gd` receives a display copy only. The controller
 retains live authority and checks turn/project and Work state during commit.
-Guard open/cached resources (including prefabs held by native Undo), dirty scenes/scripts, editor scan/import activity,
-links, protected paths and collisions. Check open scenes and scripts by path
-and filesystem identity at review, Apply and Revert. Only byte-identical closed GDScripts
+Guard open/cached resources (including prefabs held by native Undo), dirty scenes/scripts,
+editor scan/import activity, links, protected paths and collisions. Expected
+Delete preparation blockers report a reason and, when known, the project path
+or saved reference owner. The Inspector is named only when its public edited
+object is the cached resource. Inspector history can outlive a selection
+change. Check open scenes and scripts by path and filesystem identity at
+review, Apply and Revert. Only byte-identical closed GDScripts
 cached by the graphical editor may follow a move. No addon, hidden tree, case-only rename,
 extension change or direct sidecar operation. Supported source files include
 non-tool GDScript, text scenes/resources, shaders and common text/data files;
@@ -977,18 +1031,28 @@ definitions to the backend validator. Model replies are scripted; this checks
 the editor and wire contract, not live model decisions.
 
 For a simple Sprite2D image wrapper whose last placement was saved out of the
-level, the live card offers **Continue cleanup** once the user closes the
-saved level tab. Godot can retain its PNG for Undo even when the prefab
-resource itself is uncached. Orca does not close a tab or clear Undo. The
-button preserves an existing draft and starts a new Work turn restricted
-to project inspection, checklist updates and one exact grouped Delete
-review. It binds the saved level, wrapper and image revisions, carries a
-prior no-run choice, and rechecks the level at Apply. The file transaction
-independently rechecks saved references and exact bytes. Startup also binds
-the affected level; a different main scene can pass only if it reaches it.
-History retains display receipts only. Restore grouped files before reverting
-the historical level save; historical recovery checks the bounded serialized
-dependency chain without instantiating it.
+level, a follow-up Delete proposal can match the exact image or image/prefab
+pair to the live removal. An image-only request explains that the prefab
+still references it and can offer **Continue cleanup** for the pair at the
+point of the request. The link comes from the live removal and exact tool
+paths, with no automatic addition to the requested files. The latest activity
+and the removal card respond to editor save, Undo, tab and Inspector changes.
+The user closes the saved level tab to release native Undo, which may retain
+the PNG even when the prefab itself is uncached. Recheck can refresh a resource
+blocker locally; a ready action only means the files can be checked for review.
+
+**Continue cleanup** preserves an existing draft and starts a new Work turn
+restricted to inspection, checklist updates and one exact grouped Delete
+review. A typed request for both files can reach the same review directly.
+Both bind the saved level, prefab and image revisions and carry a prior no-run
+choice. Apply rechecks the level and the file transaction independently
+rechecks saved references, editor state and exact bytes. A changed shortcut
+requires a fresh reference check and review. Startup binds the affected
+level; a different main scene can pass only if it reaches it. The removal
+card shows startup evidence only for its matching saved revision, separately
+from asset deletion. History retains display receipts only. Restore grouped
+files before reverting the historical level save; historical recovery checks
+the bounded serialized dependency chain without instantiating it.
 
 `cloud_context_editor_test.gd` exercises the five-coin follow-up on both managed
 and direct provider fixtures with real Godot scenes, a renamed unsaved placement,
@@ -2512,7 +2576,10 @@ DeepSeek's public [Responses compatibility guide](https://api-docs.deepseek.com/
   the existing reference ceilings still apply.
 - Attachment chips measure caption height with their inherited editor theme
   and reserve space again when font metrics change. Route captions stay inside
-  their chip across language changes and larger fonts.
+  their chip across language changes and larger fonts. A draft PDF uses the same
+  editor-scaled corner close button as an image thumbnail, with space reserved
+  for it beside both captions. The chip opens its preview and the close button
+  removes only that draft.
 - **Disclosure:** Eligible Agents can list the current reference metadata in either mode using `list_file_references`; Chat-only and Cloud without the authenticated `file_references` flag do not get the schema or a direct-call route. The initial request signals only the count; the tool pages untrusted sanitized basenames, byte counts, readiness, uninspected coverage and random 128-bit per-turn IDs. A ready snapshot can be proposed for a separate Run review only after explicit Work opt-in. The controller rechecks request ownership, exact profile, project, resumability, Stop and finalization at dispatch. Each selection keeps its own 15-minute deadline through admission; expiry retires only its own binding, leaving the row at the same index with metadata-only status. Settled inventory tool pairs and echoed IDs are retired from later requests. History stores display-only basename/size receipts and a coarse activity outcome; it never saves the paths, bytes, SHA-256, copy state, paging results or handles. Restoring History cannot recover access.
 - **Attachment integrity:** A leading `%PDF-` signature (including after a UTF-8 BOM) blocks generic text intake. OpenAI discovery applies eligibility inside the 1,000-entry scan before the 200-result limit. All inspection action labels can reach live cards without raw arguments. Settlement replaces echoed attachment handles on both sides of mixed tool pairs. Save and restoration check private PDF, video, native audio and isolated preview fields together.
 - `text_attachments.gd` defines the extension list, rejects invalid paths and symlink traversal, and reads complete nonempty UTF-8 files up to 1 MiB per file. Strip a leading BOM and normalize line endings to LF. Reject binary, malformed or oversized data. Check editor dirty state for project text. Capture at selection; previews and tool reads use that revision even after deletion. Project `.gd` files (including through the picker) retain the separate source-at-Send contract below; external `.gd` files are plain text.
@@ -3309,27 +3376,37 @@ PDF operations:
 - `info(id)` reads the physical page count (1–500), file version and available
   bounded Title/Author/Subject/Creator/Producer/date entries. Large metadata
   fields can be clipped or omitted with `metadata_truncated`. Encrypted PDFs
-  are rejected, including PDFs that open with an empty password.
+  are rejected, including PDFs that open with an empty password. Use the actual
+  page count before choosing an explicit range. A range rejection includes the
+  last page when known. Cache only the validated count for this snapshot during
+  the turn and reject later out-of-range calls locally.
 - `read(id, start_page?, end_page?, offset?)` defaults to page 1 or the chosen
   start page only; `search(id, query, start_page?, end_page?)` defaults to the
   whole remaining document. Ranges are inclusive and one-based, independent
   of labels printed on the page. Search is literal and case-sensitive,
-  returning the first hit per page. Read clips to 384 Unicode characters per
-  excerpt; search shows up to 192. Report requested/covered pages, `next_page`
-  and (for a split read page) one-based Unicode `next_offset`, for the
-   original `end_page`. Cap each call at 16 pages, each page at 16,384 PDFium
-   text positions, and a turn at 16 native operations, all within the shared
-   4 KiB/result and 128 KiB/turn text budgets. Verify reply types, requested
-   bounds, text rows, coverage and exact cursor progression before constructing
-   a result or activity. A split read reports its page as `next_page`;
-   `through_page` is the preceding completed page. `text_limit_pages` and
-  `unreadable_pages` mark incomplete coverage. A partial or no-text search
-   cannot establish that a word is absent. Text is extracted from the embedded
-   text layer, with LF normalization and control characters suppressed. Preserve
-   leading and trailing whitespace for literal matching and one-based offsets;
-   whitespace-only pages still count as no extractable text. Complex layout
-   order, cropped/hidden text and unsupported encodings can differ from the
-   rendered page.
+  returning the first hit per page and showing up to 192 characters. Read fits
+  complete pages and a final page fragment into the worker's 3.5 KiB JSON
+  limit, accounting for JSON escapes and multibyte characters. Resume for the
+  original `end_page` at `next_page` and the one-based Unicode `next_offset`
+  when present. A split read reports its page as `next_page`; `through_page`
+  is the preceding completed page. Cap each call at 16 pages, each page at
+  16,384 PDFium text positions, and a turn at 16 native operations, under the
+  shared 4 KiB/result and 128 KiB/turn text budgets. Verify reply types,
+  requested bounds, text rows, coverage and exact cursor progression before
+  constructing a result or activity. `text_limit_pages` and `unreadable_pages`
+  mark incomplete coverage. A partial or no-text search cannot establish that
+  a word is absent. Text is extracted from the embedded text layer, with LF
+  normalization and control characters suppressed. Preserve leading and
+  trailing whitespace for literal matching and one-based offsets; whitespace-only
+  pages still count as no extractable text. Complex layout order, cropped/hidden
+  text and unsupported encodings can differ from the rendered page.
+- PDF results report `operations_remaining`, the remaining native attempt count.
+  A changing count does not count as new evidence for loop detection. At the
+  native or shared result limit, Orca withdraws PDF operations from the next
+  tool schema and pairs any queued PDF calls with a limit result. The live
+  **Partial PDF read** activity identifies pages from which some text was
+  returned, including fragments; this coverage is not persisted in tool receipts.
+  Document-only answers cite PDF evidence and identify unread sections.
 - `no_text_pages` means no extractable text was found for those pages; the
   page could be a scan, drawing, blank or use an unsupported encoding.
   `ocr_available` is false. `render(id, start_page)` uses exactly that page,
@@ -4179,8 +4256,8 @@ before testing the logger, so a short case cannot exit with that scan still acti
   or general codec workflow. The scripted peer and exact PNG checks establish
   transport and reviewed file operations, without validating model inference,
   movement behavior, full video coverage or support for large MP4/WebM input.
-  Dense PDF extraction still stops at the existing operation cap; a separate
-  literal search can have broader page coverage than a read.
+  Dense PDF extraction can still reach the operation cap; a targeted literal
+  search can have broader page coverage than a read.
 
 ### UI And Sessions
 
@@ -4357,6 +4434,13 @@ Decision: use a compact unified diff in the narrow dock and an expanded side-by-
 
 ## Milestone Log
 
+### 2026-12-30 — Image placement without closing the level
+
+- Added reusable sprite-scene discovery and a reviewed native Sprite2D fallback.
+  The activity names unsupported operations, and unchanged blockers stop
+  retrying. Verified both routes on Godot 4.7.2, including a disposable copy of
+  Platformer, and the regression fixture on Godot 4.8.
+
 ### 2026-12-29 — Saved linked-image removal and reviewed cleanup
 
 - Added guarded saving for removal from eligible clean levels, a scoped
@@ -4366,6 +4450,9 @@ Decision: use a compact unified diff in the narrow dock and an expanded side-by-
 - Added a normal-editor regression that runs against an isolated fixture or a
   copy of Platformer. Grouped deletion uses the new client capability contract;
   deployed Cloud support still depends on the companion API/catalog.
+- Routed typed deletion follow-ups to the same reviewed cleanup, with a live
+  action on the latest activity, specific retention/reference blockers, and
+  startup evidence tied to the saved removal.
 
 ### 2026-12-29 — Import attached images without a second picker
 

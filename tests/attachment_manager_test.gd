@@ -327,7 +327,7 @@ func _test_pdf_text_reply_ranges() -> void:
 		{"ocr_available": 0}, {"incomplete": "false"}, {"rows": []},
 		{"rows": [{"page": 2, "offset": 1, "text": "Out of range"}]},
 		{"rows": [{"page": 1, "offset": 2, "text": "Wrong one-based offset"}]},
-		{"rows": [{"page": 1, "offset": 1, "text": "a".repeat(385)}]},
+		{"rows": [{"page": 1, "offset": 1, "text": "a".repeat(PdfWorker.MAX_JSON)}]},
 		{"no_text_pages": [1], "incomplete": true}, {"unreadable_pages": [2], "incomplete": true},
 		{"text_limit_pages": [1, 1], "incomplete": true}, {"no_text_pages": "none"},
 		{"next_page": 2}, {"rows": [], "unreadable_pages": [1]}, {"rows": [], "no_text_pages": [1], "unreadable_pages": [1], "incomplete": true},
@@ -336,12 +336,12 @@ func _test_pdf_text_reply_ranges() -> void:
 		check(_parse_pdf_reply(first.merged(change, true), {"action": "read"}) == {"error": PdfWorker.FAILED}, "inconsistent read reply fails without evidence: " + str(change.keys()))
 	var split := first.merged({
 		"page_count": 20, "start_page": 3, "end_page": 5, "through_page": 4, "no_text_pages": [4], "text_limit_pages": [5],
-		"rows": [{"page": 3, "offset": 17, "text": "End of earlier fragment"}, {"page": 5, "offset": 1, "text": "試".repeat(384), "next_offset": 385}],
-		"next_page": 5, "next_offset": 385, "incomplete": true,
+		"rows": [{"page": 3, "offset": 17, "text": "End of earlier fragment"}, {"page": 5, "offset": 1, "text": "試".repeat(720), "next_offset": 721}],
+		"next_page": 5, "next_offset": 721, "incomplete": true,
 	}, true)
 	var read_args := {"action": "read", "start_page": 3, "end_page": 5, "offset": 17}
 	check(_parse_pdf_reply(split, read_args).has("report"), "split read reports preceding completed page, then the split page and its exact Unicode cursor")
-	for change in [{"next_page": 4}, {"next_offset": 386}, {"through_page": 5}, {"no_text_pages": [5]}, {"text_limit_pages": [6]}]:
+	for change in [{"next_page": 4}, {"next_offset": 722}, {"through_page": 5}, {"no_text_pages": [5]}, {"text_limit_pages": [6]}]:
 		check(_parse_pdf_reply(split.merged(change, true), read_args) == {"error": PdfWorker.FAILED}, "invalid split reply fails without evidence: " + str(change.keys()))
 	var search := first.merged({
 		"page_count": 20, "start_page": 2, "end_page": 20, "through_page": 17, "next_page": 18,
@@ -357,6 +357,13 @@ func _test_pdf_text_reply_ranges() -> void:
 		{"next_offset": 4}, {"incomplete": false},
 	]:
 		check(_parse_pdf_reply(search.merged(change, true), search_args) == {"error": PdfWorker.FAILED}, "invalid search coverage fails without evidence: " + str(change.keys()))
+	var outside := {"action": "read", "start_page": 1, "end_page": 5}
+	var range_error := {"error": "page_range", "page_count": 4}
+	check(_parse_pdf_reply(range_error, outside) == PdfWorker.page_range_error(4), "a native range rejection can report the exact page count")
+	check(_parse_pdf_reply({"error": "page_range"}, outside) == {"error": PdfWorker.ERRORS["page_range"]}, "a previously packaged PDF worker remains readable")
+	for bad_count in [true, 0, 5, 501, 2.5]:
+		check(_parse_pdf_reply(range_error.merged({"page_count": bad_count}, true), outside) == {"error": PdfWorker.FAILED},
+			"reject a malformed or inconsistent range error")
 
 
 func _parse_pdf_reply(report: Dictionary, args: Dictionary) -> Dictionary:
