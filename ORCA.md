@@ -188,7 +188,7 @@ Orca's read-only context and reviewed-edit architecture. See `DEVELOPMENT.md`.
      - Orca prefers provider-reported cost, then automatically resolves public model context and pricing metadata from a cached `models.dev` catalog with built-in offline fallbacks.
     - Multi-step work can maintain a bounded persistent checklist with pending, active, completed, blocked, and cancelled states.
 7. **Configuration (`config.gd`, `settings_view.gd`)**
-    - Provides an in-dock settings page for Orca Cloud accounts and [supported BYOK and local providers](README.md#supported-providers), including TrustedRouter and MartLLM.
+    - Provides an in-dock settings page for Orca Cloud accounts and [supported BYOK and local providers](README.md#supported-providers), including TrustedRouter, MartLLM and AI API (aiapi.network).
    - Stores separate API key, endpoint, model, and reasoning-effort selections per provider and discovers bounded model lists from provider APIs. Editable profiles start in Chat mode; **Test & Enable Agent tools** runs the isolated synthetic function-call probe and enables only after an exact matching pass. The toggle preserves manual opt-out, including when reopening Settings.
    - The version 2 compatibility probe includes synthetic refreshed system context after its tool result. Older passes require retesting and explicit tool enablement; no project context is used by the probe.
    - Uses Ollama `/api/tags` and LM Studio `/api/v1/models` metadata to hide known embedding models, with a conservative name fallback and unrestricted manual Model ID override.

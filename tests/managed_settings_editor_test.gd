@@ -58,7 +58,7 @@ func _run() -> void:
 	view.open()
 	var picker := view.provider_selector
 	check(picker.get_item_metadata(0) == "orca_cloud" and picker.get_item_icon(0) != null and picker.is_item_separator(1), "Orca Cloud leads the provider list above a separator with the imported fin icon")
-	check(picker.get_item_metadata(picker.item_count - 2) == "trustedrouter" and picker.get_item_metadata(picker.item_count - 1) == "martllm", "TrustedRouter and MartLLM are the final two providers, with MartLLM last")
+	check(picker.get_item_metadata(picker.item_count - 3) == "trustedrouter" and picker.get_item_metadata(picker.item_count - 2) == "martllm" and picker.get_item_metadata(picker.item_count - 1) == "aiapi_network", "TrustedRouter, MartLLM and AI API are the final three providers, in that order")
 	check(picker.get_selected_metadata() == "openai" and not view._cloud_sign_in_button.visible, "opening Settings keeps the saved third-party provider selected")
 	picker.select(0)
 	picker.item_selected.emit(0)

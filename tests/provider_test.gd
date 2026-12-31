@@ -27,6 +27,7 @@ func _init() -> void:
 	_test_trustedrouter_provider()
 	_test_martllm_provider()
 	_test_martllm_continuation()
+	_test_aiapi_network_provider()
 	_test_managed_file_analysis_history()
 	_test_metadata_mapping()
 	if _failures.is_empty():
@@ -142,7 +143,7 @@ func _test_local_message_layout() -> void:
 		_expect(continued == original, provider_id + " normalization must deep-copy rather than change controller history")
 		var malformed := [{"role": "system", "content": {"unexpected": "object"}}, {"role": "user", "content": "hi"}]
 		_expect(provider.sanitize_messages(malformed) == malformed, provider_id + " should not silently stringify malformed system content")
-	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "trustedrouter", "martllm", "custom"]:
+	for provider_id in ["openai", "gemini", "deepseek", "xai", "openrouter", "trustedrouter", "martllm", "aiapi_network", "custom"]:
 		var hosted: Array = ProviderRegistry.get_provider(provider_id).sanitize_messages(initial)
 		_expect(hosted == initial, provider_id + " should retain its own message-layout contract")
 
@@ -383,6 +384,49 @@ func _test_martllm_continuation() -> void:
 		wire = ApiClient.build_request_body(messages, [], config.merged(change, true), true, 0)["body"]["messages"]
 		_expect(not wire[1].has("reasoning_content") and not wire[1].has("reasoning_details")
 			and not wire[1]["tool_calls"][0].has("extra_content"), "a changed profile or turn must not replay private state")
+
+
+func _test_aiapi_network_provider() -> void:
+	_expect(ProviderRegistry.PROVIDER_IDS.count("aiapi_network") == 1, "AI API should be registered exactly once")
+	_expect(ProviderRegistry.infer_provider("https://api.aiapi.network/v1/") == "aiapi_network", "AI API's canonical URL should be inferred")
+	_expect(ProviderRegistry.infer_provider("https://aiapi.network") == "custom", "only AI API's API host should be inferred")
+	_expect(AnalyticsSummary.provider_category("aiapi_network") == "byok", "AI API should count as a BYOK provider")
+	var provider = ProviderRegistry.get_provider("aiapi_network")
+	var config := {"provider": "aiapi_network", "base_url": "https://api.aiapi.network/v1", "model": "deepseek-v4.1-flash", "api_key": "fixture-key", ChatContinuation.TURN_FIELD: "fixture-turn"}
+	_expect(provider.definition().get("key_url") == "https://aiapi.network/keys" and provider.definition().get("agent_tools") == false, "AI API should link its key page and start in Chat")
+	_expect(provider.chat_url(config) == "https://api.aiapi.network/v1/chat/completions" and provider.models_url(config) == "https://api.aiapi.network/v1/models", "AI API should use its Chat Completions and model endpoints")
+	_expect("Authorization: Bearer secret" in provider.request_headers("secret") and "Authorization: Bearer secret" in provider.model_headers("secret"), "AI API should authenticate chat and its per-key model list")
+	var body := {"model": "deepseek-v4.1-flash"}
+	provider.apply_chat_options(body, "high")
+	_expect(body == {"model": "deepseek-v4.1-flash"}, "AI API should omit effort options")
+
+	var source: Array = []
+	for index in range(1100):
+		source.append({"id": "image-%d" % index, "name": "Image", "type": "image"})
+	source.append_array([
+		{"id": "text-only", "name": "Text only", "type": "text", "context_length": 8192, "features": ["reasoning"]},
+		{"id": "no-features", "name": "No features", "type": "text"},
+		{"id": "agent", "name": "Agent", "type": "text", "context_length": 1000000, "price_usd": {"input_per_1m": 1, "output_per_1m": 2}, "features": ["tools", "vision"]},
+		{"id": "plain", "name": " ", "type": "text", "context_length": 1.5, "features": ["tools"]},
+		{"id": 7, "type": "text", "features": ["tools"]}, "invalid"
+	])
+	var models: Array[Dictionary] = provider.normalize_models({"object": "list", "data": source})
+	_expect(models.map(func(model): return model["id"]) == ["agent", "plain"], "AI API discovery should keep text models with tools, wherever they are in the list")
+	if models.size() == 2:
+		_expect(models[0].get("context_window") == 1000000 and models[0].get("image_input") == true, "AI API discovery should map context and image input")
+		_expect(models[0].get("input_per_million") == -1.0 and models[0].get("output_per_million") == -1.0 and models[0].get("efforts").is_empty(), "AI API rates and efforts should stay unavailable")
+		_expect(models[1].get("name") == "plain" and models[1].get("context_window") == 0 and models[1].get("image_input") == false, "AI API discovery should bound incomplete entries")
+	_expect(provider.normalize_models({"data": {}}).is_empty(), "AI API should reject a malformed list")
+
+	var call := {"id": "fixture", "type": "function", "function": {"name": "orca_agent_probe", "arguments": "{}"}}
+	var assistant := {"role": "assistant", "content": "", "tool_calls": [call], "reasoning_content": "private text", "reasoning": "duplicate text"}
+	ChatContinuation.bind_message(assistant, config)
+	var messages := [{"role": "user", "content": "Call the synthetic tool."}, assistant,
+		{"role": "tool", "tool_call_id": "fixture", "content": "Synthetic result"}]
+	var wire: Array = ApiClient.build_request_body(messages, [], config, true, 0)["body"]["messages"]
+	_expect(wire[1].get("reasoning_content") == "private text" and not wire[1].has("reasoning") and wire[2] == messages[2], "active AI API continuation must retain private text and the matching tool result")
+	wire = ApiClient.build_request_body(messages, [], config.merged({ChatContinuation.TURN_FIELD: "different"}, true), true, 0)["body"]["messages"]
+	_expect(not wire[1].has("reasoning_content"), "a later turn must not replay AI API private text")
 
 
 func _test_managed_file_analysis_history() -> void:

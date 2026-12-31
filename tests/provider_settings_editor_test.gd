@@ -107,7 +107,8 @@ func _run() -> void:
 	settings.set_setting(Config.SETTING_PROVIDER_MODEL_CACHE, {cache_key: {"fetched_at": "invalid", "models": oversized_models, "oversized_extra": "x".repeat(10000)}})
 	var bounded_cache := Config.get_cached_provider_models("ollama", "http://127.0.0.1:11434/api/tags", "empty")
 	_expect(bounded_cache.keys().size() == 2 and bounded_cache.get("fetched_at") == 0.0 and bounded_cache.get("models", []).size() == Config.MAX_CACHED_PROVIDER_MODELS, "provider cache envelopes should retain only bounded models and a type-checked timestamp")
-	_test_martllm_cached_context()
+	_test_cached_context("martllm", "https://api.martllm.com/v1")
+	_test_cached_context("aiapi_network", "https://api.aiapi.network/v1")
 	await _test_one_click_enablement()
 	await _test_timeout_settings(settings)
 
@@ -116,12 +117,11 @@ func _run() -> void:
 	_finish()
 
 
-func _test_martllm_cached_context() -> void:
-	var base_url := "https://api.martllm.com/v1"
+func _test_cached_context(provider_id: String, base_url: String) -> void:
 	var model := "fixture/restored-context"
-	var key := "fixture-martllm-key"
-	var profile := {"provider": "martllm", "model": model, "base_url": base_url, "api_key": key}
-	Config.set_cached_provider_models("martllm", base_url + "/models", [
+	var key := "fixture-%s-key" % provider_id
+	var profile := {"provider": provider_id, "model": model, "base_url": base_url, "api_key": key}
+	Config.set_cached_provider_models(provider_id, base_url + "/models", [
 		{"id": model, "context_window": 16384}, {"id": "fixture/malformed", "context_window": 1.5}
 	], key.sha256_text().left(16))
 	ProviderModelService.restore_cached_endpoint_context(profile.merged({"api_key": "different-key"}, true))
@@ -129,7 +129,7 @@ func _test_martllm_cached_context() -> void:
 	ProviderModelService.restore_cached_endpoint_context(profile)
 	_expect(ModelMetadata.resolve(model, base_url).get("context_window") == 16384
 		and not ModelMetadata.resolve("fixture/malformed", base_url).has("context_window"),
-		"the saved MartLLM cache must restore valid context without contacting the provider")
+		provider_id + " saved cache must restore valid context without contacting the provider")
 
 
 func _test_one_click_enablement() -> void:

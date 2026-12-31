@@ -99,6 +99,7 @@ and shared helper caches.
 - OpenRouter
 - TrustedRouter
 - MartLLM
+- AI API (aiapi.network)
 - Microsoft Foundry / Azure
 - Ollama
 - LM Studio
