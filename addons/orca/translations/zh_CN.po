@@ -3099,6 +3099,9 @@ msgstr "TrustedRouter API 密钥"
 msgid "MartLLM API Key"
 msgstr "MartLLM API 密钥"
 
+msgid "AI API Key"
+msgstr "AI API 密钥"
+
 msgid "DeepSeek API Key"
 msgstr "DeepSeek API 密钥"
 

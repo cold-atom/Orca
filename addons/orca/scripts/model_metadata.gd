@@ -16,7 +16,7 @@ const MODELS := {
 
 static var _runtime_metadata: Dictionary = {}
 static var _endpoint_context: Dictionary = {}
-const ENDPOINT_CONTEXT_PROVIDERS := ["qwen", "anthropic", "zhipu", "lmstudio", "ollama", "local_openai", "martllm"]
+const ENDPOINT_CONTEXT_PROVIDERS := ["qwen", "anthropic", "zhipu", "lmstudio", "ollama", "local_openai", "martllm", "aiapi_network"]
 const MAX_ENDPOINT_CONTEXT_WINDOW := 64000000
 const AZURE_MODEL_LIMITS := {
 	"gpt-6.1-sol": {"context_window": 1050000, "max_input_tokens": 922000},

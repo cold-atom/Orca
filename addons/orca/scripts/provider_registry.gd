@@ -1,7 +1,7 @@
 @tool
 extends RefCounted
 
-const PROVIDER_IDS := ["anthropic", "azure", "custom", "deepseek", "gemini", "lmstudio", "local_openai", "mistral", "ollama", "openai", "openrouter", "orca_cloud", "qwen", "xai", "zhipu", "trustedrouter", "martllm"]
+const PROVIDER_IDS := ["anthropic", "azure", "custom", "deepseek", "gemini", "lmstudio", "local_openai", "mistral", "ollama", "openai", "openrouter", "orca_cloud", "qwen", "xai", "zhipu", "trustedrouter", "martllm", "aiapi_network"]
 
 
 static func get_provider(provider_id: String):
@@ -30,6 +30,8 @@ static func get_provider(provider_id: String):
 			return preload("res://addons/orca/scripts/providers/trustedrouter_provider.gd").new()
 		"martllm":
 			return preload("res://addons/orca/scripts/providers/martllm_provider.gd").new()
+		"aiapi_network":
+			return preload("res://addons/orca/scripts/providers/aiapi_network_provider.gd").new()
 		"azure":
 			return preload("res://addons/orca/scripts/providers/azure_provider.gd").new()
 		"ollama", "lmstudio", "local_openai":
@@ -65,6 +67,8 @@ static func infer_provider(api_url: String) -> String:
 		return "trustedrouter"
 	if normalized in ["https://api.martllm.com", "https://api.martllm.com/v1"]:
 		return "martllm"
+	if normalized in ["https://api.aiapi.network", "https://api.aiapi.network/v1"]:
+		return "aiapi_network"
 	if normalized in ["http://localhost:11434/v1", "http://127.0.0.1:11434/v1"]:
 		return "ollama"
 	if normalized in ["http://localhost:1234/v1", "http://127.0.0.1:1234/v1"]:

@@ -3454,7 +3454,7 @@ func _refresh_model_metadata() -> void:
 	match Config.get_provider():
 		"orca_cloud":
 			return
-		"martllm":
+		"martllm", "aiapi_network":
 			ProviderModelService.restore_cached_endpoint_context(Config.get_active_provider_config())
 			_on_model_metadata_updated()
 		_:

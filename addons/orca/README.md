@@ -509,7 +509,7 @@ continuation is active-turn-only. Accepted failures/Stop never replay tool work;
 remaining/reserved allowance is visible in Account/Console. Backend sessions
 currently have an absolute lifetime, so expiry/revocation can require reauthentication.
 
-Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Zhipu AI (BigModel), Qwen, OpenRouter, TrustedRouter, MartLLM, Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
+Orca supports managed Orca Cloud accounts and BYOK/local OpenAI, Google Gemini, xAI, DeepSeek, Mistral, Zhipu AI (BigModel), Qwen, OpenRouter, TrustedRouter, MartLLM, AI API (aiapi.network), Ollama, LM Studio, Local OpenAI-compatible, and custom OpenAI-compatible endpoints through Chat Completions, plus native Anthropic Messages and Microsoft Foundry / Azure Responses support. Editable profiles start in Chat mode. Click **Test & Enable Agent tools** to run the project-free compatibility probe and automatically enable tools after a matching pass. Users can turn tools off with the toggle; failures, cancellation, and changed profiles do not enable them.
 
 ### Zhipu AI (BigModel)
 
@@ -546,6 +546,13 @@ This is a dedicated BYOK integration; Orca Cloud accounts, catalogs and managed-
 2. The initial model is `deepseek/deepseek-v4-pro`. **Refresh** reads the public model list without sending your key and keeps text models that list tool support, up to Orca's limit of 200. Orca uses discovered limits to budget context. Enter another exact **Model ID** manually. A wrong key shows up when you chat or test Agent tools.
 3. Rates stay unavailable: the listed price is the cheapest offer at that moment, not the charge for a given call. Each reply's charge is on the MartLLM dashboard. Reasoning effort keeps **Provider default**.
 4. MartLLM starts in **Chat**. Click **Test & Enable Agent tools** to verify a streamed tool call and its follow-up for the selected profile before using Plan or Work. The test sends only synthetic data and may incur normal API charges. Orca asks MartLLM to use the selected model without substituting a different one.
+
+### AI API (aiapi.network)
+
+1. Select **AI API (aiapi.network)** in **Settings → Provider** and enter an [AI API key](https://aiapi.network/keys). Requests use `https://api.aiapi.network/v1`; API access and billing belong to your prepaid AI API account.
+2. The initial model is `deepseek-v4.1-flash`. **Refresh** reads the models your key may use and keeps text models that list tool support, up to Orca's limit of 200. Orca uses discovered limits to budget context. Enter another exact **Model ID** manually. A wrong key shows up when models load.
+3. Rates stay unavailable, because listed prices can change between two refreshes. Reasoning effort keeps **Provider default**.
+4. AI API starts in **Chat**. Click **Test & Enable Agent tools** to verify a streamed tool call and its follow-up for the selected profile before using Plan or Work. The test sends only synthetic data and may incur normal API charges.
 
 ### Qwen
 
